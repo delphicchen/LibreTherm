@@ -29,6 +29,7 @@ import com.magnity.viewer.media.VideoRecorder
 import com.magnity.viewer.pipeline.LiteRtSr
 import com.magnity.viewer.pipeline.Anime4kGpu
 import com.magnity.viewer.pipeline.ArgbImage
+import com.magnity.viewer.pipeline.GpuWarp
 import com.magnity.viewer.pipeline.FlatField
 import com.magnity.viewer.pipeline.FrameInterp
 import com.magnity.viewer.pipeline.Fusion
@@ -100,6 +101,10 @@ data class FrameResult(
     /** A display-only in-between frame ([ViewerViewModel.frameInterp]): the picture is
      *  interpolated, everything else is the previous real frame's. */
     val interpolated: Boolean = false,
+    /** An in-between frame drawn on the GPU ([GpuWarp]): the two real frames and the flow
+     *  between them. [bitmap] then stays the previous real frame's — what anything that does
+     *  not draw the warp shows. */
+    val warp: GpuWarp.Frame? = null,
 )
 
 /**
@@ -170,6 +175,10 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         /** Real frames further apart than this are not interpolated (a stall, or so slow
          *  that half-way motion is a guess). */
         private const val INTERP_MAX_GAP_MS = 200f
+        /** The GPU warp's off-screen frame against the CPU warp's: below this, the CPU warps.
+         *  The two differ only in rounding (the GPU samples once, in half floats). */
+        private const val GPU_WARP_MIN_DB = 35.0
+        private val NO_PX = IntArray(0)
         /** Past fields kept for a multi-frame upscaler (v6 takes 2; room for up to 5 frames). */
         private const val SR_HISTORY_MAX = 4
         /** AUTO gain (InfiRay's autoGainSwitch values): high → low when this share of the
@@ -398,6 +407,9 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     var temporalDenoise by pref("temporal_denoise", true)   // display only — readouts stay per-frame
     /** Display frame interpolation ×2 (see [presentNow]); display only. */
     var frameInterp by pref("frame_interp", false)
+    /** Frame interpolation's warp on the GPU (Android 13+, [GpuWarp]) rather than the CPU:
+     *  the Debug-only switch for A/B tests. Its one-off check can still turn it off. */
+    var interpGpu by pref("interp_gpu", true)
     var temporalStrength by pref("temporal_strength", 0.85f)
     /** The Tiny1C / 1B module's own temporal filter: −1 = leave it as the module starts,
      *  0 = off … 3. Not stored in the module: set again on every connect and gain switch. */
@@ -1109,8 +1121,92 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     }
     private val interp by lazy { FrameInterp() }               // present thread
 
-    /** The last real frame, its field (what it was upscaled from) and its pixels. */
+    /** The last real frame, its field (what it was upscaled from) and its pixels (none when
+     *  the GPU warps: it reads the frame's own bitmap, made per frame and never reused). */
     internal class Shown(val fr: FrameResult, val field: FloatArray, val px: IntArray, val gen: Int)
+
+    /** The GPU warp, made with frame interpolation's first frame on Android 13+; null before,
+     *  below 13, or when its shader would not compile. Present thread; the screen draws with it. */
+    @Volatile internal var gpuWarp: GpuWarp? = null; private set
+    private var gpuWarpTried = false                          // present thread
+    /** Its one-off check against the CPU warp ([checkGpuWarp]): null = not run, false = the
+     *  CPU warps. */
+    @Volatile private var gpuWarpOk: Boolean? = null
+    @Volatile private var gpuWarpNote = ""
+
+    /** The GPU warp for a w×h field shown as bw×bh frames, or null for the CPU's (present
+     *  thread). Made and checked against the CPU warp the first time. Not while the picture
+     *  itself is made on the GPU ([accel]: Thermal SR on Vulkan, Anime4K, AI colouring on
+     *  Vulkan) — the warp would queue behind that model, the slow part there. */
+    private fun gpuWarpNow(w: Int, h: Int, bw: Int, bh: Int): GpuWarp? {
+        if (android.os.Build.VERSION.SDK_INT < 33 || !interpGpu || gpuWarpOk == false) return null
+        if (accel == "GPU") return null
+        if (!gpuWarpTried) {
+            gpuWarpTried = true
+            gpuWarp = runCatching { GpuWarp() }.getOrElse {
+                gpuWarpOk = false
+                gpuWarpNote = "GPU warp off: ${it.javaClass.simpleName} ${it.message.orEmpty().take(80)}"
+                null
+            }
+            gpuWarp?.let { checkGpuWarp(it, w, h, bw, bh) }
+        }
+        return gpuWarp.takeIf { gpuWarpOk == true }
+    }
+
+    /**
+     * The GPU warp against the CPU warp, once, on two made-up frames of the live sizes with a
+     * pattern moving 3 and 2 field pixels between them: live frames may hold still, and a GPU
+     * that does not hand the flow over as it is (clamps it, colour-converts it) only shows
+     * where things move. Below [GPU_WARP_MIN_DB] the CPU warps from then on.
+     */
+    private fun checkGpuWarp(gw: GpuWarp, w: Int, h: Int, bw: Int, bh: Int) {
+        val db = runCatching {
+            val lo = 10f; val hi = 40f
+            // smooth enough for the flow pyramid at every field size (finer ones alias at 256×192
+            // and the flow comes out near the cut limit)
+            fun t(x: Float, y: Float) = 25f + 8f * kotlin.math.sin(0.17f * x) * kotlin.math.sin(0.21f * y) +
+                4f * kotlin.math.sin(0.08f * (x + y))
+            fun argb(v: Float): Int {
+                val u = ((v - lo) / (hi - lo)).coerceIn(0f, 1f)
+                return (0xFF shl 24) or ((255 * u).toInt() shl 16) or ((255 * u * u).toInt() shl 8) or
+                    (255 * (1f - u)).toInt()
+            }
+            val fa = FloatArray(w * h); val fb = FloatArray(w * h)
+            for (y in 0 until h) for (x in 0 until w) {
+                fa[y * w + x] = t(x.toFloat(), y.toFloat()); fb[y * w + x] = t(x - 3f, y + 2f)
+            }
+            val sx = bw.toFloat() / w; val sy = bh.toFloat() / h
+            val pa = IntArray(bw * bh); val pb = IntArray(bw * bh)
+            for (y in 0 until bh) for (x in 0 until bw) {
+                val fx = (x + 0.5f) / sx - 0.5f; val fy = (y + 0.5f) / sy - 0.5f
+                pa[y * bw + x] = argb(t(fx, fy)); pb[y * bw + x] = argb(t(fx - 3f, fy + 2f))
+            }
+            val cpu = interp.interpolate(fa, fb, w, h, lo, hi, pa, pb, bw, bh)
+                ?: error("no flow on the test frames")
+            check(interp.flowHalf(fa, fb, w, h, lo, hi, gw.buffer(w, h))) { "no flow on the test frames" }
+            val cfg = android.graphics.Bitmap.Config.ARGB_8888
+            val g = gw.render(gw.frame(android.graphics.Bitmap.createBitmap(pa, bw, bh, cfg),
+                                       android.graphics.Bitmap.createBitmap(pb, bw, bh, cfg), w, h))
+            val gp = IntArray(bw * bh).also { g.getPixels(it, 0, bw, 0, 0, bw, bh) }
+            g.recycle()
+            var se = 0.0
+            for (i in gp.indices) {
+                val x = gp[i]; val y = cpu[i]
+                val er = (x shr 16 and 0xFF) - (y shr 16 and 0xFF)
+                val eg = (x shr 8 and 0xFF) - (y shr 8 and 0xFF)
+                val eb = (x and 0xFF) - (y and 0xFF)
+                se += (er * er + eg * eg + eb * eb).toDouble()
+            }
+            10.0 * kotlin.math.log10(255.0 * 255.0 / maxOf(se / (3.0 * gp.size), 1e-6))
+        }.getOrElse {
+            gpuWarpOk = false
+            gpuWarpNote = "GPU warp off: check failed, ${it.javaClass.simpleName} ${it.message.orEmpty().take(80)}"
+            return
+        }
+        gpuWarpOk = db >= GPU_WARP_MIN_DB
+        gpuWarpNote = (if (gpuWarpOk == true) "GPU warp check" else "GPU warp off: check") +
+            " %.1f dB vs CPU".format(db)
+    }
 
     // present thread only
     private var presPrev: Shown? = null
@@ -1177,33 +1273,52 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             show(res, real = true)
             return
         }
-        // this frame's pixels: for the in-between frame now, and as the next one's "previous"
+        // the CPU warp needs this frame's pixels: for the in-between frame now, and as the
+        // next one's "previous"; the GPU's reads the bitmaps themselves
         val bw = res.bitmap.width; val bh = res.bitmap.height
-        val px = pxSpare.takeIf { it.size == bw * bh } ?: IntArray(bw * bh)
-        res.bitmap.getPixels(px, 0, bw, 0, 0, bw, bh)
+        val gw = gpuWarpNow(res.w, res.h, bw, bh)
+        val px = if (gw != null) NO_PX
+                 else (pxSpare.takeIf { it.size == bw * bh } ?: IntArray(bw * bh))
+                     .also { res.bitmap.getPixels(it, 0, bw, 0, 0, bw, bh) }
         val prev = presPrev
         val why = when {
             prev == null || prev.gen != gen -> "first frame"
             res.inset != null || res.videoOnly -> "wide search"
-            prev.fr.w != res.w || prev.fr.h != res.h || prev.px.size != px.size -> "size changed"
+            prev.fr.w != res.w || prev.fr.h != res.h ||
+                prev.fr.bitmap.width != bw || prev.fr.bitmap.height != bh -> "size changed"
+            gw == null && prev.px.size != px.size -> "warp back on the CPU"
             gapMs !in 1f..INTERP_MAX_GAP_MS -> "gap %.0f ms".format(gapMs)
             else -> null
         }
         var mid: FrameResult? = null
         if (why == null && prev != null) {
-            val out = interp.interpolate(prev.field, field, res.w, res.h, res.scaleLoC,
-                                         res.scaleHiC, prev.px, px, bw, bh)
+            val made: Boolean
+            if (gw != null) {
+                made = interp.flowHalf(prev.field, field, res.w, res.h, res.scaleLoC,
+                                       res.scaleHiC, gw.buffer(res.w, res.h))
+                if (made) {
+                    mid = prev.fr.copy(warp = gw.frame(prev.fr.bitmap, res.bitmap, res.w, res.h),
+                                       interpolated = true)
+                }
+            } else {
+                val out = interp.interpolate(prev.field, field, res.w, res.h, res.scaleLoC,
+                                             res.scaleHiC, prev.px, px, bw, bh)
+                made = out != null
+                if (out != null) {
+                    mid = prev.fr.copy(
+                        bitmap = android.graphics.Bitmap.createBitmap(
+                            out, bw, bh, android.graphics.Bitmap.Config.ARGB_8888),
+                        interpolated = true)
+                }
+            }
             val st = interp.stats
             for (i in 0..1) interpMs[i] += STAGE_EMA * (st[i] - interpMs[i])
-            interpNote = "interp ×2 · flow %.1f · warp %.1f ms · occl %.0f%% · |F| %.1f px · display %.1f fps"
-                .format(interpMs[0], interpMs[1], st[2] * 100f, st[3], displayFps) +
-                (if (out == null) " · skipped (cut)" else "")
-            if (out != null) {
-                mid = prev.fr.copy(
-                    bitmap = android.graphics.Bitmap.createBitmap(
-                        out, bw, bh, android.graphics.Bitmap.Config.ARGB_8888),
-                    interpolated = true)
-            }
+            val warpText = if (mid?.warp != null) "warp GPU" else "warp %.1f ms".format(interpMs[1]) +
+                (if (accel == "GPU" && interpGpu && android.os.Build.VERSION.SDK_INT >= 33) " (GPU busy)" else "")
+            interpNote = "interp ×2 · flow %.1f · %s · occl %.0f%% · |F| %.1f px · display %.1f fps"
+                .format(interpMs[0], warpText, st[2] * 100f, st[3], displayFps) +
+                (if (!made) " · skipped (cut)" else "") +
+                (if (gpuWarpNote.isNotEmpty()) " · $gpuWarpNote" else "")
         } else {
             interpNote = "interp ×2 · off this frame: $why · display %.1f fps".format(displayFps)
         }

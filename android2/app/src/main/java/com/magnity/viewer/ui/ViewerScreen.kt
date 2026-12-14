@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.ImageBitmap
@@ -874,9 +875,18 @@ private fun ThermalImage(
         val g = geom()
         val left = g.left; val top = g.top; val cellW = g.cellW; val cellH = g.cellH
         // whole screen pixels: sub-pixel steps would come from the bitmap's grid otherwise
-        drawImage(image, dstOffset = IntOffset(g.ox.roundToInt(), g.oy.roundToInt()),
-                  dstSize = IntSize((dispW * g.z).roundToInt(), (dispH * g.z).roundToInt()),
-                  filterQuality = FilterQuality.Low)
+        val dx = g.ox.roundToInt().toFloat(); val dy = g.oy.roundToInt().toFloat()
+        val dw = (dispW * g.z).roundToInt().toFloat(); val dh = (dispH * g.z).roundToInt().toFloat()
+        val warp = fr.warp
+        val gw = if (warp != null && android.os.Build.VERSION.SDK_INT >= 33) vm.gpuWarp else null
+        if (warp != null && gw != null) {
+            // an in-between frame on the GPU: the two real frames, each sampled half-way
+            // along the flow, straight into the same rect
+            drawRect(ShaderBrush(gw.shader(warp, dx, dy, dw, dh)), topLeft = Offset(dx, dy), size = Size(dw, dh))
+        } else {
+            drawImage(image, dstOffset = IntOffset(dx.toInt(), dy.toInt()), dstSize = IntSize(dw.toInt(), dh.toInt()),
+                      filterQuality = FilterQuality.Low)
+        }
         // zoomed in, markers outside the window are not drawn (their labels would be
         // pushed onto the picture's edge)
         fun onScreen(c: Offset) = c.x >= 0f && c.y >= 0f && c.x <= size.width && c.y <= size.height
@@ -1590,6 +1600,13 @@ private fun DrawerControls(vm: ViewerViewModel, onAlign: () -> Unit, onWizard: (
             Column {
                 Text(stringResource(R.string.frame_interp), color = FG)
                 Text(stringResource(R.string.frame_interp_hint), color = DIM, fontSize = 10.sp)
+            }
+        }
+        // A/B tests of where the in-between frame is warped: only while Debug is on
+        if (vm.debugOsd && vm.frameInterp && android.os.Build.VERSION.SDK_INT >= 33) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(vm.interpGpu, onCheckedChange = { vm.interpGpu = it })
+                Text("Warp on GPU", color = FG)
             }
         }
         // the Tiny1C / 1B module's own temporal filter (trails in low gain)
