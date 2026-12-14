@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.delphicchen.openthermal"
         minSdk = 29
         targetSdk = 35
-        versionCode = 98
-        versionName = "2.17.14"
+        versionCode = 99
+        versionName = "2.17.15"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             cmake { arguments += listOf("-DANDROID_STL=c++_shared") }
@@ -50,11 +50,11 @@ android {
         sourceSets["main"].assets.srcDir("qnn/assets")
     }
 
-    // Publishing: releases are the `release` build type (tools/build_release_apks.sh), signed
-    // with the debug key that signed every release so far, so installs update in place. Not
+    // Publishing: releases are the `release` build type (tools/build_release_apks.sh). Not
     // debuggable: ART runs the app's Kotlin noticeably faster (Xiaomi 14T Pro + MAG160: UI
-    // thread −30 %, pre-processing 4 → 1 ms a frame). tools/sign_release.sh, for a separate
-    // release key rotated from the debug one, stays unused for now.
+    // thread −30 %, pre-processing 4 → 1 ms a frame). Gradle signs it with the debug key;
+    // from 2.17.15 the script re-signs the published APKs with LibreTherm's release key,
+    // rotated from that debug key (tools/sign_release.sh), so older installs update in place.
 
     buildTypes {
         release {
