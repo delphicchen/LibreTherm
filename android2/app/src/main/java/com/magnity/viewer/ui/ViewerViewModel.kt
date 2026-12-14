@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationListenerCompat
 import androidx.lifecycle.AndroidViewModel
@@ -175,6 +176,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         /** Real frames further apart than this are not interpolated (a stall, or so slow
          *  that half-way motion is a guess). */
         private const val INTERP_MAX_GAP_MS = 200f
+        /** The Debug overlay's text changes at most this often (it is read, not watched). */
+        private const val DEBUG_EVERY_MS = 250L
         /** The GPU warp's off-screen frame against the CPU warp's: below this, the CPU warps.
          *  The two differ only in rounding (the GPU samples once, in half floats). */
         private const val GPU_WARP_MIN_DB = 35.0
@@ -410,6 +413,13 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     /** Frame interpolation's warp on the GPU (Android 13+, [GpuWarp]) rather than the CPU:
      *  the Debug-only switch for A/B tests. Its one-off check can still turn it off. */
     var interpGpu by pref("interp_gpu", true)
+    /** Ask for the display's 60 Hz mode while the app is shown ([ScreenRate]); Debug-only
+     *  switch for A/B tests. */
+    var screen60 by pref("screen_60hz", true)
+    /** The processor panel ([AccelPanel]) is open: the render thread takes its figures. */
+    var accelPanel by mutableStateOf(false)
+    /** The panel's figures, about once a second while it is open. */
+    internal var accelStats by mutableStateOf<AccelStats?>(null); private set
     var temporalStrength by pref("temporal_strength", 0.85f)
     /** The Tiny1C / 1B module's own temporal filter: −1 = leave it as the module starts,
      *  0 = off … 3. Not stored in the module: set again on every connect and gain switch. */
@@ -1037,6 +1047,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
                     tickFps()
                     status = frameStatus(vs, t0) + " · video only"
                     if (debugOsd) updateDebugInfo()
+                    if (accelPanel) updateAccelStats()
+                    publishPending()                                   // no show() here
                     (sdk as? Hik4117Source)?.let { sdkLog = it.report() }
                     continue
                 }
@@ -1100,6 +1112,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             tickFps()
             status = frameStatus(p.fc, p.t0)
             if (debugOsd) updateDebugInfo()
+            if (accelPanel) updateAccelStats()
             (sdk as? Hik4117Source)?.let { sdkLog = it.report() }
         } catch (e: Throwable) {
             Log.e(TAG, "display error", e)
@@ -1131,7 +1144,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     private var gpuWarpTried = false                          // present thread
     /** Its one-off check against the CPU warp ([checkGpuWarp]): null = not run, false = the
      *  CPU warps. */
-    @Volatile private var gpuWarpOk: Boolean? = null
+    @Volatile internal var gpuWarpOk: Boolean? = null; private set
     @Volatile private var gpuWarpNote = ""
 
     /** The GPU warp for a w×h field shown as bw×bh frames, or null for the CPU's (present
@@ -1223,6 +1236,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     var displayFps by mutableFloatStateOf(0f); internal set
     /** Debug overlay line for the interpolation (written by the present thread). */
     @Volatile internal var interpNote = ""
+    /** The last in-between frame was blended on the GPU (the processor panel). */
+    @Volatile internal var interpWarpGpu = false
 
     /** Render thread: hand a finished real frame and the field it came from over. */
     private fun present(res: FrameResult, field: FloatArray, gen: Int) {
@@ -1230,22 +1245,27 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun show(fr: FrameResult, real: Boolean) {
-        lastFrame = fr
         val now = System.nanoTime()
-        if (real) {
-            lastRealFrame = fr
-            val held = readFrame
-            val ms = readoutMs
-            if (ms <= 0 || held == null || held.w != fr.w || held.h != fr.h ||
-                held.videoOnly != fr.videoOnly || now - readAtNs >= ms * 1_000_000L) {
-                readFrame = fr; readAtNs = now
+        // one snapshot: the picture, its readouts, the rate and the Debug text change at once,
+        // in one UI frame — written one by one they could each land in a vsync of their own
+        Snapshot.withMutableSnapshot {
+            lastFrame = fr
+            if (real) {
+                lastRealFrame = fr
+                val held = readFrame
+                val ms = readoutMs
+                if (ms <= 0 || held == null || held.w != fr.w || held.h != fr.h ||
+                    held.videoOnly != fr.videoOnly || now - readAtNs >= ms * 1_000_000L) {
+                    readFrame = fr; readAtNs = now
+                }
             }
-        }
-        if (shownWindowStart == 0L) shownWindowStart = now
-        shownWindowFrames++
-        if (now - shownWindowStart >= 1_000_000_000L) {
-            displayFps = shownWindowFrames * 1e9f / (now - shownWindowStart)
-            shownWindowStart = now; shownWindowFrames = 0
+            if (shownWindowStart == 0L) shownWindowStart = now
+            shownWindowFrames++
+            if (now - shownWindowStart >= 1_000_000_000L) {
+                displayFps = shownWindowFrames * 1e9f / (now - shownWindowStart)
+                shownWindowStart = now; shownWindowFrames = 0
+            }
+            publishPending()
         }
     }
 
@@ -1313,6 +1333,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             }
             val st = interp.stats
             for (i in 0..1) interpMs[i] += STAGE_EMA * (st[i] - interpMs[i])
+            interpWarpGpu = mid?.warp != null
             val warpText = if (mid?.warp != null) "warp GPU" else "warp %.1f ms".format(interpMs[1]) +
                 (if (accel == "GPU" && interpGpu && android.os.Build.VERSION.SDK_INT >= 33) " (GPU busy)" else "")
             interpNote = "interp ×2 · flow %.1f · %s · occl %.0f%% · |F| %.1f px · display %.1f fps"
@@ -1630,13 +1651,52 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     internal val perf = PerfStats()
     private var perfLogAt = 0L
 
-    /** The debug overlay's text, and every 2 s a line of it in logcat (LibreThermPerf). */
-    private fun updateDebugInfo() {
-        debugInfo = debugText()
+    private var debugAt = 0L
+    /** The Debug text made by [updateDebugInfo], for [show] to put on screen with a frame. */
+    private val debugPending = java.util.concurrent.atomic.AtomicReference<String?>(null)
+
+    /** The processor panel's figures made by [updateAccelStats], for [show] likewise. */
+    private val accelPending = java.util.concurrent.atomic.AtomicReference<AccelStats?>(null)
+    private var accelAt = 0L
+    /** The panel's charts, the last minute (render thread). */
+    private val drawHist = ArrayDeque<Float>()
+    private val tempHist = ArrayDeque<Float>()
+
+    /** The Debug text and the panel's figures waiting to go on screen. */
+    private fun publishPending() {
+        debugPending.getAndSet(null)?.let { debugInfo = it }
+        accelPending.getAndSet(null)?.let { accelStats = it }
+    }
+
+    /** The processor panel's figures, once a second while it is open. Render thread. */
+    private fun updateAccelStats() {
         val now = android.os.SystemClock.elapsedRealtime()
+        if (now - accelAt < 1000) return
+        if (now - accelAt > 3000) { drawHist.clear(); tempHist.clear() }   // reopened: a fresh chart
+        accelAt = now
+        val load = systemLoad.sample()
+        for ((h, v) in listOf(drawHist to load.drawW, tempHist to load.batteryC)) {
+            h.addLast(v ?: Float.NaN)
+            while (h.size > CHART_SECONDS) h.removeFirst()
+        }
+        accelPending.set(AccelStats(
+            irFps = fps, shownFps = displayFps, upMs = stageMs[ST_UP], upPath = renderPath,
+            flowMs = interpMs[0], warpMs = interpMs[1], warpGpu = interpWarpGpu,
+            load = load, drawHist = drawHist.toFloatArray(), tempHist = tempHist.toFloatArray()))
+    }
+
+    /** The debug overlay's text, at most every [DEBUG_EVERY_MS] (handed to [show], which puts
+     *  it up with the next frame: on its own it would redraw the screen once more per frame),
+     *  and every 2 s a line of it in logcat (LibreThermPerf). Render thread. */
+    private fun updateDebugInfo() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - debugAt < DEBUG_EVERY_MS) return
+        debugAt = now
+        val text = debugText()
+        debugPending.set(text)
         if (now - perfLogAt >= 2000) {
             perfLogAt = now
-            Log.i("LibreThermPerf", debugInfo.replace("\n", " | "))
+            Log.i("LibreThermPerf", text.replace("\n", " | "))
         }
     }
     private var prevRaw: FloatArray? = null

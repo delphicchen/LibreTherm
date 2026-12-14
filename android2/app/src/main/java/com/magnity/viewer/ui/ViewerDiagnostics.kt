@@ -45,6 +45,7 @@ internal fun ViewerViewModel.debugText(): String {
             .format(j.ms, alignConf))
     }
     sb.append("\n").append(systemLoad.text())
+    perf.refreshHz = systemLoad.refreshHz            // "late" is against the rate shown now
     sb.append("\n").append(perf.text())
     // this app's GPU share, from its own GPU stage time × frame rate: there whatever the
     // phone lets an app read (Vulkan SR: the net time; Anime4K: the upscale stage)

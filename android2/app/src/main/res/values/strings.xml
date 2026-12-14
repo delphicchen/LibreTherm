@@ -192,13 +192,7 @@
     <string name="st_paused_background">paused while in the background</string>
     <string name="accel">Accel</string>
     <string name="accel_manual">Manual</string>
-    <string name="sr_device_title">Thermal SR runs on</string>
     <string name="sr_device_auto">Auto</string>
-    <string name="sr_device_auto_hint">the NPU if it passes its check and is faster, else the GPU, else the CPU</string>
-    <string name="sr_device_npu_hint">the AI chip, usually the fastest</string>
-    <string name="sr_device_gpu_hint">the graphics chip</string>
-    <string name="sr_device_cpu_hint">the slowest: for comparing</string>
-    <string name="sr_device_missing">not on this phone</string>
     <string name="n_sr_npu_unused">The NPU can\'t run Thermal SR here: it runs on the %1$s</string>
     <string name="st_uvc_needs_camera">UVC camera %1$s: Android needs the Camera permission before it allows USB access — tap Allow</string>
     <string name="st_uvc_camera_denied">Camera permission denied — a UVC camera (Tiny2C) cannot connect without it; turn it on in the app\'s system settings</string>
@@ -307,4 +301,16 @@
         <item quantity="one">%1$d×%2$d · %3$d frame · ε %4$.2f · %5$s</item>
         <item quantity="other">%1$d×%2$d · %3$d frames · ε %4$.2f · %5$s</item>
     </plurals>
+    <!-- processor panel (the Accel tag) -->
+    <string name="accel_title">Processors</string>
+    <string name="accel_draw">Phone draw</string>
+    <string name="accel_battery_temp">Battery</string>
+    <string name="accel_charging">charging</string>
+    <string name="accel_off">off</string>
+    <string name="accel_rates">Thermal %1$.1f fps · on screen %2$.1f fps</string>
+    <string name="accel_load">App CPU %1$.1f cores · GPU %2$s · NPU %3$s</string>
+    <string name="accel_ai_colour">AI colouring</string>
+    <string name="accel_interp">Interpolation blend</string>
+    <string name="accel_screen">Screen refresh</string>
+    <string name="accel_screen_system">System</string>
 </resources>

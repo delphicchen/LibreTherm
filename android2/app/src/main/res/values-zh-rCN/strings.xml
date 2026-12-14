@@ -193,13 +193,7 @@
     <string name="st_paused_background">后台暂停</string>
     <string name="accel">加速</string>
     <string name="accel_manual">手动</string>
-    <string name="sr_device_title">超分运算使用</string>
     <string name="sr_device_auto">自动</string>
-    <string name="sr_device_auto_hint">NPU 通过检查且更快就用 NPU，否则 GPU，再否则 CPU</string>
-    <string name="sr_device_npu_hint">AI 芯片，通常最快</string>
-    <string name="sr_device_gpu_hint">图形芯片</string>
-    <string name="sr_device_cpu_hint">最慢，对比用</string>
-    <string name="sr_device_missing">这台手机没有</string>
     <string name="n_sr_npu_unused">这里的 NPU 无法运行超分，改用 %1$s</string>
     <string name="st_uvc_needs_camera">UVC 相机 %1$s：Android 规定要先允许“相机”权限才能访问 USB —— 请点允许</string>
     <string name="st_uvc_camera_denied">相机权限被拒 —— 没有它 UVC 相机（Tiny2C）无法连接，请到系统设置的应用权限中开启</string>
@@ -302,4 +296,16 @@
     <plurals name="playback_info">
         <item quantity="other">%1$d×%2$d · %3$d 帧 · ε %4$.2f · %5$s</item>
     </plurals>
+    <!-- processor panel (the Accel tag) -->
+    <string name="accel_title">处理器设置</string>
+    <string name="accel_draw">整机功耗</string>
+    <string name="accel_battery_temp">电池温度</string>
+    <string name="accel_charging">充电中</string>
+    <string name="accel_off">未开启</string>
+    <string name="accel_rates">热像 %1$.1f fps · 显示 %2$.1f fps</string>
+    <string name="accel_load">App CPU %1$.1f 核 · GPU %2$s · NPU %3$s</string>
+    <string name="accel_ai_colour">AI 上色</string>
+    <string name="accel_interp">补帧合成</string>
+    <string name="accel_screen">屏幕刷新率</string>
+    <string name="accel_screen_system">系统</string>
 </resources>
