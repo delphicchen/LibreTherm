@@ -226,6 +226,27 @@ Full notes and the APK for each version are in
 - First **LibreTherm Desktop** for Windows and Linux: plays `.mgt` recordings and shows / records
   Tiny1C / Tiny1B / Tiny2C live — see [Desktop app](#️-desktop-app-windows--linux--preview).
 
+### 2.17.13 — 2026-12-14
+- **Processor panel.** Tap the processor tag (*Accel NPU*) for a panel of the steps that can
+  run on another processor: Thermal SR (*Auto*, NPU, GPU or CPU — the old menu), AI colouring
+  in wide-search fusion (GPU or CPU), the interpolation blend (GPU or CPU) and the screen's
+  refresh rate (60 Hz or the system's). Each shows its time per frame and the processor at
+  work; above them, flat one-minute charts of the whole phone's battery draw and the battery's
+  temperature, the thermal and on-screen frame rates, and the app's CPU, GPU and NPU load.
+  Pick one and watch the figures.
+- **One redraw per picture.** The screen was drawn about twice for every new picture: the
+  range bar and the Debug text changed at other moments than the picture, and the camera
+  permission request registered itself again on every frame. Now the picture, its readouts and
+  the Debug text change together. On a Xiaomi 14T Pro with a MAG160 (Debug on, a minute each):
+  battery draw 3.44 → 3.11 W, app CPU 0.93 → 0.79 cores.
+- **60 Hz asked for.** With at most 30 new pictures a second, the app asks the display for
+  60 Hz while it is shown (the panel can leave it to the system). Some phones keep their own
+  rate whatever an app asks — a Xiaomi 14T Pro stays at 120 Hz; the panel shows the rate the
+  display really runs at.
+- **Tiny1C family: the module's own identity** — part number (decoded), serial number,
+  firmware and chip id — read once at stream start, in the log and the Debug overlay. Thanks
+  to @NilsSei (PR #47).
+
 ### 2.17.12 — 2026-12-14
 - **Frame interpolation on the GPU** (Android 13 and newer). The CPU no longer builds the
   in-between frame in memory and hands it to the screen: a small GPU program draws it straight

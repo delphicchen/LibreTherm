@@ -112,47 +112,21 @@ private val ACTION_H = 36.dp
  *  for where Thermal SR runs. */
 @Composable
 private fun AccelTag(vm: ViewerViewModel, proc: String?, modifier: Modifier) {
-    var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        Box(Modifier.fillMaxSize()
-                .then(if (proc != null) Modifier.border(1.dp, Color(0xFF30363D), RoundedCornerShape(50))
+    // tap: the processor panel (AccelPanel) — Thermal SR's processor and the other steps
+    // that can move, with their times and the phone's draw
+    Box(modifier.then(if (proc != null) Modifier.border(1.dp, Color(0xFF30363D), RoundedCornerShape(50))
                           .clip(RoundedCornerShape(50))
-                          .clickable { vm.findSrDevices(); open = true }
+                          .clickable { vm.findSrDevices(); vm.accelPanel = true }
                       else Modifier),
-            contentAlignment = Alignment.Center) {
-            val manual = vm.srDevice != SrDevice.AUTO && vm.srMode == ViewerViewModel.SrMode.THERMAL
-            val label = stringResource(if (manual) R.string.accel_manual else R.string.accel)
-            if (proc != null) Text(buildAnnotatedString {
-                withStyle(SpanStyle(color = DIM, fontSize = 11.sp)) { append(label) }
-                append(" ")
-                withStyle(SpanStyle(color = ACCENT, fontSize = 14.sp, fontWeight = FontWeight.Bold)) { append(proc) }
-                withStyle(SpanStyle(color = DIM, fontSize = 11.sp)) { append(" ▾") }
-            }, maxLines = 1, softWrap = false)
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Text(stringResource(R.string.sr_device_title), color = DIM, fontSize = 11.sp,
-                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-            SrDevice.entries.forEach { d ->
-                val present = d in vm.srDevicesPresent
-                val sub = when {
-                    !present -> R.string.sr_device_missing
-                    d == SrDevice.AUTO -> R.string.sr_device_auto_hint
-                    d == SrDevice.NPU -> R.string.sr_device_npu_hint
-                    d == SrDevice.GPU -> R.string.sr_device_gpu_hint
-                    else -> R.string.sr_device_cpu_hint
-                }
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(if (d == SrDevice.AUTO) stringResource(R.string.sr_device_auto) else d.name,
-                                 color = if (vm.srDevice == d) ACCENT else Color.Unspecified)
-                            Text(stringResource(sub), color = DIM, fontSize = 11.sp)
-                        }
-                    },
-                    enabled = present,
-                    onClick = { open = false; vm.chooseSrDevice(d) })
-            }
-        }
+        contentAlignment = Alignment.Center) {
+        val manual = vm.srDevice != SrDevice.AUTO && vm.srMode == ViewerViewModel.SrMode.THERMAL
+        val label = stringResource(if (manual) R.string.accel_manual else R.string.accel)
+        if (proc != null) Text(buildAnnotatedString {
+            withStyle(SpanStyle(color = DIM, fontSize = 11.sp)) { append(label) }
+            append(" ")
+            withStyle(SpanStyle(color = ACCENT, fontSize = 14.sp, fontWeight = FontWeight.Bold)) { append(proc) }
+            withStyle(SpanStyle(color = DIM, fontSize = 11.sp)) { append(" ▾") }
+        }, maxLines = 1, softWrap = false)
     }
 }
 private val ICON_W = 52.dp
@@ -167,6 +141,10 @@ fun ViewerScreen(vm: ViewerViewModel = viewModel()) {
         view.keepScreenOn = vm.connected
         onDispose { view.keepScreenOn = false }
     }
+    // 60 Hz is plenty for at most 30 new pictures a second (ScreenRate); the processor panel
+    // can leave the rate to the system instead
+    val activity = LocalContext.current as? android.app.Activity
+    LaunchedEffect(activity, vm.screen60) { activity?.let { ScreenRate.request(it, vm.screen60) } }
     vm.playback?.let { pb ->
         PlaybackPane(vm, pb)
         return
@@ -194,7 +172,10 @@ fun ViewerScreen(vm: ViewerViewModel = viewModel()) {
             }
         },
     ) {
-        MainPane(vm, onMenu = { scope.launch { drawerState.open() } })
+        Box(Modifier.fillMaxSize()) {
+            MainPane(vm, onMenu = { scope.launch { drawerState.open() } })
+            if (vm.accelPanel) AccelPanel(vm) { vm.accelPanel = false }
+        }
     }
 }
 
@@ -588,8 +569,11 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.height(48.dp)) {
                 Text(stringResource(R.string.range), color = DIM, fontSize = 11.sp)
+                // auto: the range of the frame on screen — the processing thread's own copy
+                // moves at another moment and would redraw the screen once more per frame
+                val auto = vm.autoScale && fr != null && !fr.scaleLoC.isNaN()
                 RangeBar(
-                    lo = vm.scaleLo, hi = vm.scaleHi,
+                    lo = if (auto) fr!!.scaleLoC else vm.scaleLo, hi = if (auto) fr!!.scaleHiC else vm.scaleHi,
                     domLo = vm.tempMinC, domHi = vm.tempMaxC,
                     enabled = !vm.autoScale,
                     onChange = { l, h -> vm.scaleLo = l; vm.scaleHi = h },
@@ -661,8 +645,10 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
             }
             // visible fusion on/off, next to the palette: both change how the picture is
             // drawn; its settings stay in the drawer. Highlighted while it is on.
+            // the contract remembered: a new one each recomposition (every frame here) is a
+            // new key of the launcher's effect, which then unregisters and registers again
             val cameraPermission = rememberLauncherForActivityResult(
-                ActivityResultContracts.RequestPermission()
+                remember { ActivityResultContracts.RequestPermission() }
             ) { granted ->
                 vm.fusionOn = granted
                 if (!granted) vm.notice = vm.str(R.string.fusion_needs_camera)
@@ -1356,7 +1342,7 @@ private fun DrawerControls(vm: ViewerViewModel, onAlign: () -> Unit, onWizard: (
         HorizontalDivider(color = Color(0xFF30363D))
 
         val cameraPermission = rememberLauncherForActivityResult(
-            ActivityResultContracts.RequestPermission()
+            remember { ActivityResultContracts.RequestPermission() }
         ) { granted ->
             vm.fusionOn = granted
             if (!granted) vm.notice = vm.str(R.string.fusion_needs_camera)
@@ -1603,12 +1589,7 @@ private fun DrawerControls(vm: ViewerViewModel, onAlign: () -> Unit, onWizard: (
             }
         }
         // A/B tests of where the in-between frame is warped: only while Debug is on
-        if (vm.debugOsd && vm.frameInterp && android.os.Build.VERSION.SDK_INT >= 33) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(vm.interpGpu, onCheckedChange = { vm.interpGpu = it })
-                Text("Warp on GPU", color = FG)
-            }
-        }
+
         // the Tiny1C / 1B module's own temporal filter (trails in low gain)
         if (vm.cameraKind == "tiny1c" || vm.cameraKind == "tiny1b") {
             Text(stringResource(R.string.module_tnr), color = FG)
