@@ -226,6 +226,15 @@ Full notes and the APK for each version are in
 - First **LibreTherm Desktop** for Windows and Linux: plays `.mgt` recordings and shows / records
   Tiny1C / Tiny1B / Tiny2C live — see [Desktop app](#️-desktop-app-windows--linux--preview).
 
+### 2.17.14 — 2026-12-14
+- **Frame interpolation in wide-search fusion**, for a camera slower than 18 frames a second
+  (the MAG160's 15). Only the thermal picture is moved half way to the next frame, on the CPU;
+  it goes into the visible frame taken half way between the two, at the two frames' average
+  place in it (no new search or AI align), so the visible camera's own motion shows at twice
+  the rate too. AI colouring still runs once per thermal frame. Cameras at 25 frames a second
+  (Tiny, HIK) are smooth already and stay as they were: twice the pictures would cost about
+  twice the work. Debug's interpolation line says why a frame was not interpolated.
+
 ### 2.17.13 — 2026-12-14
 - **Processor panel.** Tap the processor tag (*Accel NPU*) for a panel of the steps that can
   run on another processor: Thermal SR (*Auto*, NPU, GPU or CPU — the old menu), AI colouring
