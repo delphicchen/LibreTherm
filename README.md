@@ -65,7 +65,7 @@ SDK, and grew from there to other modules.
 | 🤏 **Smooth zoom** | Pinch the thermal picture to zoom in on any spot, up to 8×, and drag to look around (one finger while SPOT is off); a see-through 1× button glides back; the zoom shows while pinching, and wide-search fusion pinches too — display only, readouts and recordings keep the whole frame. |
 | ⭕ **Flat field for bigger lenses** | A bigger or add-on lens leaves a colder ring at the edge: calibrate once on something uniform and it is taken off every frame — per camera (and gain), on the phone and the desktop, nothing written to the camera. |
 | 🔍 **Detail enhancement (DDE)** | Optional commercial-camera look: local contrast and edges brought out, flat areas quieter — display only, readouts untouched. |
-| 🎞️ **Frame interpolation ×2** | Optional: an in-between frame from optical flow on the thermal field doubles the picture rate — display only; readouts, snapshots and recordings use real frames. |
+| 🎞️ **Frame interpolation ×2** | Optional: an in-between frame from optical flow on the thermal field doubles the picture rate (drawn by the GPU on Android 13+) — display only; readouts, snapshots and recordings use real frames. |
 | 🧠 **Multi-frame Thermal SR (v7)** | The built-in super-resolution reads the current frame and the two before it: about 0.4 dB closer to the ground truth than v6 (0.7 dB than the single-frame v5) on held-out thermal frames. A range guard keeps it from drawing any spot hotter or colder than what the sensor read around it. The Tiny cameras' 256×192 keeps the lighter v6, and a phone too slow for v7 steps down to the medium model by itself. v5 is saved in `sr_train/models/v5/`. |
 | 🎚️ **Adjustable emissivity** | Set ε from 0.10 to 1.00, with one-tap presets for skin, matte paint and wood. |
 | 🌡️ **°C or °F** | Show every temperature in Celsius or Fahrenheit; recordings stay in °C. |
@@ -225,6 +225,21 @@ Full notes and the APK for each version are in
 ### Desktop 0.1.0 — 2026-12-11 (preview)
 - First **LibreTherm Desktop** for Windows and Linux: plays `.mgt` recordings and shows / records
   Tiny1C / Tiny1B / Tiny2C live — see [Desktop app](#️-desktop-app-windows--linux--preview).
+
+### 2.17.12 — 2026-12-14
+- **Frame interpolation on the GPU** (Android 13 and newer). The CPU no longer builds the
+  in-between frame in memory and hands it to the screen: a small GPU program draws it straight
+  from the two real frames, each moved half-way along the motion. On a Xiaomi 14T Pro with a
+  MAG160 (Thermal SR on the NPU) the app uses a third of a core less (1.11 → 0.77 cores, the
+  interpolation thread 0.37 → 0.12) at the same frame rate, with no measurable change in
+  battery draw. The CPU still finds the motion.
+- Before its first use, the GPU's in-between frame is checked against the CPU's on a moving
+  test pattern; if they differ, the CPU builds it as before. Where the picture itself is made
+  on the GPU (Thermal SR on the GPU, Anime4K, AI colouring on the GPU) the CPU keeps building
+  it, so the two don't queue for the GPU; so do Android 12 and older, the wide-search fusion
+  view and the PC version.
+- The Debug overlay shows what the whole phone draws from the battery (*draw 1.2 A 4.7 W*,
+  where the phone lets apps read it) and whether the GPU draws the in-between frames.
 
 ### 2.17.11 — 2026-12-14
 - **Two APKs**: a general one (about 110 MB) and one for Snapdragon 8 Gen 2 and newer with
@@ -482,7 +497,8 @@ Full notes and the APK for each version are in
   sum. Debug shows dropped frames.
 - **Frame interpolation ×2** (menu, off by default) — an in-between frame from optical flow on
   the thermal field doubles the picture rate. Display only: readouts, snapshots and recordings
-  use real frames; the picture shows about half a frame later.
+  use real frames; the picture shows about half a frame later. On Android 13 and newer the GPU
+  draws the in-between frame; the CPU still finds the motion.
 
 ### 2.12.1 — 2026-11-27
 - **New palette: black hot** — gray reversed, hot is black (after gray in the list). The
