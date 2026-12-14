@@ -16,10 +16,11 @@
 // something the other does not; the blend then leans on the newer frame, which keeps a
 // moving edge from leaving a ghost.
 //
-// Warp: 4 output pixels at a time with vector arithmetic (NEON on the phone, SSE on a PC,
-// from GCC / Clang vector extensions) where their source pixels lie side by side, which a
-// smooth flow gives almost everywhere; the plain per-pixel code elsewhere. Same output bit
-// for bit (desktop/native/tests: frame_interp_test).
+// Warp: on the GPU where it can be (Android 13+: nativeFlowHalf hands the flow and the
+// weights to GpuWarp.kt), otherwise here, 4 output pixels at a time with vector arithmetic
+// (NEON on the phone, SSE on a PC, from GCC / Clang vector extensions) where their source
+// pixels lie side by side, which a smooth flow gives almost everywhere; the plain per-pixel
+// code elsewhere. Same output bit for bit (desktop/native/tests: frame_interp_test).
 
 #ifndef FRAME_INTERP_NO_JNI     // the native tests include this file without JNI
 #include <jni.h>
@@ -417,14 +418,13 @@ inline bool sample4(const uint32_t* px, int W, int H, f32x4 x, f32x4 y, u32x4& o
 #endif
 
 /**
- * The frame half-way between two display frames. [p0]/[p1] are the fields they were
- * upscaled from, normalised to the display range; [st] gets {flow ms, warp ms, share of
- * occluded field pixels, mean |flow| in field px}. False (out untouched) when most of the
- * frame disagrees — a scene cut, the shutter — where an in-between frame would only be a
- * cross-fade of two pictures.
+ * The first half of [interpolate]: the flow between the two fields in [ws] (normalised to the
+ * display range) and the newer frame's blend weight, per field pixel, into ws.fx / ws.fy /
+ * ws.wCur. [st] gets {flow ms, 0, share of occluded field pixels, mean |flow| in field px}.
+ * False when most of the frame disagrees — a scene cut, the shutter — where an in-between
+ * frame would only be a cross-fade of two pictures.
  */
-bool interpolate(Workspace& ws, const int32_t* prevPx, const int32_t* curPx,
-                 int W, int H, int32_t* out, float st[4]) {
+bool prepareFlow(Workspace& ws, float st[4]) {
     using clock = std::chrono::steady_clock;
     const auto t0 = clock::now();
     flow(ws);       // first: it may grow the pyramid vectors, which moves ws.a[0] / ws.b[0]
@@ -470,7 +470,20 @@ bool interpolate(Workspace& ws, const int32_t* prevPx, const int32_t* curPx,
     // ordinary motion leaves a few % occluded (a fast pan's new border strip); a scene cut
     // still finds chance matches in flat areas, so it shows up as ~30-40 %, not 100 %
     if (st[2] > MAX_OCCLUDED || st[3] > MAX_MEAN_FLOW) return false;
+    return true;
+}
 
+/** The second half: the in-between display frame from [prepareFlow]'s flow and weights,
+ *  [prevPx] / [curPx] each sampled half-way along the flow and blended; [st][1] gets the
+ *  warp's ms. */
+void warp(Workspace& ws, const int32_t* prevPx, const int32_t* curPx,
+          int W, int H, int32_t* out, float st[4]) {
+    using clock = std::chrono::steady_clock;
+    const auto t1 = clock::now();
+    const int w = ws.a[0].w, h = ws.a[0].h;
+    const std::vector<float>& fx = ws.fx;
+    const std::vector<float>& fy = ws.fy;
+    const std::vector<float>& wCur = ws.wCur;
     const auto* prev = reinterpret_cast<const uint32_t*>(prevPx);
     const auto* cur = reinterpret_cast<const uint32_t*>(curPx);
     const float sx = (float)W / w, sy = (float)H / h;
@@ -539,12 +552,79 @@ bool interpolate(Workspace& ws, const int32_t* prevPx, const int32_t* curPx,
     const int nThreads = std::max(1, std::min(WARP_THREADS, H / 64));
     pool().run(nThreads, [&](int i) { rows(H * i / nThreads, H * (i + 1) / nThreads); });
     st[1] = std::chrono::duration<float, std::milli>(clock::now() - t1).count();
+}
+
+/**
+ * The frame half-way between two display frames. [ws] holds the fields they were upscaled
+ * from, normalised to the display range; [st] gets {flow ms, warp ms, share of occluded
+ * field pixels, mean |flow| in field px}. False (out untouched) as [prepareFlow].
+ */
+bool interpolate(Workspace& ws, const int32_t* prevPx, const int32_t* curPx,
+                 int W, int H, int32_t* out, float st[4]) {
+    if (!prepareFlow(ws, st)) return false;
+    warp(ws, prevPx, curPx, W, H, out, st);
     return true;
+}
+
+/** float → IEEE 754 half, rounded to nearest even. The flow and the weights are far inside
+ *  half's range: below 2⁻¹⁴ (subnormal) goes to 0, from 65504 up clamps to 65504. */
+inline uint16_t toHalf(float f) {
+    uint32_t x;
+    std::memcpy(&x, &f, sizeof x);
+    const uint32_t sign = (x >> 16) & 0x8000u;
+    const uint32_t a = x & 0x7FFFFFFFu;
+    if (a < 0x38800000u) return (uint16_t)sign;
+    if (a >= 0x477FE000u) return (uint16_t)(sign | 0x7BFFu);
+    const uint32_t r = a - 0x38000000u;                      // exponent rebiased, 127 → 15
+    return (uint16_t)(sign | ((r + 0x0FFFu + ((r >> 13) & 1u)) >> 13));
+}
+
+/** [prepareFlow]'s result for a warp drawn elsewhere (the GPU, GpuWarp.kt): per field pixel
+ *  {fx, fy (field px), the newer frame's weight, 1} as half floats — an RGBA_F16 bitmap. */
+void flowHalf(const Workspace& ws, uint16_t* out) {
+    const size_t n = (size_t)ws.a[0].w * ws.a[0].h;
+    for (size_t k = 0; k < n; k++) {
+        out[4 * k] = toHalf(ws.fx[k]);
+        out[4 * k + 1] = toHalf(ws.fy[k]);
+        out[4 * k + 2] = toHalf(ws.wCur[k]);
+        out[4 * k + 3] = 0x3C00u;                            // 1.0
+    }
 }
 
 }  // namespace
 
 #ifndef FRAME_INTERP_NO_JNI
+namespace {
+
+/** The one workspace of both entry points: only the present thread calls in, one frame at a
+ *  time (the CPU warp or the GPU's, as GpuWarp.kt decides per frame). */
+Workspace& jniWorkspace() {
+    static Workspace ws;
+    if (ws.a.empty()) { ws.a.resize(1); ws.b.resize(1); }
+    return ws;
+}
+
+/** The two w·h °C fields into [ws], normalised by the display range [lo]..[hi]. */
+void loadFields(JNIEnv* env, Workspace& ws, jfloatArray jprevF, jfloatArray jcurF,
+                int w, int h, float lo, float hi) {
+    const size_t n = (size_t)w * h;
+    Plane& p0 = ws.a[0];
+    Plane& p1 = ws.b[0];
+    p0.resize(w, h); p1.resize(w, h);
+    const float inv = 1.f / std::max(hi - lo, 1e-3f);
+    jfloat* a = env->GetFloatArrayElements(jprevF, nullptr);
+    jfloat* b = env->GetFloatArrayElements(jcurF, nullptr);
+    // a hot object far above the range would otherwise dominate every patch it touches
+    for (size_t i = 0; i < n; i++) {
+        p0.d[i] = std::min(std::max((a[i] - lo) * inv, -0.5f), 1.5f);
+        p1.d[i] = std::min(std::max((b[i] - lo) * inv, -0.5f), 1.5f);
+    }
+    env->ReleaseFloatArrayElements(jprevF, a, JNI_ABORT);
+    env->ReleaseFloatArrayElements(jcurF, b, JNI_ABORT);
+}
+
+}  // namespace
+
 /**
  * prevField / curField  w·h °C (the fields the two display frames were upscaled from)
  * lo / hi               the current frame's display range: both fields are normalised by it
@@ -565,24 +645,8 @@ Java_com_magnity_viewer_pipeline_FrameInterp_nativeInterpolate(
     if (env->GetArrayLength(jprevPx) < (jsize)N || env->GetArrayLength(jcurPx) < (jsize)N ||
         env->GetArrayLength(jout) < (jsize)N || env->GetArrayLength(jstats) < 4) return JNI_FALSE;
 
-    // only the present thread calls in, one frame at a time
-    static Workspace ws;
-    if (ws.a.empty()) { ws.a.resize(1); ws.b.resize(1); }
-    Plane& p0 = ws.a[0];
-    Plane& p1 = ws.b[0];
-    p0.resize(w, h); p1.resize(w, h);
-    {
-        const float inv = 1.f / std::max(hi - lo, 1e-3f);
-        jfloat* a = env->GetFloatArrayElements(jprevF, nullptr);
-        jfloat* b = env->GetFloatArrayElements(jcurF, nullptr);
-        // a hot object far above the range would otherwise dominate every patch it touches
-        for (size_t i = 0; i < n; i++) {
-            p0.d[i] = std::min(std::max((a[i] - lo) * inv, -0.5f), 1.5f);
-            p1.d[i] = std::min(std::max((b[i] - lo) * inv, -0.5f), 1.5f);
-        }
-        env->ReleaseFloatArrayElements(jprevF, a, JNI_ABORT);
-        env->ReleaseFloatArrayElements(jcurF, b, JNI_ABORT);
-    }
+    Workspace& ws = jniWorkspace();
+    loadFields(env, ws, jprevF, jcurF, w, h, lo, hi);
 
     float st[4];
 #ifdef __ANDROID__
@@ -604,6 +668,32 @@ Java_com_magnity_viewer_pipeline_FrameInterp_nativeInterpolate(
     const bool ok = interpolate(ws, ws.prevPx.data(), ws.curPx.data(), W, H, ws.outPx.data(), st);
     if (ok) env->SetIntArrayRegion(jout, 0, (jsize)N, ws.outPx.data());
 #endif
+    env->SetFloatArrayRegion(jstats, 0, 4, st);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+/**
+ * The first half of nativeInterpolate, for the warp drawn on the GPU (GpuWarp.kt): the same
+ * fields and range in; per field pixel {fx, fy (field px), the newer frame's weight, 1} out
+ * as half floats into [jout], a direct buffer of at least w·h·8 bytes (an RGBA_F16 bitmap's
+ * pixels). stats as nativeInterpolate's, with no warp time; false as it, [jout] then untouched.
+ */
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_magnity_viewer_pipeline_FrameInterp_nativeFlowHalf(
+        JNIEnv* env, jobject, jfloatArray jprevF, jfloatArray jcurF, jint w, jint h,
+        jfloat lo, jfloat hi, jobject jout, jfloatArray jstats) {
+    const size_t n = (size_t)w * h;
+    if (w < PATCH || h < PATCH) return JNI_FALSE;
+    if (env->GetArrayLength(jprevF) < (jsize)n || env->GetArrayLength(jcurF) < (jsize)n ||
+        env->GetArrayLength(jstats) < 4) return JNI_FALSE;
+    auto* dst = static_cast<uint16_t*>(env->GetDirectBufferAddress(jout));
+    if (dst == nullptr || env->GetDirectBufferCapacity(jout) < (jlong)(n * 8)) return JNI_FALSE;
+
+    Workspace& ws = jniWorkspace();
+    loadFields(env, ws, jprevF, jcurF, w, h, lo, hi);
+    float st[4];
+    const bool ok = prepareFlow(ws, st);
+    if (ok) flowHalf(ws, dst);
     env->SetFloatArrayRegion(jstats, 0, 4, st);
     return ok ? JNI_TRUE : JNI_FALSE;
 }

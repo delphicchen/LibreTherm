@@ -40,6 +40,25 @@ class FrameInterp {
                                      outW, outH, out, stats)) out else null
     }
 
+    /**
+     * The first half of [interpolate], for the warp drawn on the GPU ([GpuWarp]): the same
+     * fields and range in; per field pixel {fx, fy (field px), the newer frame's weight, 1}
+     * out as half floats into [out] (a direct buffer of w·h·8 bytes, an RGBA_F16 bitmap's
+     * pixels). [stats] as [interpolate]'s, with no warp time; false (scene cut) as it.
+     */
+    fun flowHalf(
+        prevField: FloatArray, curField: FloatArray, w: Int, h: Int, lo: Float, hi: Float,
+        out: java.nio.ByteBuffer,
+    ): Boolean {
+        stats.fill(0f)
+        return nativeFlowHalf(prevField, curField, w, h, lo, hi, out, stats)
+    }
+
+    private external fun nativeFlowHalf(
+        prevField: FloatArray, curField: FloatArray, w: Int, h: Int, lo: Float, hi: Float,
+        out: java.nio.ByteBuffer, stats: FloatArray,
+    ): Boolean
+
     private external fun nativeInterpolate(
         prevField: FloatArray, curField: FloatArray, w: Int, h: Int, lo: Float, hi: Float,
         prevPx: IntArray, curPx: IntArray, outW: Int, outH: Int, out: IntArray,

@@ -4,7 +4,8 @@
 // compares what the two print: one hash per case (pans, a rotation, a zoom, big moves at
 // the edges, no motion, noise, sizes whose width is not a multiple of 4). It also prints how
 // many groups of 4 took the vector path, so a pass cannot come from never taking it, and the
-// warp's time on a 480×640 frame (bench).
+// warp's time on a 480×640 frame (bench). And the GPU warp's input (flowHalf): the flow and
+// the weights as half floats, each within half's rounding of the values the CPU warp uses.
 // Run: sh run.sh   (host g++; no JNI)
 #define FRAME_INTERP_NO_JNI
 #define FRAME_INTERP_COUNT
@@ -18,6 +19,15 @@
 namespace {
 
 struct Motion { float dx, dy, rotDeg, zoom; };
+
+/** IEEE 754 half → float (normal numbers and 0: all flowHalf writes). */
+float fromHalf(uint16_t h) {
+    if ((h & 0x7FFFu) == 0) return (h & 0x8000u) ? -0.f : 0.f;
+    const uint32_t x = ((uint32_t)(h & 0x8000u) << 16) | ((((h >> 10) & 0x1Fu) + 112u) << 23) | ((uint32_t)(h & 0x3FFu) << 13);
+    float f;
+    std::memcpy(&f, &x, sizeof f);
+    return f;
+}
 
 /** A smooth scene (blobs + a gradient) moved by [m] about the centre, plus sensor noise. */
 void field(int w, int h, const Motion& m, unsigned seed, float noise, std::vector<float>& out) {
@@ -101,6 +111,23 @@ int main(int argc, char** argv) {
             return 1;
         }
         std::printf("%-48s ok=%d hash=%016" PRIx64 "\n", c.name, oks[0] ? 1 : 0, hashes[0]);
+        if (oks[0]) {
+            // the half floats GpuWarp.kt gets, against the floats the CPU warp just used
+            const size_t n = (size_t)c.w * c.h;
+            std::vector<uint16_t> hf(4 * n);
+            flowHalf(ws, hf.data());
+            double worst = 0;
+            for (size_t k = 0; k < n; k++) {
+                const float want[4] = {ws.fx[k], ws.fy[k], ws.wCur[k], 1.f};
+                for (int ch = 0; ch < 4; ch++) {
+                    const float got = fromHalf(hf[4 * k + ch]);
+                    // half: 11 significant bits; below 2^-14 it is 0
+                    const double tol = std::max(std::fabs(want[ch]) * 0x1p-11, 0x1p-14);
+                    worst = std::max(worst, std::fabs(got - want[ch]) / tol);
+                }
+            }
+            if (worst > 1.0) { std::printf("FAIL half flow off by %.2f of its rounding: %s\n", worst, c.name); return 1; }
+        }
     }
 #ifdef FRAME_INTERP_VEC
     const long v = gVecGroups.load(), p = gPlainGroups.load();
