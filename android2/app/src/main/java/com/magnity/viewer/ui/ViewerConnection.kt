@@ -73,6 +73,8 @@ fun ViewerViewModel.connect(device: UsbDevice, permissionGranted: Boolean) {
                 is Hik4117Source -> "HIK 4117"
                 is com.magnity.viewer.usb.MobirSource -> "MobIR"
                 is com.magnity.viewer.usb.Tiny1Source -> if (sdk.kind == "tiny1b") "Tiny1B" else "Tiny1C"
+                is com.magnity.viewer.usb.ThermalMasterSource ->
+                    if (sdk.kind == "tm-p1") "Thermal Master P1" else "Thermal Master P3"
                 else -> "Tiny2C"
             }
             (sdk as? Hik4117Source)?.let { sdkLog = it.report() }

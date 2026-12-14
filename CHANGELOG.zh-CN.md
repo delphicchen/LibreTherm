@@ -66,6 +66,13 @@
 - 第一个 Windows / Linux **电脑版**：播放 `.mgt` 温度文件，Tiny1C / Tiny1B / Tiny2C 实时画面与录像——
   见[电脑版](#️-电脑版windows--linux-预览)。
 
+## 2.17.16 — 2026-12-15
+- **Thermal Master P3 / P1（测试版）**：插上就会自动识别，无需厂商 SDK，直接用相机自己的 USB 协议。
+  P3 的 256×192、25 fps 走和其他模组一样的流程（超分、色盘、测温、录像、融合）。只有高增益
+  （−20…150 °C）：实测的 P3 低增益读数偏低约 50 °C。发射率在手机上换算，不写入相机。P1（160×120）
+  应该一样能用，但尚未测试。由 [@user-42](https://github.com/user-42) 移植自 ferrolho 的
+  thermal-master-viewer 与 jvdillon 的 p3-ir-camera（Apache-2.0）。
+
 ## 2.17.15 — 2026-12-14
 - **改用 LibreTherm 自己的发布密钥签名**：2.14–2.17.14 是用开发（调试）密钥签的；从这版起 APK 带
   LibreTherm 的发布密钥，证书 SHA-256 为

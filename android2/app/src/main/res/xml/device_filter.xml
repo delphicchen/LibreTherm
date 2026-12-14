@@ -20,4 +20,7 @@
     <usb-device product-name="MoblR 2T" />
     <usb-device product-name="MobIR 2S" />
     <usb-device product-name="MobIR 2T" />
+    <!-- Thermal Master P3 (0x3474:0x45A2) and P1 (0x3474:0x45C2), vendor class, no SDK -->
+    <usb-device vendor-id="13428" product-id="17826" />
+    <usb-device vendor-id="13428" product-id="17858" />
 </resources>

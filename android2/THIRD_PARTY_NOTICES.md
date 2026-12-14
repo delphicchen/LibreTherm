@@ -38,6 +38,15 @@
 - Use: `usb/MobirSource.kt` streams and controls the MobIR 2S / 2T (ZX05A) through it. No
   licence to the SDK is granted or implied here.
 
+## Thermal Master P3 / P1 USB protocol
+- Sources: https://github.com/ferrolho/thermal-master-viewer (`web/js/usb.js`, by ferrolho) and https://github.com/jvdillon/p3-ir-camera
+  (`P3_PROTOCOL.md`, by jvdillon) — Apache License 2.0 (http://www.apache.org/licenses/LICENSE-2.0)
+- Use: `usb/ThermalMasterProtocol.kt` and `usb/ThermalMasterSource.kt` are a Kotlin port of
+  that code (commands and their CRC, the start sequence, the frame layout), first ported by
+  user-42 (https://github.com/user-42/LibreTherm_tm_p3_vibecode) and changed here: split into a platform-free
+  protocol file and the Android driver, device info and a dropped-frame count added. No
+  vendor SDK is involved.
+
 ## ncnn
 - Source: https://github.com/Tencent/ncnn (release 20260526, android-vulkan prebuilt)
 - Copyright (c) THL A29 Limited, a Tencent company — BSD 3-Clause (see
