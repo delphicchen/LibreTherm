@@ -226,6 +226,7 @@ internal fun ViewerViewModel.fuse(img: ArgbImage, gate: FloatArray?, gw: Int, gh
         : Pair<ArgbImage, android.graphics.RectF?>? {
     afBoxOut = null
     afHalBoxesOut = null
+    wideSrcOut = null
     // AI colouring lined the thermal image up with one visible frame: draw that one
     val fr = gd?.fr ?: rgbCamera.latest() ?: return null
     val invZ = gd?.invZ ?: currentInvZ()
@@ -249,9 +250,18 @@ internal fun ViewerViewModel.fuse(img: ArgbImage, gate: FloatArray?, gw: Int, gh
         if (zmax != wideViewMax) wideViewMax = zmax
         val n = fr.width * fr.height
         if (wideBuf.size != n) wideBuf = IntArray(n)
+        val cover = gd?.res?.cover
         val r = Fusion.composeWide(img.px, w, h, fr.data, fr.width, fr.height,
                                    fusionStrength, reg.zoom, reg.dx, reg.dy,
-                                   fusionRotation, view, wideBuf, gd?.res?.cover)
+                                   fusionRotation, view, wideBuf, cover)
+        // the parts, for frame interpolation's in-between frames: copies, as the thermal
+        // picture and AI colouring's cover live in buffers the next frame reuses
+        wideSrcOut = if (!wideInterpWanted()) null else {
+            val px = generateSequence { widePxPool.poll() }.firstOrNull { it.size == w * h } ?: IntArray(w * h)
+            System.arraycopy(img.px, 0, px, 0, w * h)
+            WideSrc(px, w, h, cover?.copyOf(), fr, fusionStrength, reg.zoom, reg.dx, reg.dy,
+                    fusionRotation, view)
+        }
         return ArgbImage(r.pixels, r.width, r.height) to
             android.graphics.RectF(r.rectL, r.rectT, r.rectL + r.rectW, r.rectT + r.rectH)
     }

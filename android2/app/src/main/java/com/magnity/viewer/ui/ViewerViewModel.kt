@@ -106,6 +106,22 @@ data class FrameResult(
      *  between them. [bitmap] then stays the previous real frame's — what anything that does
      *  not draw the warp shows. */
     val warp: GpuWarp.Frame? = null,
+    /** Wide search's parts before they were put together, kept while frame interpolation
+     *  makes in-between frames there ([WideSrc]); null otherwise. */
+    val wideSrc: WideSrc? = null,
+)
+
+/**
+ * One wide-search frame before the visible went round it: the thermal picture ([px],
+ * [w]×[h], AI colouring's [cover] with it), the visible frame and the placement
+ * [Fusion.composeWide] drew them with. Frame interpolation moves the thermal picture half
+ * way to the next one and puts it into a visible frame of the moment in between; the
+ * inset's place needs no search, it is the two real frames' average.
+ */
+class WideSrc(
+    val px: IntArray, val w: Int, val h: Int, val cover: ByteArray?,
+    val luma: RgbCamera.LumaFrame, val strength: Float,
+    val zoom: Float, val dx: Float, val dy: Float, val rotation: Int, val view: Float,
 )
 
 /**
@@ -176,6 +192,11 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         /** Real frames further apart than this are not interpolated (a stall, or so slow
          *  that half-way motion is a guess). */
         private const val INTERP_MAX_GAP_MS = 200f
+        /** Wide search interpolates a camera slower than this (frames/s; the MAG160's 15),
+         *  and stops above [WIDE_INTERP_OFF_FPS]: at 25/s (Tiny, HIK) it is smooth already
+         *  and twice the pictures would cost about twice the work. */
+        private const val WIDE_INTERP_ON_FPS = 18f
+        private const val WIDE_INTERP_OFF_FPS = 22f
         /** The Debug overlay's text changes at most this often (it is read, not watched). */
         private const val DEBUG_EVERY_MS = 250L
         /** The GPU warp's off-screen frame against the CPU warp's: below this, the CPU warps.
@@ -929,6 +950,24 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     internal var edgeRoi: IntArray? = null
     /** Wide-search output, reused per frame (the Bitmap copies it). */
     internal var wideBuf = IntArray(0)
+    /** [fuse]'s wide-search parts of the frame it just built, when [wideInterpWanted]
+     *  (render thread). */
+    internal var wideSrcOut: WideSrc? = null
+    /** Thermal-picture buffers for [WideSrc.px]: the present thread hands one back when it
+     *  has made the in-between frame after it, the render thread takes one per frame. */
+    internal val widePxPool = java.util.concurrent.ConcurrentLinkedQueue<IntArray>()
+    private var wideInterpRate = false
+
+    /** Whether wide search keeps its frames' parts for in-between frames: interpolation on
+     *  and a slow camera ([WIDE_INTERP_ON_FPS], with a margin against flapping). Render
+     *  thread. */
+    internal fun wideInterpWanted(): Boolean {
+        if (!frameInterp) return false
+        val f = fps
+        if (f > 0f && f < WIDE_INTERP_ON_FPS) wideInterpRate = true
+        else if (f > WIDE_INTERP_OFF_FPS) wideInterpRate = false
+        return wideInterpRate
+    }
 
     override fun onCleared() {
         if (rgbCameraLazy.isInitialized()) rgbCamera.stop()
@@ -1294,18 +1333,26 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         // the CPU warp needs this frame's pixels: for the in-between frame now, and as the
-        // next one's "previous"; the GPU's reads the bitmaps themselves
-        val bw = res.bitmap.width; val bh = res.bitmap.height
-        val gw = gpuWarpNow(res.w, res.h, bw, bh)
-        val px = if (gw != null) NO_PX
-                 else (pxSpare.takeIf { it.size == bw * bh } ?: IntArray(bw * bh))
-                     .also { res.bitmap.getPixels(it, 0, bw, 0, 0, bw, bh) }
+        // next one's "previous"; the GPU's reads the bitmaps themselves. Wide search warps
+        // only the thermal picture (on the CPU), before the visible goes round it
+        val ws = res.wideSrc
+        val bw = ws?.w ?: res.bitmap.width; val bh = ws?.h ?: res.bitmap.height
+        val gw = if (res.inset != null) null else gpuWarpNow(res.w, res.h, bw, bh)
+        val px = when {
+            ws != null -> ws.px
+            res.inset != null || gw != null -> NO_PX
+            else -> (pxSpare.takeIf { it.size == bw * bh } ?: IntArray(bw * bh))
+                .also { res.bitmap.getPixels(it, 0, bw, 0, 0, bw, bh) }
+        }
         val prev = presPrev
+        val pws = prev?.fr?.wideSrc
         val why = when {
             prev == null || prev.gen != gen -> "first frame"
-            res.inset != null || res.videoOnly -> "wide search"
+            res.videoOnly -> "video only"
+            (res.inset != null) != (prev.fr.inset != null) -> "view changed"
+            res.inset != null && (ws == null || pws == null) -> "wide search, %.0f fps".format(fps)
             prev.fr.w != res.w || prev.fr.h != res.h ||
-                prev.fr.bitmap.width != bw || prev.fr.bitmap.height != bh -> "size changed"
+                (pws?.w ?: prev.fr.bitmap.width) != bw || (pws?.h ?: prev.fr.bitmap.height) != bh -> "size changed"
             gw == null && prev.px.size != px.size -> "warp back on the CPU"
             gapMs !in 1f..INTERP_MAX_GAP_MS -> "gap %.0f ms".format(gapMs)
             else -> null
@@ -1313,7 +1360,10 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         var mid: FrameResult? = null
         if (why == null && prev != null) {
             val made: Boolean
-            if (gw != null) {
+            if (ws != null && pws != null) {
+                mid = wideMid(prev, pws, res, ws, field, px)
+                made = mid != null
+            } else if (gw != null) {
                 made = interp.flowHalf(prev.field, field, res.w, res.h, res.scaleLoC,
                                        res.scaleHiC, gw.buffer(res.w, res.h))
                 if (made) {
@@ -1335,6 +1385,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             for (i in 0..1) interpMs[i] += STAGE_EMA * (st[i] - interpMs[i])
             interpWarpGpu = mid?.warp != null
             val warpText = if (mid?.warp != null) "warp GPU" else "warp %.1f ms".format(interpMs[1]) +
+                (if (ws != null) " (wide)" else "") +
                 (if (accel == "GPU" && interpGpu && android.os.Build.VERSION.SDK_INT >= 33) " (GPU busy)" else "")
             interpNote = "interp ×2 · flow %.1f · %s · occl %.0f%% · |F| %.1f px · display %.1f fps"
                 .format(interpMs[0], warpText, st[2] * 100f, st[3], displayFps) +
@@ -1343,7 +1394,9 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             interpNote = "interp ×2 · off this frame: $why · display %.1f fps".format(displayFps)
         }
-        pxSpare = prev?.px ?: IntArray(0)          // the older buffer is free again
+        // the older buffer is free again: a wide frame's goes back to the render thread's pool
+        if (pws != null) { if (widePxPool.size < 3) widePxPool.add(pws.px) }
+        else pxSpare = prev?.px ?: IntArray(0)
         presPrev = Shown(res, field, px, gen)
         if (mid == null) { show(res, real = true); return }
         show(mid, real = false)
@@ -1354,6 +1407,41 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         presPendingGen = gen
         presPending = presentExec.schedule({ flushPending() }, waitUs,
                                            java.util.concurrent.TimeUnit.MICROSECONDS)
+    }
+
+    /** Present thread's wide-search output buffer for in-between frames (the Bitmap copies it). */
+    private var wideMidBuf = IntArray(0)
+
+    /**
+     * Wide search's in-between frame: the thermal picture moved half way from [prev]'s to
+     * [res]'s (CPU warp), put into the visible frame taken half way between theirs, at the
+     * two real frames' average placement. Null when the warp skipped it (a cut) or it failed:
+     * the real frames then show on their own.
+     */
+    private fun wideMid(prev: Shown, pws: WideSrc, res: FrameResult, ws: WideSrc, field: FloatArray,
+                        px: IntArray): FrameResult? = try {
+        interp.interpolate(prev.field, field, res.w, res.h, res.scaleLoC, res.scaleHiC,
+                           prev.px, px, ws.w, ws.h)?.let { out ->
+            val luma = rgbCamera.nearest((pws.luma.tNs + ws.luma.tNs) / 2) ?: ws.luma
+            val zoom = (pws.zoom + ws.zoom) / 2f
+            val dx = (pws.dx + ws.dx) / 2f
+            val dy = (pws.dy + ws.dy) / 2f
+            val n = luma.width * luma.height
+            if (wideMidBuf.size != n) wideMidBuf = IntArray(n)
+            val r = Fusion.composeWide(out, ws.w, ws.h, luma.data, luma.width, luma.height,
+                                       ws.strength, zoom, dx, dy, ws.rotation, ws.view,
+                                       wideMidBuf, ws.cover)
+            val win = Fusion.wideWindow(zoom, dx, dy, ws.view)
+            prev.fr.copy(
+                bitmap = android.graphics.Bitmap.createBitmap(
+                    r.pixels, r.width, r.height, android.graphics.Bitmap.Config.ARGB_8888),
+                inset = android.graphics.RectF(r.rectL, r.rectT, r.rectL + r.rectW, r.rectT + r.rectH),
+                wide = floatArrayOf(zoom, dx, dy, win[0], win[1], win[2]),
+                interpolated = true, wideSrc = null)
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "wide-search in-between frame failed", e)
+        null
     }
 
     /**
@@ -1546,6 +1634,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             temps = p.raw,
             inset = inset,
             wide = if (inset != null) fusedWide else null,
+            wideSrc = if (inset != null) wideSrcOut else null,
             afBox = afWindow,
             afHalBoxes = afHal,
         )
