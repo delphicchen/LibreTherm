@@ -134,7 +134,90 @@ class Tiny1Source(val device: UsbDevice) : ThermalSource {
         noteTnr("start")
         ffcAtStart = readFfc()
         ffcReads = "start " + ffcText(ffcAtStart)
+        // Never lets the stream start fail: a module that lacks a field, answers garbage or
+        // refuses the command only costs its line.
+        val t0 = System.nanoTime()
+        moduleInfo = try { readModuleInfo() } catch (t: Throwable) {
+            "err ${t.message}".also { moduleBrief = it }
+        }
+        Log.i(TAG, "module info (%d ms): $moduleInfo".format((System.nanoTime() - t0) / 1_000_000))
     }
+
+    /** The module's own identity (part number, serial, firmware, …), read once at stream
+     *  start for the log: the USB id alone cannot tell a Topdon TC001 from an InfiRay P2 Pro
+     *  (both 0x0BDA:0x5830; Topdon's own app treats 0x5840 as a TC001 too). Read only —
+     *  nothing is written to the module. [moduleBrief] is the part [diag] shows: part number,
+     *  serial, and firmware with PROJECT_INFO's version numbers. */
+    @Volatile private var moduleInfo = ""
+    @Volatile private var moduleBrief = ""
+
+    private fun readModuleInfo(): String {
+        val c = cmd ?: return "no IRCMD".also { moduleBrief = it }
+        var fails = 0
+        val raw = HashMap<CommonParams.DeviceInfoType, ByteArray>()
+        // One pass, each field read once. SENSOR_ID is left out: over USB the SDK rejects it
+        // ("Invalid parameter") — it is an I2C/SPI field.
+        val lines = CommonParams.DeviceInfoType.values()
+            .filter { it != CommonParams.DeviceInfoType.DEV_INFO_GET_SENSOR_ID }
+            .map { t ->
+                // a module that does not answer the info command at all: two failures and
+                // the rest are skipped, so each field does not wait out its own USB timeout
+                val v = if (fails >= 2) "skipped" else try {
+                    infoField(c, t).also { raw[t] = it }.let(::infoText)
+                } catch (e: Throwable) { fails++; "err ${e.message}" }
+                "  ${t.name.removePrefix("DEV_INFO_")}=$v"
+            }
+        fun field(t: CommonParams.DeviceInfoType, show: (ByteArray) -> String) =
+            raw[t]?.takeIf { infoLen(it) > 0 }?.let(show) ?: "?"
+        val pn = field(CommonParams.DeviceInfoType.DEV_INFO_GET_PN, ::printable)
+        val decoded = if (pn == "?") null else InfiRayPn.describe(pn)
+        moduleBrief = "PN $pn (${decoded ?: "?"})\n" +
+            "SN ${field(CommonParams.DeviceInfoType.DEV_INFO_GET_SN, ::printable)} · " +
+            "fw ${field(CommonParams.DeviceInfoType.DEV_INFO_FW_BUILD_VERSION_INFO, ::printable)}" +
+            (raw[CommonParams.DeviceInfoType.DEV_INFO_PROJECT_INFO]?.let(::projectVersion)
+                ?.let { " ($it)" } ?: "")
+        return (lines + "  PN decoded: ${decoded ?: "?"}").joinToString("\n")
+    }
+
+    /** One info field. The SDK caps each field's buffer at its own size (4…50 bytes) and
+     *  throws above it, so the caps are tried from the largest down: the first one accepted
+     *  is the field's own. */
+    private fun infoField(c: IRCMD, t: CommonParams.DeviceInfoType): ByteArray {
+        for (n in intArrayOf(50, 48, 26, 16, 8, 4)) {
+            val b = ByteArray(n)
+            val rc = try { c.getDeviceInfo(t, b) } catch (e: RuntimeException) {
+                if (e.message?.contains("maximum threshold") == true) continue else throw e
+            }
+            if (rc != 0) throw RuntimeException("rc $rc")
+            return b
+        }
+        throw RuntimeException("no buffer size accepted")
+    }
+
+    /** Bytes up to the last non-zero one: the fields are zero-padded. */
+    private fun infoLen(b: ByteArray): Int = b.indexOfLast { it.toInt() != 0 } + 1
+
+    /** Printable ASCII as is, anything else as '.': a module's garbage never reaches the
+     *  overlay as control characters. */
+    private fun printable(b: ByteArray): String {
+        val n = infoLen(b)
+        return String(CharArray(n) { i -> (b[i].toInt() and 0xff).let { if (it in 0x20..0x7e) it.toChar() else '.' } })
+    }
+
+    /** PROJECT_INFO as a version: byte 1 is the major and byte 0 the minor, as the SDK reads
+     *  it (P2 firmware ≥ 3.06 → TNR in the temperature data; ≥ 3.03 → brightness 0…127).
+     *  Bytes 2 and 3 are not read by the SDK; shown after it in the order they come
+     *  (TC001: 03 03 07 01 → "3.03.07.01", text "P2_V3.03"). */
+    private fun projectVersion(b: ByteArray): String? =
+        if (b.size < 4 || infoLen(b) == 0) null
+        else "%d.%02d.%02d.%02d".format(b[1].toInt() and 0xff, b[0].toInt() and 0xff,
+            b[2].toInt() and 0xff, b[3].toInt() and 0xff)
+
+    private fun hex(b: ByteArray): String = (0 until infoLen(b)).joinToString("") { "%02x".format(b[it]) }
+
+    /** Text where it is text, with the bytes in hex alongside. */
+    private fun infoText(b: ByteArray): String =
+        if (infoLen(b) == 0) "(zeros)" else "\"${printable(b)}\" ${hex(b)}"
 
     /** The auto-FFC schedule at stream start (switch, min s, max s): −1 restores it. */
     @Volatile private var ffcAtStart: IntArray? = null
@@ -290,7 +373,8 @@ class Tiny1Source(val device: UsbDevice) : ThermalSource {
             "(want ${PLANE * 2}+1)\nsizes $sizes · raw $rawLo..$rawHi ÷$div " +
             "(%.1f..%.1f °C) · rowΔ 256:$rowDelta256 192:$rowDelta192"
                 .format(rawLo.toFloat() / div - 273.15f, rawHi.toFloat() / div - 273.15f) +
-            "\nmodule TNR at start ${factoryTnr ?: "?"} · $tnrReads\nFFC $ffcReads"
+            "\nmodule TNR at start ${factoryTnr ?: "?"} · $tnrReads\nFFC $ffcReads" +
+            "\nmodule $moduleBrief"
     }
 
     override fun sensorTemp(): Int? = null

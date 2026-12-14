@@ -7,7 +7,8 @@
     <!-- InfiRay Tiny2C (AC020 UVC): 0x3474:0x4321, reported from a unit -->
     <usb-device vendor-id="13428" product-id="17185" />
     <!-- InfiRay Tiny1C / Tiny1B (IRUVC): Realtek bridge VID 0x0BDA, any PID
-         (Tiny1B = 0x3901 from its demo; Tiny1C's own PID not known yet) -->
+         (Tiny1B = 0x3901 from its demo; Topdon TC001 = 0x5830, read from a unit and the
+         same id the InfiRay P2 Pro viewers use; Topdon's own app also accepts 0x5840) -->
     <usb-device vendor-id="3034" />
     <!-- Hikvision TB-4117-3/S (USB UVC firmware): 0x2BDF:0x0101, diagnostic build -->
     <usb-device vendor-id="11231" product-id="257" />
