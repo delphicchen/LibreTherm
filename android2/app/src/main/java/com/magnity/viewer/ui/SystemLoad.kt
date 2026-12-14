@@ -22,7 +22,9 @@ import java.io.File
  *
  * NPU: no counter either; the time this app's NPU models spend running ([NpuClock]) over
  * the second. Heat: the battery's temperature (the sticky battery broadcast) and Android's
- * thermal headroom (1.0 = the phone starts throttling; Android 11+) and status.
+ * thermal headroom (1.0 = the phone starts throttling; Android 11+) and status. Draw: what
+ * the whole phone takes from the battery while unplugged (the fuel gauge's current, which
+ * apps may read where adb may not) — for before / after power tests from logcat.
  */
 class SystemLoad(private val ctx: Context) {
     private class GpuNode(val name: String, val path: String, val parse: (String) -> Int?)
@@ -69,14 +71,17 @@ class SystemLoad(private val ctx: Context) {
     }
 
     private val power = ctx.getSystemService(PowerManager::class.java)
+    private val battery = ctx.getSystemService(BatteryManager::class.java)
 
-    /** "battery 36.5 °C · headroom 0.62 (light)". */
+    /** "battery 36.5 °C · draw 1.23 A 4.9 W · headroom 0.62 (light)". */
     private fun heat(): String {
-        val b = runCatching {
+        val sticky = runCatching {
             ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-                ?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
-        }.getOrNull()?.takeIf { it != Int.MIN_VALUE }
+        }.getOrNull()
+        val b = sticky?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+            ?.takeIf { it != Int.MIN_VALUE }
         val sb = StringBuilder(b?.let { "battery %.1f °C".format(it / 10f) } ?: "battery n/a")
+        draw(sticky)?.let { sb.append(" · draw ").append(it) }
         if (Build.VERSION.SDK_INT >= 30) {
             // NaN until the thermal service has a forecast (and when asked more than once a second)
             val h = runCatching { power?.getThermalHeadroom(0) }.getOrNull()
@@ -96,6 +101,17 @@ class SystemLoad(private val ctx: Context) {
             st?.let { sb.append(" ($it)") }
         }
         return sb.toString()
+    }
+
+    /** "1.23 A 4.9 W": the current out of the battery (µA, or mA on some phones) times its
+     *  voltage; null while plugged in or where the gauge cannot be read. */
+    private fun draw(sticky: Intent?): String? {
+        if (sticky == null || sticky.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0) return null
+        val raw = runCatching { battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) }
+            .getOrNull()?.takeIf { it != Int.MIN_VALUE && it != 0 } ?: return null
+        val amps = kotlin.math.abs(raw) / (if (kotlin.math.abs(raw) < 20_000) 1e3f else 1e6f)
+        val volts = sticky.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) / 1000f
+        return if (volts > 0f) "%.2f A %.1f W".format(amps, amps * volts) else "%.2f A".format(amps)
     }
 
     /** utime + stime of this process, in clock ticks; −1 if unreadable. Fields 14 and 15
