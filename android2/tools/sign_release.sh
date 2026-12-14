@@ -1,5 +1,5 @@
 #!/bin/sh
-# Signs a LibreTherm APK with the release key, rotated from the debug key that signed 2.14–2.16.x
+# Signs a LibreTherm APK with the release key, rotated from the debug key that signed 2.14–2.17.14
 # (APK Signature Scheme v3 with a signing lineage), so those installs update in place.
 #   tools/sign_release.sh <in.apk> <out.apk>
 # The key comes from LIBRETHERM_STORE_FILE / _STORE_PASSWORD / _KEY_ALIAS / _KEY_PASSWORD in
@@ -21,7 +21,7 @@ dbg=$HOME/.android/debug.keystore
 lineage=${ks%.*}-lineage.bin
 
 if [ ! -f "$lineage" ]; then
-    [ -f "$dbg" ] || { echo "the first run needs $dbg (the key 2.14–2.16.x were signed with)" >&2; exit 1; }
+    [ -f "$dbg" ] || { echo "the first run needs $dbg (the key 2.14–2.17.14 were signed with)" >&2; exit 1; }
     "$tools/apksigner" rotate --out "$lineage" \
         --old-signer --ks "$dbg" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android \
         --new-signer --ks "$ks" --ks-key-alias "$alias" --ks-pass env:LT_STORE_PASS --key-pass env:LT_KEY_PASS

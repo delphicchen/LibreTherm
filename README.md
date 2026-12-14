@@ -226,6 +226,14 @@ Full notes and the APK for each version are in
 - First **LibreTherm Desktop** for Windows and Linux: plays `.mgt` recordings and shows / records
   Tiny1C / Tiny1B / Tiny2C live — see [Desktop app](#️-desktop-app-windows--linux--preview).
 
+### 2.17.15 — 2026-12-14
+- **Signed with LibreTherm's own release key.** 2.14–2.17.14 were signed with a development
+  (debug) key; from this version the APKs carry LibreTherm's release key, certificate SHA-256
+  `A8:73:90:73:E2:5D:E6:46:8F:22:49:9E:2B:10:14:38:96:D2:23:1B:D7:CC:F1:72:92:81:16:8B:DF:C0:D1:41`,
+  with a key-rotation record (APK Signature Scheme v3) signed by both keys. It **installs over
+  2.17.14 and older as usual**, keeping settings and calibration. An APK signed only with the
+  old key (`8B:00:48:C5:…:A0:C8`) can no longer be installed over it.
+
 ### 2.17.14 — 2026-12-14
 - **Frame interpolation in wide-search fusion**, for a camera slower than 18 frames a second
   (the MAG160's 15). Only the thermal picture is moved half way to the next frame, on the CPU;
