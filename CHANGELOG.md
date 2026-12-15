@@ -78,6 +78,26 @@ Full notes and the APK for each version are in
 - First **LibreTherm Desktop** for Windows and Linux: plays `.mgt` recordings and shows / records
   Tiny1C / Tiny1B / Tiny2C live — see [Desktop app](#️-desktop-app-windows--linux--preview).
 
+## 2.17.19 — 2026-12-16
+- **Micro Thermal SR size** (issue #58): a fourth, smallest model size for phones that can't keep
+  Lite up with a Tiny1B / 1C / 2C (256×192) — about a fifth of Lite's work, made for the
+  Snapdragon 765G class. It sits between Lite and General SR: when Thermal SR is too slow the app
+  now steps Lite → Micro before falling back to General SR, and you can pick it in the size menu.
+  Clearly sharper than General SR, a bit softer than Lite.
+- **Every SR size on the NPU**: Medium, Lite and Micro now run on the NPU too, not just Full —
+  on MediaTek Dimensity chips LiteRT supports, and on Snapdragon 8 Gen 2 and newer in the
+  Snapdragon APK. On a Xiaomi 14T Pro (Dimensity 9300+) with a MAG160: Full 23.7 ms, Medium
+  8.9 ms, Lite 6.0 ms a frame. Each size is still checked against the GPU result on first use.
+  The Snapdragon APK grows by about 87 MB (precompiled models for each chip); the general APK by
+  about 6 MB.
+- **FFC button keeps its width** (issue #57): while calibrating it dims instead of adding "…",
+  which pushed the buttons on its right off the screen. In Simplified Chinese it now reads 「打档」.
+- **Recording timer** (issue #57): on cameras with a gain switch (the Tinys) the ● mm:ss timer
+  sits at the right end of the gain row instead of over the picture.
+- **Readouts no longer squeezed with frame interpolation on** (issue #57): the fps column shows
+  the camera rate and the shown rate on two short lines (24.8 fps / → 49.6) instead of
+  "IR … fps / MEMC … fps".
+
 ## 2.17.18 — 2026-12-15
 - **Large system font sizes no longer break the layout**: the app's text now grows with the
   system font size only up to 1.2×. Past that, buttons, the colour bar's temperature labels and
