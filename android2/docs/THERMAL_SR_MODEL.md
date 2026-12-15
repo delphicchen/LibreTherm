@@ -36,11 +36,11 @@ Selecting "Thermal SR" with no matching file falls back to Anime4K and says so.
 
 ## Model sizes
 
-The drawer's "Thermal SR model size" picks **Full / Medium / Lite** — SRVGGNetCompact 64/10,
-48/10 and 32/10 (≈ 100 / 57 / 26 % of the compute per frame: a lighter one runs cooler and
-keeps up on a weaker phone). Each size has its own dir: `model/` (full — the bundled assets
-and the paths above), `model-medium/`, `model-lite/`, under both `assets/` and the external
-files dir. **Load SR model** reads a package's width from its `.param` (the first
+The drawer's "Thermal SR model size" picks **Full / Medium / Lite / Micro** — SRVGGNetCompact
+64/10, 48/10, 32/10 and 16/8 (≈ 100 / 57 / 26 / 6 % of the compute per frame: a lighter one runs
+cooler and keeps up on a weaker phone). Each size has its own dir: `model/` (full — the bundled
+assets and the paths above), `model-medium/`, `model-lite/`, `model-micro/`, under both `assets/`
+and the external files dir. **Load SR model** reads a package's width from its `.param` (the first
 Convolution's `0=`) and files it under that size, so the zip needs no special names; a size
 with no model is greyed out, and a picked size that is missing falls back to the full model.
 The graph has no fixed shape, so a model exported at one frame size also runs on the others.
@@ -57,6 +57,17 @@ of its 3×3 neighbourhood in the current input field (bilinearly upsampled, ± 1
 bar), so no model — bundled or imported — can draw a spot hotter or colder than the sensor read
 nearby. It removed ~95 % of the GT-referenced fake hot spots at no PSNR or sharpness cost
 (`sr_train/PLAN_V6.md`; Python reference `sr_train/scripts/guard_eval.py`, variant `b01`).
+
+Micro (`assets/model-micro/`, from 2.17.19, issue #58) is for phones that cannot keep lite up
+at a Tiny's 256×192 (a Snapdragon 765G): 16/8, about 1.0 GMAC a frame there instead of lite's
+4.8, between lite and Anime4K in the speed guard's steps (`sr_train/PLAN_MICRO.md`; its README
+has the comparison).
+
+On the NPU (MediaTek Dimensity, Snapdragon 8 Gen 2 and up) every size runs, from 2.17.19 —
+before that only full: `assets/npu/thermal_sr[_<size>]_<w>x<h>_fp32.tflite`, one per frame
+shape, and the Snapdragon build's ahead-of-time copies per SoC (`tools/qnn_prepare.py`). Each
+size is checked against its own ncnn model on first use (`NcnnUpscaler.attachNpu`), and a
+refusal or a slower NPU is remembered per size and shape.
 
 ## Expected blob names
 

@@ -2166,4 +2166,5 @@ fun srTierLabel(t: SrTier): Int = when (t) {
     SrTier.FULL -> R.string.sr_tier_full
     SrTier.MEDIUM -> R.string.sr_tier_medium
     SrTier.LITE -> R.string.sr_tier_lite
+    SrTier.MICRO -> R.string.sr_tier_micro
 }

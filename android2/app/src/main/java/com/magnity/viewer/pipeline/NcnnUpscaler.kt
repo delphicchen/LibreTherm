@@ -39,8 +39,9 @@ import java.util.zip.ZipInputStream
  * Like [Anime4kGpu], inference runs on whatever thread calls [render]; ncnn has no
  * per-thread context of its own, and the ViewModel's render thread is the only caller.
  *
- * With an NPU ([open]'s `useNpu`; android2/PLAN_NPU_SR.md) the bundled full model runs there
- * instead, through [LiteRtSr], when it passes a check the first time for its frame shape: it
+ * With an NPU ([open]'s `useNpu`; android2/PLAN_NPU_SR.md) the bundled model runs there
+ * instead, through [LiteRtSr] — every size since 2.17.19, not only the full one — when it
+ * passes a check the first time for its size and frame shape: it
  * must draw what ncnn draws and be faster. The normalisation, range guard and palette stay
  * here, and ncnn stays loaded: should the NPU fail on a frame, ncnn takes over for good.
  */
@@ -153,7 +154,7 @@ class NcnnUpscaler private constructor() : AutoCloseable {
          * Null when no model of [tier] is installed (not even a bundled one). A file pushed
          * into the external dir wins over a bundled asset, so a bundled model can be
          * overridden for testing without rebuilding; an imported model for another frame
-         * size comes last. [useNpu]: run the bundled full model on the NPU when there is
+         * size comes last. [useNpu]: run the bundled model on the NPU when there is
          * one and it passes the check (see the class doc). [v6Full]: the bundled full model
          * is v6 instead of v7 (the speed guard's step between them and medium). [useGpu]:
          * ncnn on the GPU when there is one, else on the CPU. [npuEvenIfSlower]: the NPU
@@ -198,7 +199,7 @@ class NcnnUpscaler private constructor() : AutoCloseable {
             Log.i(TAG, "ncnn model ${w}x$h (${asset?.first ?: p.name}): " +
                 (if (u.frames > 1) "${u.frames}-frame" else "${u.inChannels}-channel") +
                 " input, ${u.tier.name}")
-            if (useNpu && asset != null && u.tier == SrTier.FULL && u.frames > 1)
+            if (useNpu && asset != null && u.frames > 1)
                 u.attachNpu(ctx, w, h, npuEvenIfSlower)
             return u
         }
@@ -235,9 +236,9 @@ class NcnnUpscaler private constructor() : AutoCloseable {
      * once per shape.
      */
     private fun attachNpu(ctx: Context, w: Int, h: Int, evenIfSlower: Boolean) {
-        val sr = LiteRtSr.obtain(ctx, w, h, evenIfSlower) ?: return
+        val sr = LiteRtSr.obtain(ctx, w, h, tier, evenIfSlower) ?: return
         npuW = w; npuH = h
-        if (LiteRtSr.isAccepted(w, h)) { npuSr = sr; return }
+        if (LiteRtSr.isAccepted(w, h, tier)) { npuSr = sr; return }
         try {
             val planes = testFrames(w, h, frames)
             val lut = IntArray(256) { it }
@@ -260,15 +261,15 @@ class NcnnUpscaler private constructor() : AutoCloseable {
             val note = "%.1f ms vs ncnn %s %.1f ms a frame, %.2f levels apart"
                 .format(npuMs, if (vulkan) "Vulkan" else "CPU", ncnnMs, diff)
             when {
-                diff > NPU_MAX_DIFF -> { npuSr = null; LiteRtSr.refuse(w, h, "draws differently: $note") }
+                diff > NPU_MAX_DIFF -> { npuSr = null; LiteRtSr.refuse(w, h, tier, "draws differently: $note") }
                 npuMs > ncnnMs * NPU_MAX_TIME_SHARE && !evenIfSlower ->
-                    { npuSr = null; LiteRtSr.slower(w, h, "not faster: $note") }
-                npuMs > ncnnMs * NPU_MAX_TIME_SHARE -> LiteRtSr.accept(w, h, "picked by hand, not faster: $note")
-                else -> LiteRtSr.accept(w, h, note)
+                    { npuSr = null; LiteRtSr.slower(w, h, tier, "not faster: $note") }
+                npuMs > ncnnMs * NPU_MAX_TIME_SHARE -> LiteRtSr.accept(w, h, tier, "picked by hand, not faster: $note")
+                else -> LiteRtSr.accept(w, h, tier, note)
             }
         } catch (e: Throwable) {
             npuSr = null
-            LiteRtSr.refuse(w, h, "check failed: ${e.message}")
+            LiteRtSr.refuse(w, h, tier, "check failed: ${e.message}")
         }
     }
 
@@ -314,7 +315,7 @@ class NcnnUpscaler private constructor() : AutoCloseable {
             } catch (e: Throwable) {
                 Log.e(TAG, "Thermal SR on the NPU failed — ncnn from here on", e)
                 npuSr = null
-                LiteRtSr.refuse(w, h, "a run failed: ${e.message}")
+                LiteRtSr.refuse(w, h, tier, "a run failed: ${e.message}")
             }
         }
         lastOnNpu = false
@@ -423,7 +424,9 @@ private fun firstConvolution(param: String): Map<String, String>? {
 enum class SrDevice { AUTO, NPU, GPU, CPU }
 
 enum class SrTier(val feat: Int, val dir: String) {
-    FULL(64, "model"), MEDIUM(48, "model-medium"), LITE(32, "model-lite");
+    FULL(64, "model"), MEDIUM(48, "model-medium"), LITE(32, "model-lite"),
+    /** 16/8 (2.17.19, sr_train/PLAN_MICRO.md): for phones too slow for lite at a Tiny's 256×192. */
+    MICRO(16, "model-micro");
 
     companion object {
         /** The tier of a model [feat] channels wide; any other width counts as full. */
