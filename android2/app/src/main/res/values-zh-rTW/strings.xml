@@ -29,6 +29,7 @@
     <string name="sr_tier_full">完整</string>
     <string name="sr_tier_medium">中量</string>
     <string name="sr_tier_lite">輕量</string>
+    <string name="sr_tier_micro">微型</string>
     <string name="sr_tier_hint">越輕的模型越省電，細節略少。</string>
     <string name="download_sr_model">下載 %1$s 的 Thermal SR 模型（%2$s MB）</string>
     <string name="sr_downloading">正在下載 SR 模型… %1$s / %2$s MB</string>

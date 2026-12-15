@@ -31,8 +31,6 @@ import pathlib
 import sys
 
 import torch
-from basicsr.archs.rrdbnet_arch import RRDBNet
-from realesrgan.archs.srvgg_arch import SRVGGNetCompact
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from thermal_arch.thermal_v6 import SRVGGBurst  # noqa: E402
@@ -50,13 +48,16 @@ def srvgg_shape(sd: dict) -> dict:
 
 
 def build(arch: str, sd: dict | None = None):
+    # basicsr / realesrgan only for their own archs: a burst export runs without them
     if arch == 'srvgg':
+        from realesrgan.archs.srvgg_arch import SRVGGNetCompact
         shape = srvgg_shape(sd) if sd is not None else \
             dict(num_in_ch=3, num_out_ch=3, num_feat=64, num_conv=16)
         return SRVGGNetCompact(**shape, upscale=UPSCALE, act_type='prelu')
     if arch == 'burst':
         return SRVGGBurst(**srvgg_shape(sd), upscale=UPSCALE, act_type='prelu')
     if arch == 'rrdb':
+        from basicsr.archs.rrdbnet_arch import RRDBNet
         return RRDBNet(num_in_ch=3, num_out_ch=3, scale=4, num_feat=32, num_block=12,
                        num_grow_ch=16)
     raise SystemExit(f'unknown arch {arch}')

@@ -86,8 +86,18 @@ internal class LiteRtSr private constructor(
             vendor == Vendor.QUALCOMM && soc in QNN_SOCS &&
                 !File(ctx.applicationInfo.nativeLibraryDir, QC_DISPATCH).isFile
 
-        fun asset(w: Int, h: Int) = if (vendor == Vendor.QUALCOMM) "$DIR/qnn/thermal_sr_${w}x${h}_fp32_$soc.tflite"
-                                    else "$DIR/thermal_sr_${w}x${h}_fp32.tflite"
+        /** `thermal_sr_<w>x<h>` for the full model, `thermal_sr_<tier>_<w>x<h>` for the others
+         *  (2.17.19: every size on the NPU, not only the full one). */
+        private fun stem(tier: SrTier, w: Int, h: Int) =
+            "thermal_sr_" + (if (tier == SrTier.FULL) "" else "${tier.name.lowercase()}_") + "${w}x$h"
+
+        fun asset(w: Int, h: Int, tier: SrTier = SrTier.FULL) =
+            if (vendor == Vendor.QUALCOMM) "$DIR/qnn/${stem(tier, w, h)}_fp32_$soc.tflite"
+            else "$DIR/${stem(tier, w, h)}_fp32.tflite"
+
+        /** One compiled model, verdict and refusal per model size and frame shape. */
+        private fun key(tier: SrTier, w: Int, h: Int) =
+            "${w}x$h" + (if (tier == SrTier.FULL) "" else " ${tier.name.lowercase()}")
 
         /** Snapdragon: keep the NPU clocked for a live stream. */
         fun options(): CompiledModel.Options = CompiledModel.Options(Accelerator.NPU).also {
@@ -98,9 +108,9 @@ internal class LiteRtSr private constructor(
         private var env: Environment? = null
         private var envTried = false
         private val models = HashMap<String, LiteRtSr>()
-        /** Frame shapes that failed to compile or failed [NcnnUpscaler]'s check: not again. */
+        /** Models (size × frame shape) that failed to compile or failed [NcnnUpscaler]'s check: not again. */
         private val refused = HashMap<String, String>()
-        /** Frame shapes where the NPU draws right but is not faster than ncnn: only by hand. */
+        /** Models where the NPU draws right but is not faster than ncnn: only by hand. */
         private val slower = HashSet<String>()
 
         /** What happened with the NPU per frame shape, for the AI speed test. */
@@ -158,20 +168,21 @@ internal class LiteRtSr private constructor(
             runCatching { Accelerator.NPU in e.getAvailableAccelerators() }.getOrDefault(false)
         } ?: false
 
-        /** The compiled model for this frame shape, or null (no NPU, no model, refused). */
+        /** The compiled model of [tier] for this frame shape, or null (no NPU, no model, refused). */
         @Synchronized
-        fun obtain(ctx: Context, w: Int, h: Int, evenIfSlower: Boolean = false): LiteRtSr? {
-            val key = "${w}x$h"
+        fun obtain(ctx: Context, w: Int, h: Int, tier: SrTier = SrTier.FULL,
+                   evenIfSlower: Boolean = false): LiteRtSr? {
+            val key = key(tier, w, h)
             if (key in refused || (key in slower && !evenIfSlower)) return null
             models[key]?.let { return it }
-            if (runCatching { ctx.assets.open(asset(w, h)).close() }.isFailure) return null
+            if (runCatching { ctx.assets.open(asset(w, h, tier)).close() }.isFailure) return null
             if (!npuAvailable(ctx)) return null
             val t0 = System.nanoTime()
             var model: CompiledModel? = null
             return try {
-                model = CompiledModel.create(ctx.assets, asset(w, h), options(), environment(ctx))
+                model = CompiledModel.create(ctx.assets, asset(w, h, tier), options(), environment(ctx))
                 val name = runCatching {
-                    ctx.assets.open("$DIR/thermal_sr_$key.json").bufferedReader().use { r ->
+                    ctx.assets.open("$DIR/${stem(tier, w, h)}.json").bufferedReader().use { r ->
                         org.json.JSONObject(r.readText()).optString("model", "v7")
                     }
                 }.getOrDefault("v7")
@@ -181,15 +192,15 @@ internal class LiteRtSr private constructor(
                 }
             } catch (e: Throwable) {
                 runCatching { model?.close() }
-                refuse(w, h, "compile failed: ${e.message}")
+                refuse(w, h, tier, "compile failed: ${e.message}")
                 null
             }
         }
 
-        /** Never use the NPU for this frame shape again in this process (it failed a check). */
+        /** Never use the NPU for this model and frame shape again in this process (it failed a check). */
         @Synchronized
-        fun refuse(w: Int, h: Int, why: String) {
-            val key = "${w}x$h"
+        fun refuse(w: Int, h: Int, tier: SrTier, why: String) {
+            val key = key(tier, w, h)
             models.remove(key)?.close()
             if (key in refused) return                // keep the first reason
             refused[key] = why
@@ -199,8 +210,8 @@ internal class LiteRtSr private constructor(
 
         /** Right but not faster: not used unless picked by hand ([obtain]'s evenIfSlower). */
         @Synchronized
-        fun slower(w: Int, h: Int, why: String) {
-            val key = "${w}x$h"
+        fun slower(w: Int, h: Int, tier: SrTier, why: String) {
+            val key = key(tier, w, h)
             models.remove(key)?.close()
             slower += key
             verdicts[key] = "not used — $why"
@@ -208,12 +219,13 @@ internal class LiteRtSr private constructor(
         }
 
         @Synchronized
-        fun accept(w: Int, h: Int, note: String) {
-            verdicts["${w}x$h"] = "in use — $note"
-            Log.i(TAG, "Thermal SR ${w}x$h on the NPU: $note")
+        fun accept(w: Int, h: Int, tier: SrTier, note: String) {
+            verdicts[key(tier, w, h)] = "in use — $note"
+            Log.i(TAG, "Thermal SR ${key(tier, w, h)} on the NPU: $note")
         }
 
         @Synchronized
-        fun isAccepted(w: Int, h: Int): Boolean = verdicts["${w}x$h"]?.startsWith("in use") == true
+        fun isAccepted(w: Int, h: Int, tier: SrTier): Boolean =
+            verdicts[key(tier, w, h)]?.startsWith("in use") == true
     }
 }

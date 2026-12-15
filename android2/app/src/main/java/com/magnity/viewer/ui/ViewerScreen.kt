@@ -398,10 +398,13 @@ private fun SrModeButton(vm: ViewerViewModel, fr: FrameResult) {
                     Column(Modifier.padding(start = 48.dp, end = 12.dp, bottom = 6.dp)
                                 .widthIn(max = 260.dp)) {
                         Text(stringResource(R.string.sr_tier), color = DIM, fontSize = 10.sp)
+                        // the sizes share the width: four (with micro, 2.17.19) no longer fit
+                        // at their own width
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             SrTier.entries.filter { it in vm.srTiers }.forEach { t ->
                                 Chip(stringResource(srTierLabel(t)),
-                                     cur == ViewerViewModel.SrMode.THERMAL && vm.srTier == t) {
+                                     cur == ViewerViewModel.SrMode.THERMAL && vm.srTier == t,
+                                     Modifier.weight(1f)) {
                                     vm.chooseSrMode(ViewerViewModel.SrMode.THERMAL)
                                     vm.chooseSrTier(t)
                                     open = false
@@ -436,8 +439,13 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // gain: in the strip between the status bar and the picture, only on a camera that
-        // switches gain (the picture is width-bound in portrait, so it keeps its size)
-        if (vm.gainSpans.isNotEmpty()) GainChip(vm)
+        // switches gain (the picture is width-bound in portrait, so it keeps its size); the
+        // REC timer at its right end, off the picture (issue #57)
+        if (vm.gainSpans.isNotEmpty()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            GainChip(vm)
+            Spacer(Modifier.weight(1f))
+            if (vm.recording) RecTimer(vm.recordStartMs)
+        }
 
         // image + colour bar take everything the controls below don't need
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f),
@@ -470,14 +478,16 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                         if (zoomBtn) {
                             ZoomResetButton(glide, Modifier.align(Alignment.BottomEnd).padding(8.dp))
                         }
-                        // top right: the REC timer (off the bottom row, issue #53), the
-                        // measuring tools under it
+                        // top right: the REC timer (off the bottom row, issue #53) when there
+                        // is no gain strip to hold it — a strip only while recording would
+                        // move the picture — the measuring tools under it
                         val tools = vm.measureOn && !pickPalette && !fr.videoOnly
-                        if (vm.recording || tools) {
+                        val timerOver = vm.recording && vm.gainSpans.isEmpty()
+                        if (timerOver || tools) {
                             Column(Modifier.align(Alignment.TopEnd).padding(8.dp),
                                    horizontalAlignment = Alignment.End,
                                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (vm.recording) RecTimer(vm.recordStartMs)
+                                if (timerOver) RecTimer(vm.recordStartMs)
                                 if (tools) MeasureTools(vm.dragLine, { vm.dragLine = it },
                                                         { vm.clearMeasures() }, Modifier)
                             }
@@ -523,7 +533,7 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
         }
 
         // readouts; each one is also its marker's on/off switch
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp),
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth()) {
             // the numbers at the chosen refresh rate (drawer); markers follow every frame
             val rd = vm.readingsOf(fr?.takeUnless { it.videoOnly })
@@ -548,9 +558,11 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                 if (vm.fusionOn) Text(vm.fusionDistanceLabel, color = DIM, fontSize = fs,
                                       lineHeight = lh, maxLines = 1, softWrap = false)
                 if (interp) {
-                    Text("IR %.1f fps".format(vm.fps), color = ACCENT,
+                    // no wider than the plain "24.8 fps": "IR … / MEMC … fps" squeezed the
+                    // readouts (issue #57)
+                    Text("%.1f fps".format(vm.fps), color = ACCENT,
                          fontSize = fs, lineHeight = lh, maxLines = 1, softWrap = false)
-                    Text("MEMC %.1f fps".format(vm.displayFps), color = ACCENT,
+                    Text("→ %.1f".format(vm.displayFps), color = ACCENT,
                          fontSize = fs, lineHeight = lh, maxLines = 1, softWrap = false)
                 } else if (fr != null) {
                     Text("%.1f fps".format(vm.fps), color = ACCENT, fontSize = fs,
@@ -627,7 +639,7 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
 
         }
 
-        // menu + palette + status (the REC timer is over the picture)
+        // menu + palette + status (the REC timer is in the gain strip or over the picture)
         Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(onClick = onMenu, contentPadding = PaddingValues(0.dp),
@@ -1822,7 +1834,8 @@ private fun WizardCapture(vm: ViewerViewModel, step: Int, n: Int) {
  *  interval and opens its menu, like the SR button (issue #53; was in the drawer). */
 @Composable
 private fun FfcButton(vm: ViewerViewModel) {
-    val label = stringResource(R.string.ffc) + if (vm.ffcBusy) "…" else ""
+    // busy shows as disabled (dimmed), not as "…": a wider label pushed the row (issue #57)
+    val label = stringResource(R.string.ffc)
     val enabled = vm.connected && !vm.ffcBusy
     if (vm.cameraKind != "tiny1c" && vm.cameraKind != "tiny1b") {
         Button(onClick = { vm.doFfc() }, enabled = enabled,
@@ -1879,7 +1892,7 @@ private fun FfcButton(vm: ViewerViewModel) {
                                onDismiss = { dlg = false })
 }
 
-/** ● mm:ss since [startMs], on a dark pill over the picture (only the screen: not recorded). */
+/** ● mm:ss since [startMs], on a dark pill (only the screen: not recorded). */
 @Composable
 private fun RecTimer(startMs: Long) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }

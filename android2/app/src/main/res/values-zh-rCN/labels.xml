@@ -15,5 +15,5 @@
     <string name="upscaler_ncnn">热成像超分</string>
     <string name="upscaler_bicubic">双三次插值</string>
 
-    <string name="ffc">打档刷新</string>
+    <string name="ffc">打档</string>
 </resources>

@@ -46,6 +46,10 @@ MODELS = [APP / 'src/main/assets/npu/thermal_sr_160x120_fp32.tflite',
           APP / 'src/main/assets/npu/thermal_sr_120x160_fp32.tflite',
           APP / 'src/main/assets/npu/thermal_sr_256x192_fp32.tflite',     # Tiny1B / 1C / 2C (v6)
           APP / 'src/main/assets/npu/thermal_sr_192x256_fp32.tflite',
+          # every smaller size on the NPU too (2.17.19, PLAN_NPU_TIERS.md)
+          *(APP / f'src/main/assets/npu/thermal_sr_{tier}_{shape}_fp32.tflite'
+            for tier in ('medium', 'lite', 'micro')
+            for shape in ('160x120', '120x160', '256x192', '192x256')),
           APP / 'src/main/assets/npu/align_30x40_fp32.tflite']      # AI 對齊's encoders
 
 

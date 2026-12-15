@@ -30,6 +30,7 @@
     <string name="sr_tier_full">Full</string>
     <string name="sr_tier_medium">Medium</string>
     <string name="sr_tier_lite">Lite</string>
+    <string name="sr_tier_micro">Micro</string>
     <string name="sr_tier_hint">Lighter = cooler phone, slightly less detail.</string>
     <string name="download_sr_model">Download Thermal SR model for %1$s (%2$s MB)</string>
     <string name="sr_downloading">Downloading SR model… %1$s / %2$s MB</string>
