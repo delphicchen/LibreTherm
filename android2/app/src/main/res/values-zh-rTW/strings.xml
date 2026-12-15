@@ -125,6 +125,11 @@
     <string name="ffc_interval">自動 FFC（模組）</string>
     <string name="ffc_interval_hint">模組多久打一次快門校正：每隔固定秒數，或「關」（只在按 FFC 時校正，畫面會慢慢漂移）。不寫入模組。</string>
     <string name="n_ffc_interval_failed">自動 FFC 設定未生效</string>
+    <string name="ffc_custom">自訂</string>
+    <string name="ffc_custom_title">自動 FFC 間隔</string>
+    <string name="unit_seconds">秒</string>
+    <string name="unit_minutes">分</string>
+    <string name="ffc_custom_range">5 秒～10 分 55 秒（模組可接受的範圍）</string>
     <string name="flat_field">平場校正（鏡頭鍋蓋）</string>
     <string name="flat_field_hint">大鏡頭或外加鏡頭造成邊緣比中心冷一圈時使用：拿霧面、平整、不反光的東西（紙箱、書的封面、牆）靠近鏡頭擋滿畫面——靠近但不要貼住，按「校正」並保持不動幾秒；相機開機 5–10 分鐘後再校正最準。每台相機、每個增益各存一份，不寫入相機。</string>
     <string name="flat_field_saved">已校正：最大修正 %1$s</string>

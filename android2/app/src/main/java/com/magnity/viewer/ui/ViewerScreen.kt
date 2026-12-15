@@ -470,9 +470,17 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                         if (zoomBtn) {
                             ZoomResetButton(glide, Modifier.align(Alignment.BottomEnd).padding(8.dp))
                         }
-                        if (vm.measureOn && !pickPalette && !fr.videoOnly) {
-                            MeasureTools(vm.dragLine, { vm.dragLine = it }, { vm.clearMeasures() },
-                                         Modifier.align(Alignment.TopEnd).padding(8.dp))
+                        // top right: the REC timer (off the bottom row, issue #53), the
+                        // measuring tools under it
+                        val tools = vm.measureOn && !pickPalette && !fr.videoOnly
+                        if (vm.recording || tools) {
+                            Column(Modifier.align(Alignment.TopEnd).padding(8.dp),
+                                   horizontalAlignment = Alignment.End,
+                                   verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (vm.recording) RecTimer(vm.recordStartMs)
+                                if (tools) MeasureTools(vm.dragLine, { vm.dragLine = it },
+                                                        { vm.clearMeasures() }, Modifier)
+                            }
                         }
                         if (pickPalette) {
                             PaletteGrid(fr, vm.paletteName, vm.shownGamma, Modifier.fillMaxSize()) { n ->
@@ -591,10 +599,7 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
             // snapshot and record are icons; the processor tag fills the rest, at the right end
             // under the fps
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { vm.doFfc() }, enabled = vm.connected && !vm.ffcBusy,
-                       modifier = Modifier.height(ACTION_H), contentPadding = PaddingValues(horizontal = 14.dp)) {
-                    Text(stringResource(R.string.ffc) + if (vm.ffcBusy) "…" else "",
-                         maxLines = 1, softWrap = false) }
+                FfcButton(vm)
                 if (vm.canFocus) {
                     Button(onClick = { vm.doAutoFocus() }, enabled = vm.connected && !vm.afBusy,
                            modifier = Modifier.height(ACTION_H), contentPadding = PaddingValues(horizontal = 14.dp)) {
@@ -622,7 +627,7 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
 
         }
 
-        // menu + palette + REC timer + status
+        // menu + palette + status (the REC timer is over the picture)
         Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(onClick = onMenu, contentPadding = PaddingValues(0.dp),
@@ -672,14 +677,6 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                            colors = ButtonDefaults.outlinedButtonColors(
                                containerColor = if (vm.debugOsd) Color(0xFF1F3A5F) else Color.Transparent)) {
                 Text("Debug", fontSize = 12.sp, color = if (vm.debugOsd) ACCENT else FG)
-            }
-            if (vm.recording) {
-                var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-                LaunchedEffect(Unit) {
-                    while (true) { now = System.currentTimeMillis(); delay(500) }
-                }
-                val sec = ((now - vm.recordStartMs) / 1000).coerceAtLeast(0)
-                Text("● %02d:%02d".format(sec / 60, sec % 60), color = HOT, fontSize = 13.sp)
             }
             val notice = vm.notice
             LaunchedEffect(notice) { if (notice != null) { delay(3000); vm.notice = null } }
@@ -1601,14 +1598,7 @@ private fun DrawerControls(vm: ViewerViewModel, onAlign: () -> Unit, onWizard: (
                     Chip(label, vm.moduleTnr == lv, Modifier.weight(1f)) { vm.pickModuleTnr(lv) }
                 }
             }
-            Text(stringResource(R.string.ffc_interval), color = FG)
-            Text(stringResource(R.string.ffc_interval_hint), color = DIM, fontSize = 10.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf(-1 to stringResource(R.string.cam_default), 30 to "30s", 60 to "60s",
-                       120 to "2m", 300 to "5m", 0 to stringResource(R.string.cam_off)).forEach { (s, label) ->
-                    Chip(label, vm.ffcInterval == s, Modifier.weight(1f)) { vm.pickFfcInterval(s) }
-                }
-            }
+            // the module's auto-FFC interval is on the FFC button's ▾ (issue #53)
         }
         // flat field: the ring of a bigger / add-on lens, any camera
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1826,6 +1816,120 @@ private fun WizardCapture(vm: ViewerViewModel, step: Int, n: Int) {
     if (dlg) WizardDistanceDialog(text, if (step == 1) listOf("3", "5", "∞") else listOf(distanceField(suggest)),
         onOk = { t -> text = t; dlg = false; parseDistance(t)?.let { vm.wizardSeed(it) } },
         onDismiss = { dlg = false })
+}
+
+/** FFC now. On a Tiny1C / 1B a split button: the right part shows the module's auto-FFC
+ *  interval and opens its menu, like the SR button (issue #53; was in the drawer). */
+@Composable
+private fun FfcButton(vm: ViewerViewModel) {
+    val label = stringResource(R.string.ffc) + if (vm.ffcBusy) "…" else ""
+    val enabled = vm.connected && !vm.ffcBusy
+    if (vm.cameraKind != "tiny1c" && vm.cameraKind != "tiny1b") {
+        Button(onClick = { vm.doFfc() }, enabled = enabled,
+               modifier = Modifier.height(ACTION_H), contentPadding = PaddingValues(horizontal = 14.dp)) {
+            Text(label, maxLines = 1, softWrap = false)
+        }
+        return
+    }
+    val presets = listOf(-1, 30, 60, 300)
+    val cur = vm.ffcInterval
+    val custom = cur > 0 && cur !in presets
+    var open by remember { mutableStateOf(false) }
+    var dlg by remember { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+        Button(onClick = { vm.doFfc() }, enabled = enabled, modifier = Modifier.height(ACTION_H),
+               shape = RoundedCornerShape(topStartPercent = 50, bottomStartPercent = 50),
+               contentPadding = PaddingValues(start = 14.dp, end = 10.dp)) {
+            Text(label, maxLines = 1, softWrap = false)
+        }
+        Box {
+            Button(onClick = { open = true }, modifier = Modifier.height(ACTION_H),
+                   shape = RoundedCornerShape(topEndPercent = 50, bottomEndPercent = 50),
+                   contentPadding = PaddingValues(start = 8.dp, end = 10.dp)) {
+                Text(when {
+                    cur < 0 -> stringResource(R.string.cam_default)
+                    cur == 0 -> stringResource(R.string.cam_off)
+                    else -> ffcIntervalText(cur)
+                } + " ▾", fontSize = 12.sp, maxLines = 1, softWrap = false)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).widthIn(max = 260.dp)) {
+                    Text(stringResource(R.string.ffc_interval), color = DIM, fontSize = 11.sp)
+                    Text(stringResource(R.string.ffc_interval_hint), color = DIM, fontSize = 9.sp,
+                         lineHeight = 11.sp)
+                }
+                @Composable
+                fun item(text: String, on: Boolean, onClick: () -> Unit) = DropdownMenuItem(
+                    text = { Text(text, color = if (on) ACCENT else Color.Unspecified) },
+                    leadingIcon = { Text(if (on) "✓" else "", color = ACCENT) },
+                    onClick = onClick)
+                presets.forEach { s ->
+                    item(if (s < 0) stringResource(R.string.cam_default) else ffcIntervalText(s), cur == s) {
+                        vm.pickFfcInterval(s); open = false
+                    }
+                }
+                item(stringResource(R.string.ffc_custom) + (if (custom) " · " + ffcIntervalText(cur) else "") + "…",
+                     custom) { open = false; dlg = true }
+                item(stringResource(R.string.cam_off), cur == 0) { vm.pickFfcInterval(0); open = false }
+            }
+        }
+    }
+    if (dlg) FfcIntervalDialog(cur.takeIf { custom },
+                               onOk = { vm.pickFfcInterval(it); dlg = false },
+                               onDismiss = { dlg = false })
+}
+
+/** ● mm:ss since [startMs], on a dark pill over the picture (only the screen: not recorded). */
+@Composable
+private fun RecTimer(startMs: Long) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) { now = System.currentTimeMillis(); delay(500) }
+    }
+    val sec = ((now - startMs) / 1000).coerceAtLeast(0)
+    Text("● %02d:%02d".format(sec / 60, sec % 60), color = HOT, fontSize = 13.sp,
+         modifier = Modifier.background(Color(0xB3000000), RoundedCornerShape(6.dp))
+             .padding(horizontal = 8.dp, vertical = 4.dp))
+}
+
+/** An auto-FFC interval as a chip shows it: whole minutes as "5m", else seconds. */
+private fun ffcIntervalText(s: Int) = if (s % 60 == 0) "${s / 60}m" else "${s}s"
+
+/** Any auto-FFC interval, in seconds or minutes: the Tiny1C / 1B module takes 5–655 s. */
+@Composable
+private fun FfcIntervalDialog(current: Int?, onOk: (Int) -> Unit, onDismiss: () -> Unit) {
+    var minutes by remember { mutableStateOf(current != null && current % 60 == 0) }
+    var text by remember {
+        mutableStateOf(current?.let { if (it % 60 == 0) "${it / 60}" else "$it" } ?: "")
+    }
+    var error by remember { mutableStateOf(false) }
+    fun seconds() = text.trim().toIntOrNull()?.let { if (minutes) it * 60 else it }?.takeIf { it in 5..655 }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.ffc_custom_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextField(value = text, onValueChange = { text = it; error = false }, singleLine = true,
+                          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Chip(stringResource(R.string.unit_seconds), !minutes, Modifier.weight(1f)) {
+                        minutes = false; error = false
+                    }
+                    Chip(stringResource(R.string.unit_minutes), minutes, Modifier.weight(1f)) {
+                        minutes = true; error = false
+                    }
+                }
+                Text(stringResource(R.string.ffc_custom_range), color = if (error) HOT else DIM,
+                     fontSize = 11.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { seconds()?.let(onOk) ?: run { error = true } }) {
+                Text(stringResource(android.R.string.ok))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 @Composable
