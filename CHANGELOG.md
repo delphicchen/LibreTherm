@@ -83,12 +83,13 @@ Full notes and the APK for each version are in
   Lite up with a Tiny1B / 1C / 2C (256×192) — about a fifth of Lite's work, made for the
   Snapdragon 765G class. It sits between Lite and General SR: when Thermal SR is too slow the app
   now steps Lite → Micro before falling back to General SR, and you can pick it in the size menu.
-  Clearly sharper than General SR, a bit softer than Lite.
+  Clearly sharper than General SR, a bit softer than Lite. General APK only: the Snapdragon APK's
+  8 Gen 2+ phones never need it.
 - **Every SR size on the NPU**: Medium, Lite and Micro now run on the NPU too, not just Full —
   on MediaTek Dimensity chips LiteRT supports, and on Snapdragon 8 Gen 2 and newer in the
   Snapdragon APK. On a Xiaomi 14T Pro (Dimensity 9300+) with a MAG160: Full 23.7 ms, Medium
   8.9 ms, Lite 6.0 ms a frame. Each size is still checked against the GPU result on first use.
-  The Snapdragon APK grows by about 87 MB (precompiled models for each chip); the general APK by
+  The Snapdragon APK grows by about 78 MB (precompiled models for each chip); the general APK by
   about 6 MB.
 - **FFC button keeps its width** (issue #57): while calibrating it dims instead of adding "…",
   which pushed the buttons on its right off the screen. In Simplified Chinese it now reads 「打档」.

@@ -48,6 +48,11 @@ android {
     if (findProperty("libretherm.snapdragon") != "false") {
         sourceSets["main"].jniLibs.srcDir("qnn/jniLibs")
         sourceSets["main"].assets.srcDir("qnn/assets")
+        // no micro SR model in the Snapdragon APK (2.17.19): it is for phones too slow for lite
+        // at 256×192, and an 8 Gen 2+ never is — the size menu greys it out there. Only when
+        // app/qnn/ is there, so a build from source without it keeps micro.
+        if (file("qnn/jniLibs").exists())
+            androidResources.ignoreAssetsPatterns += listOf("model-micro", "thermal_sr_micro_*")
     }
 
     // Publishing: releases are the `release` build type (tools/build_release_apks.sh). Not

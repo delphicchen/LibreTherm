@@ -61,11 +61,13 @@ nearby. It removed ~95 % of the GT-referenced fake hot spots at no PSNR or sharp
 Micro (`assets/model-micro/`, from 2.17.19, issue #58) is for phones that cannot keep lite up
 at a Tiny's 256×192 (a Snapdragon 765G): 16/8, about 1.0 GMAC a frame there instead of lite's
 4.8, between lite and Anime4K in the speed guard's steps (`sr_train/PLAN_MICRO.md`; its README
-has the comparison).
+has the comparison). The Snapdragon APK leaves it out (an 8 Gen 2 or newer never needs it): there
+the size menu greys it out and the guard goes from lite to Anime4K.
 
 On the NPU (MediaTek Dimensity, Snapdragon 8 Gen 2 and up) every size runs, from 2.17.19 —
 before that only full: `assets/npu/thermal_sr[_<size>]_<w>x<h>_fp32.tflite`, one per frame
-shape, and the Snapdragon build's ahead-of-time copies per SoC (`tools/qnn_prepare.py`). Each
+shape, and the Snapdragon build's ahead-of-time copies per SoC for full, medium and lite
+(`tools/qnn_prepare.py`). Each
 size is checked against its own ncnn model on first use (`NcnnUpscaler.attachNpu`), and a
 refusal or a slower NPU is remembered per size and shape.
 

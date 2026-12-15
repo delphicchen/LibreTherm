@@ -45,3 +45,6 @@
   （`sr_train/PLAN_MICRO.md`），ncnn `assets/model-micro/`、NPU 四形狀、驍龍 AOT 20 個（約 17 MB）。
 - 12-16：文件（model-micro/README、docs/THERMAL_SR_MODEL.md、CHANGELOG ×3）、2.17.19（versionCode 103）、
   `build_release_apks.sh` 打包中。
+- 12-16 06:00 android-v2.17.19 發布（PR #60）。使用者 12-16：Snapdragon 版不放微型 → `build.gradle.kts`
+  在有 app/qnn/ 的 Snapdragon 建置略過 `model-micro`、`thermal_sr_micro_*`；`qnn_prepare.py` 不再編微型；
+  刪掉 20 個微型 AOT（17 MB）。

@@ -9,7 +9,8 @@ frame instead of lite's 4.8. It is for phones too slow for lite at 256×192 (the
 Snapdragon 765G, Adreno 620, with a Tiny1C): the speed guard steps lite → micro → Anime4K
 (`ViewerViewModel.checkSrSpeed`), and it can be picked in the size menu. An imported 16-wide
 model (`files/model-micro/`) overrides this one. The same network is on the NPU as
-`npu/thermal_sr_micro_<w>x<h>_fp32.tflite`.
+`npu/thermal_sr_micro_<w>x<h>_fp32.tflite`. Only in the general APK: the Snapdragon APK leaves
+micro out (`app/build.gradle.kts`) — an 8 Gen 2 or newer never needs it.
 
 Bundled 2026-12-16 (`sr_train/PLAN_MICRO.md`): trained from scratch on T4 for 40k with v7
 (f64c24) as the teacher on the whole burst (weight 0.5) and every burst through v5's
