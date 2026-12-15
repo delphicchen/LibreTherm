@@ -16,6 +16,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.material3.darkColorScheme
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -32,6 +35,10 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_USB_PERMISSION = "com.magnity.viewer.USB_PERMISSION"
+
+        /** The app's text grows with the system font size up to this much: past it the
+         *  fixed-height buttons, the colour bar's labels and the readouts row were clipped. */
+        const val MAX_FONT_SCALE = 1.2f
     }
 
     private val vm: ViewerViewModel by viewModels()
@@ -106,7 +113,13 @@ class MainActivity : ComponentActivity() {
             ContextCompat.RECEIVER_EXPORTED      // protected system broadcast
         )
 
-        setContent { MaterialTheme(colorScheme = darkColorScheme()) { ViewerScreen() } }
+        setContent {
+            val d = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(d.density, d.fontScale.coerceAtMost(MAX_FONT_SCALE))) {
+                MaterialTheme(colorScheme = darkColorScheme()) { ViewerScreen() }
+            }
+        }
 
         // the UI's frame timing for the debug overlay (PerfStats), on a thread of its own
         vm.perf.refreshHz = (if (Build.VERSION.SDK_INT >= 30) display?.refreshRate
