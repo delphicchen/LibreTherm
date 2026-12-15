@@ -8,8 +8,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * A thermal camera on USB, as the viewer sees it: a stream of per-pixel temperature frames
  * in milli-Celsius ([getTemperatureData], row-major [width]×[height]) plus the few controls
  * the UI drives. [MagDeviceWrapper] (MAG160), [Tiny2cSource] (InfiRay AC020),
- * [Tiny1Source] (InfiRay Tiny1C / Tiny1B, IRUVC), [MobirSource] (Guide MobIR 2S / 2T) and
- * [Hik4117Source] (Hikvision TB-4117, diagnostic) implement it; [ThermalSources] picks one
+ * [Tiny1Source] (InfiRay Tiny1C / Tiny1B, IRUVC), [MobirSource] (Guide MobIR 2S / 2T),
+ * [ThermalMasterSource] (Thermal Master P3 / P1, no SDK) and [Hik4117Source] (Hikvision
+ * TB-4117, diagnostic) implement it; [ThermalSources] picks one
  * for an attached device.
  *
  * Threading is the implementation's business — frames arrive on an SDK thread and
@@ -21,7 +22,7 @@ interface ThermalSource {
     val height: Int
     val fps: Int
     /** Short id keeping per-camera settings apart ("mag160", "tiny2c", "tiny1c", "tiny1b",
-     *  "hik4117", "mobir2s"). */
+     *  "hik4117", "mobir2s", "tm-p3", "tm-p1"). */
     val kind: String
     /** Thermal lens focal length in native pixels — fusion's starting zoom. */
     val focalPx: Float

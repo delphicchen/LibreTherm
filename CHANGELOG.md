@@ -78,6 +78,15 @@ Full notes and the APK for each version are in
 - First **LibreTherm Desktop** for Windows and Linux: plays `.mgt` recordings and shows / records
   Tiny1C / Tiny1B / Tiny2C live — see [Desktop app](#️-desktop-app-windows--linux--preview).
 
+## 2.17.16 — 2026-12-15
+- **Thermal Master P3 / P1 (beta)**: plug one in and LibreTherm recognises it — no vendor SDK,
+  the camera's own USB protocol. The P3's 256×192 at 25 fps goes through the same pipeline as the
+  other modules (Thermal SR, palettes, measurements, recording, fusion). High gain only
+  (−20…150 °C): low gain read about 50 °C too cold on a tested P3. Emissivity is applied on the
+  phone; nothing is stored in the camera. The P1 (160×120) should work the same but is untested.
+  Ported by [@user-42](https://github.com/user-42) from ferrolho's thermal-master-viewer and
+  jvdillon's p3-ir-camera (Apache-2.0).
+
 ## 2.17.15 — 2026-12-14
 - **Signed with LibreTherm's own release key.** 2.14–2.17.14 were signed with a development
   (debug) key; from this version the APKs carry LibreTherm's release key, certificate SHA-256
