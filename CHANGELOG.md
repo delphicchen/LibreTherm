@@ -78,6 +78,11 @@ Full notes and the APK for each version are in
 - First **LibreTherm Desktop** for Windows and Linux: plays `.mgt` recordings and shows / records
   Tiny1C / Tiny1B / Tiny2C live — see [Desktop app](#️-desktop-app-windows--linux--preview).
 
+## 2.17.18 — 2026-12-15
+- **Large system font sizes no longer break the layout**: the app's text now grows with the
+  system font size only up to 1.2×. Past that, buttons, the colour bar's temperature labels and
+  the readouts row were cut off, and the fps / ε column was pushed off the screen.
+
 ## 2.17.17 — 2026-12-15
 - **Auto FFC interval on the FFC button** (Tiny1C / Tiny1B, issue #53): the FFC button is now a
   split button — the left part still calibrates at once, the right part shows the module's auto-FFC
