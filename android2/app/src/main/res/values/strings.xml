@@ -126,6 +126,11 @@
     <string name="ffc_interval">Auto FFC (module)</string>
     <string name="ffc_interval_hint">How often the module recalibrates on its shutter: every so many seconds, or Off (only when you tap FFC; the picture slowly drifts). Not saved in the camera.</string>
     <string name="n_ffc_interval_failed">Auto FFC setting not applied</string>
+    <string name="ffc_custom">Custom</string>
+    <string name="ffc_custom_title">Auto FFC interval</string>
+    <string name="unit_seconds">s</string>
+    <string name="unit_minutes">min</string>
+    <string name="ffc_custom_range">5 s to 10 min 55 s (the module’s range)</string>
     <string name="flat_field">Flat field (lens ring)</string>
     <string name="flat_field_hint">For a bigger or add-on lens whose edge reads colder than the centre: hold something matte, flat and not shiny (cardboard, a book cover, a wall) close in front of the lens so it fills the view — near, not touching — tap Calibrate and hold still for a few seconds; best after the camera has run 5–10 minutes. Kept per camera and gain; nothing is written to the camera.</string>
     <string name="flat_field_saved">Calibrated: corrects up to %1$s</string>
