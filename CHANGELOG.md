@@ -78,6 +78,18 @@ Full notes and the APK for each version are in
 - First **LibreTherm Desktop** for Windows and Linux: plays `.mgt` recordings and shows / records
   Tiny1C / Tiny1B / Tiny2C live — see [Desktop app](#️-desktop-app-windows--linux--preview).
 
+## 2.17.17 — 2026-12-15
+- **Auto FFC interval on the FFC button** (Tiny1C / Tiny1B, issue #53): the FFC button is now a
+  split button — the left part still calibrates at once, the right part shows the module's auto-FFC
+  interval and opens its menu: Default, 30 s, 1 min, 5 min, **Custom…** (any 5 s – 10 min 55 s,
+  typed in seconds or minutes) or Off. The setting moved here from the drawer; nothing is written
+  to the module.
+- **Recording timer over the picture**: the ● mm:ss timer is now at the picture's top right
+  (above the measuring tools when they're on) instead of crowding the bottom row. It's only on
+  screen, not in the video.
+- **Thermal Master P3 confirmed** on a real P3 by [@user-42](https://github.com/user-42) (#54):
+  25 fps, no dropped frames, plausible temperatures.
+
 ## 2.17.16 — 2026-12-15
 - **Thermal Master P3 / P1 (beta)**: plug one in and LibreTherm recognises it — no vendor SDK,
   the camera's own USB protocol. The P3's 256×192 at 25 fps goes through the same pipeline as the
