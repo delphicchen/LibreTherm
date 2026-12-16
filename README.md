@@ -56,10 +56,19 @@ permission — you're streaming.
 | 🧠 Thermal SR | 🔀 Visible-light fusion | 🎞️ Smooth at 30 fps |
 |:---:|:---:|:---:|
 | <img src="docs/live_view.jpg" width="240" alt="Live view with Thermal SR"> | <img src="docs/fusion_building.jpg" width="240" alt="Visible-light fusion on a building"> | <img src="docs/fusion_night.jpg" width="240" alt="Wide-search fusion at night"> |
-| AI super-resolution, 160×120 → 640×480 live, from the current frame and the two before it; a range guard keeps it from inventing hot or cold spots | Phone-camera edges, blend, or a wide view with the thermal picture inside — AI aligns the two cameras | Frame interpolation doubles a 15 fps sensor to 30 fps, in fusion too; readouts always come from real frames |
+| AI super-resolution, 160×120 → 640×480 live, from the current frame and the two before it; a range guard keeps it from inventing hot or cold spots | Phone-camera edges, blend, or a wide view with the thermal picture inside — calibrate once and AI aligns the two cameras | Frame interpolation doubles a 15 fps sensor to 30 fps, in fusion too; readouts always come from real frames |
 | **🎨 Palettes & measuring** | **⚙️ Processors** | **📦 And more** |
 | <img src="docs/palettes.jpg" width="240" alt="Nine palettes"> | <img src="docs/processor_panel.jpg" width="240" alt="The processor panel"> | Snapshots and HEVC video · `.mgt` temperature recordings · emissivity · °C / °F · pinch zoom · flat field for add-on lenses · detail enhancement · English, 繁體中文, 简体中文 |
 | 9 palettes; MIN / MAX / CTR markers; up to 6 points, boxes and lines | Pick NPU, GPU or CPU for each step, with its time per frame and the phone's power draw, live | |
+
+> [!IMPORTANT]
+> **Visible-light fusion: calibrate first, then AI align is accurate.** AI align only corrects
+> what the calibration leaves over. Once per camera on each phone: turn fusion on, then open the
+> menu (☰) → **Calibration wizard**. *Simple* needs only the lens spacing from a ruler and two
+> alignments by hand, one far (3 m or more) and one near, with no distances to measure. With
+> alignments saved at two or more distances, AI align also reads the object's distance from what
+> it matches and keeps the two pictures on top of each other near and far; without them it can
+> only shift the thermal picture, and its size stays the estimate from the lenses.
 
 <details>
 <summary><b>All Android features</b></summary>
@@ -71,6 +80,7 @@ permission — you're streaming.
 | 📷 **Several modules, one app** | Magnity MAG160 / MAG-Mx, InfiRay **Tiny2C**, **Tiny1C** / **Tiny1B**, Topdon **TC001**, Guide **MobIR 2S**, Thermal Master **P3** (256×192) and Hikvision **TB-4117** — plug one in and LibreTherm recognises it. |
 | 🎯 **MIN / MAX / CTR markers, points, boxes and lines** | Find the hottest and coldest point instantly and read the centre crosshair; switch SPOT on to place up to 6 measurements at once — tap for a point, drag for a box or a line — each labelled on the picture (a box with its mean, boxes and lines with their own hottest and coldest pixel), in photos and recordings too; plus a live colour bar and a smoothly tracking auto range. |
 | 🤏 **Smooth zoom** | Pinch the thermal picture to zoom in on any spot, up to 8×, and drag to look around (one finger while SPOT is off); a see-through 1× button glides back; the zoom shows while pinching, and wide-search fusion pinches too — display only, readouts and recordings keep the whole frame. |
+| 🔄 **Rotate, mirror, full screen** | Icons on the picture's top right turn it 90° left or right or mirror it (remembered per camera; recordings are saved as shown); gain and the REC timer sit on the picture too. Double-tap the picture for full screen: the picture and its colour bar edge to edge. |
 | ⭕ **Flat field for bigger lenses** | A bigger or add-on lens leaves a colder ring at the edge: calibrate once on something uniform and it is taken off every frame — per camera (and gain), on the phone and the desktop, nothing written to the camera. |
 | 🔍 **Detail enhancement (DDE)** | Optional commercial-camera look: local contrast and edges brought out, flat areas quieter — display only, readouts untouched. |
 | ⚙️ **Processor panel** | Tap the *Accel* tag: pick NPU, GPU or CPU for Thermal SR, AI colouring and the interpolation blend, see each step's time per frame, the frame rates and the processors' load, and charts of the phone's power draw and battery temperature. |
@@ -83,7 +93,7 @@ permission — you're streaming.
 | 📸 **Snapshots** | One tap saves a PNG. |
 | 🎬 **Video recording** | Hardware **HEVC/H.265** encoding with automatic H.264 fallback. |
 | 🌡️ **Temperature captures** | Snapshots and recordings can also save a `.mgt` file holding every pixel's °C — reopen it in the app and read any position, in any frame, drawn with the same denoise and upscaling as the live view. |
-| 🔀 **Visible-light fusion (beta)** | Overlay the phone camera's edges on the thermal image (MSX-style), blend, or search in the wide visible view (with see-through +/− buttons that zoom in around the thermal image) — with alignment calibrated at several distances, a calibration wizard (simple: enter the lens spacing from a ruler and align far and near, no distances to measure; advanced: a fit over several measured distances), auto distance from centre-weighted lens focus (with a crosshair showing the patch it measures), and calibration export/import. |
+| 🔀 **Visible-light fusion (beta)** | Overlay the phone camera's edges on the thermal image (MSX-style), blend, or search in the wide visible view (with see-through +/− buttons that zoom in around the thermal image) — with alignment calibrated at several distances, a calibration wizard (simple: enter the lens spacing from a ruler and align far and near, no distances to measure; advanced: a fit over several measured distances), auto distance from centre-weighted lens focus (with a crosshair showing the patch it measures), and calibration export/import. **Calibrate first**: AI align builds on the calibration (see the note above). |
 | 📍 **Optional geo-tag** | Stamp precise GPS location into snapshots and videos — off until you turn it on. |
 | 🌐 **Interface language** | English, 繁體中文 or 简体中文, switched in the drawer (or follow the system). |
 | 💾 **Remembers your setup** | Palette, range, rotation, upscaler, emissivity and more survive restarts. |
@@ -110,7 +120,7 @@ the phone's temperature recordings and shows thermal cameras live.
 | 🎯 **Emissivity** | Set ε and the reflected temperature; converted on the PC (8–14 µm band radiance), nothing written to the camera. |
 | 🌡️ **°C or °F** | Pick the unit in Settings; exported CSVs and recordings stay in °C. |
 | 🌐 **Layout** | The common controls in a toolbar; the side panel's four pages (Display / Measure / Quality / Settings) fold away; the picture follows the window (kept in proportion or stretched); English, 繁體中文, 简体中文 or the system's language. |
-| 🔄 **Rotate, mirror, AUTO γ** | Turn the picture 90° left or right or mirror it with the icons at the picture's top right, remembered for recordings and per camera; recordings are saved turned as shown (as the phone does). Double-tap the picture for full screen. AUTO γ makes γ follow the scene. |
+| 🔄 **Rotate, mirror, AUTO γ** | Turn the picture 90° / 180° / 270° or mirror it, remembered for recordings and per camera; recordings are saved turned as shown (as the phone does). AUTO γ makes γ follow the scene. |
 
 </details>
 
@@ -136,7 +146,8 @@ planned on the PC. Details and building:
   small networks that keep up with the camera ([`sr_train/`](sr_train/README.md)). It runs on the
   phone's NPU (Snapdragon, MediaTek), on the GPU (ncnn + Vulkan) or on the CPU.
 - **Fusion** places the thermal picture in the phone camera's view from the lens spacing and the
-  object distance, and an alignment network measures what is left.
+  object distance, and an alignment network measures what is left, which is why the calibration
+  comes first.
 - **Frame interpolation** computes optical flow on the 160×120 temperature field and draws the
   in-between frame on the GPU (Android 13+).
 
