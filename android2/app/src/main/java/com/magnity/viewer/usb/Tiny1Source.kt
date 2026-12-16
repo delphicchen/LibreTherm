@@ -15,6 +15,7 @@ import com.energy.iruvc.uvc.UVCCamera
 import com.energy.iruvc.uvc.UVCType
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.thread
 import kotlin.concurrent.withLock
 
 /**
@@ -42,7 +43,10 @@ import kotlin.concurrent.withLock
  *
  * Auto FFC: the module's own schedule (setPropAutoShutterParameter: switch, min / max
  * interval 5–655 s), also not saved without saveSpiConfig. A fixed interval sets min = max;
- * the app runs no FFC timer of its own, which would shutter on top of the module's.
+ * the app runs no FFC timer of its own on a Tiny1C, which would shutter on top of the
+ * module's. A Tiny1B ignores that schedule (reads back all zero, issue #62): its own
+ * shutter commands (the Tiny1B SDK's tiny1bcmd.h) are not in this SDK, which has only its
+ * manual shutter — so there a chosen interval runs as an app timer of manual shutters.
  *
  * Not done (yet): the SDK's NUC-table temperature correction, and [sensorTemp].
  */
@@ -134,6 +138,17 @@ class Tiny1Source(val device: UsbDevice) : ThermalSource {
         noteTnr("start")
         ffcAtStart = readFfc()
         ffcReads = "start " + ffcText(ffcAtStart)
+        if (tiny1b) {
+            lastFfcNs = System.nanoTime()
+            ffcTimer = thread(name = "tiny1b-ffc", isDaemon = true) {
+                while (running.get()) {
+                    try { Thread.sleep(1000) } catch (e: InterruptedException) { break }
+                    val every = appFfcEvery
+                    if (every > 0 && running.get() &&
+                        System.nanoTime() - lastFfcNs >= every * 1_000_000_000L) triggerFfc()
+                }
+            }
+        }
         // Never lets the stream start fail: a module that lacks a field, answers garbage or
         // refuses the command only costs its line.
         val t0 = System.nanoTime()
@@ -222,6 +237,11 @@ class Tiny1Source(val device: UsbDevice) : ThermalSource {
     /** The auto-FFC schedule at stream start (switch, min s, max s): −1 restores it. */
     @Volatile private var ffcAtStart: IntArray? = null
     @Volatile private var ffcReads = ""
+    /** Tiny1B: the chosen interval in s, run by [ffcTimer] as manual shutters; 0 = none. */
+    @Volatile private var appFfcEvery = 0
+    /** The last shutter (button or timer), so the timer counts from it. */
+    @Volatile private var lastFfcNs = 0L
+    private var ffcTimer: Thread? = null
 
     override val hasFfcSchedule: Boolean get() = cmd != null
 
@@ -242,6 +262,14 @@ class Tiny1Source(val device: UsbDevice) : ThermalSource {
 
     override fun setFfcInterval(seconds: Int): Boolean {
         val c = cmd ?: return false
+        if (tiny1b) {
+            // −1 (as it starts) and 0 (off): no timer, the module does what it does itself
+            appFfcEvery = if (seconds > 0) seconds.coerceIn(5, 655) else 0
+            lastFfcNs = System.nanoTime()
+            ffcReads = "start ${ffcText(ffcAtStart)} · app timer " +
+                       (if (appFfcEvery > 0) "$appFfcEvery s" else "off")
+            return true
+        }
         fun num(p: CommonParams.PropAutoShutterParameter, n: Int) = c.setPropAutoShutterParameter(p,
             CommonParams.PropAutoShutterParameterValue.NumberType(n.toString())) == 0
         // min never above max at any step: min to the floor first, then max, then min
@@ -408,9 +436,12 @@ class Tiny1Source(val device: UsbDevice) : ThermalSource {
         }
     }
 
-    /** Shutter: the Tiny1B has its own command, the others an OOC/B update (as the sample). */
+    /** Shutter: the Tiny1B has its own command, the others an OOC/B update (as the sample).
+     *  Synchronized: the Tiny1B timer and the button can fire together. */
+    @Synchronized
     override fun triggerFfc(): Boolean = try {
         val c = cmd
+        lastFfcNs = System.nanoTime()
         when {
             c == null -> false
             tiny1b -> c.tc1bShutterManual() == 0
@@ -422,6 +453,8 @@ class Tiny1Source(val device: UsbDevice) : ThermalSource {
 
     override fun stop() {
         running.set(false)
+        ffcTimer?.interrupt()
+        ffcTimer = null
         uvc?.let { cam ->
             runCatching {
                 cam.setFrameCallback(null)

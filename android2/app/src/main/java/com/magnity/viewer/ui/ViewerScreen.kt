@@ -288,8 +288,8 @@ private fun GainChip(vm: ViewerViewModel) {
             if (now == Gain.HIGH) R.string.gain_high_short else R.string.gain_low_short))
     else stringResource(gainLabel(now))
     Box {
-        Row(Modifier.height(28.dp).clip(RoundedCornerShape(14.dp))
-                .background(Color(0x1FFFFFFF))
+        Row(Modifier.height(30.dp).clip(RoundedCornerShape(15.dp))
+                .background(OSD_BG)
                 .clickable { open = true }
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -428,7 +428,16 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
     val fr = vm.lastFrame
     // palette button → 3×3 grid over the picture, each cell the live frame in one palette
     var pickPalette by remember { mutableStateOf(false) }
+    // full screen (double-tap the picture, issue #64): only the picture (its on-picture icons
+    // stay) and its colour bar, edge to edge; a double-tap or back leaves it, and so does
+    // losing the picture
+    var full by remember { mutableStateOf(false) }
+    if (fr == null) full = false
+    BackHandler(enabled = full) { full = false }
     BackHandler(enabled = pickPalette) { pickPalette = false }   // back closes the grid first
+    // notices clear after 3 s; here, not in the bottom row, which full screen hides
+    val shownNotice = vm.notice
+    LaunchedEffect(shownNotice) { if (shownNotice != null) { delay(3000); vm.notice = null } }
     val zoomScope = rememberCoroutineScope()
     val glide = remember(vm) { ZoomGlide(zoomScope, vm) }
     val zoomOsd = remember { ZoomOsd() }
@@ -438,22 +447,9 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
     if (!canPreview) pickPalette = false
     Column(
         Modifier.fillMaxSize().background(Color(0xFF0D1117))
-            .safeDrawingPadding().padding(horizontal = 10.dp, vertical = 4.dp),
+            .safeDrawingPadding().padding(horizontal = if (full) 0.dp else 10.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // the strip between the status bar and the picture (the picture is width-bound in
-        // portrait, so it keeps its size): gain on a camera that switches it, the REC timer
-        // off the picture (issue #57), rotate and mirror at the right end (issue #59; they
-        // were in the menu)
-        if (fr != null || vm.gainSpans.isNotEmpty()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (vm.gainSpans.isNotEmpty()) GainChip(vm)
-            Spacer(Modifier.weight(1f))
-            if (vm.recording) { RecTimer(vm.recordStartMs); Spacer(Modifier.width(6.dp)) }
-            StripIcon(ROTATE_CCW, stringResource(R.string.rotate_ccw)) { vm.rotation = (vm.rotation + 270) % 360 }
-            StripIcon(ROTATE_CW, stringResource(R.string.rotate_cw)) { vm.rotation = (vm.rotation + 90) % 360 }
-            StripIcon(MIRROR, stringResource(R.string.mirror), on = vm.mirror) { vm.mirror = !vm.mirror }
-        }
-
         // image + colour bar take everything the controls below don't need
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f),
                            contentAlignment = Alignment.Center) {
@@ -475,9 +471,12 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                 val dispHdp = with(density) { dispH.toDp() }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(dispWdp, dispHdp)) {
-                        ThermalImage(vm, fr, dispW, dispH, glide, zoomOsd, Modifier.fillMaxSize())
+                        ThermalImage(vm, fr, dispW, dispH, glide, zoomOsd, Modifier.fillMaxSize()) {
+                            full = !full
+                            if (full) vm.notice = vm.str(R.string.n_fullscreen_hint)
+                        }
                         ZoomOsdLabel(zoomOsd, { zoomText(if (fr.inset != null) vm.wideView else vm.viewZoom) },
-                                     Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
+                                     Modifier.align(Alignment.TopCenter).padding(top = OSD_ROW_H + 8.dp))
                         if (fr.inset != null && !pickPalette) {
                             WideZoomButtons(vm, Modifier.align(Alignment.BottomEnd).padding(8.dp))
                         }
@@ -487,12 +486,11 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                         if (zoomBtn) {
                             ZoomResetButton(glide, Modifier.align(Alignment.BottomEnd).padding(8.dp))
                         }
-                        // top right: the REC timer (off the bottom row, issue #53) when there
-                        // is no gain strip to hold it — a strip only while recording would
-                        // move the picture — the measuring tools under it
+                        // the measuring tools at the top right, under the on-picture icons
                         val tools = vm.measureOn && !pickPalette && !fr.videoOnly
                         if (tools) {
-                            Column(Modifier.align(Alignment.TopEnd).padding(8.dp),
+                            Column(Modifier.align(Alignment.TopEnd)
+                                       .padding(start = 8.dp, top = OSD_ROW_H + 6.dp, end = 8.dp),
                                    horizontalAlignment = Alignment.End,
                                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 MeasureTools(vm.dragLine, { vm.dragLine = it },
@@ -520,9 +518,26 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                         if (vm.debugOsd && vm.debugInfo.isNotEmpty()) {
                             Text(vm.debugInfo, color = Color.White, fontSize = 10.sp,
                                  fontFamily = FontFamily.Monospace, lineHeight = 12.sp,
-                                 modifier = Modifier.align(Alignment.TopStart).padding(4.dp)
+                                 modifier = Modifier.align(Alignment.TopStart)
+                                     .padding(start = 4.dp, top = OSD_ROW_H, end = 4.dp)
                                      .background(Color(0x99000000))
                                      .padding(horizontal = 4.dp, vertical = 2.dp))
+                        }
+                        // on-picture controls (issue #64): gain at the left, the REC timer,
+                        // rotate and mirror at the right — the strip they had above the picture
+                        // is gone and the picture has its height. Away while the palette grid
+                        // is up; the gaps between them pass touches to the picture.
+                        if (!pickPalette) {
+                            Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (vm.gainSpans.isNotEmpty()) GainChip(vm)
+                                Spacer(Modifier.weight(1f))
+                                if (vm.recording) RecTimer(vm.recordStartMs)
+                                OsdIcon(ROTATE_CCW, stringResource(R.string.rotate_ccw)) { vm.rotation = (vm.rotation + 270) % 360 }
+                                OsdIcon(ROTATE_CW, stringResource(R.string.rotate_cw)) { vm.rotation = (vm.rotation + 90) % 360 }
+                                OsdIcon(MIRROR, stringResource(R.string.mirror), on = vm.mirror) { vm.mirror = !vm.mirror }
+                            }
                         }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -539,178 +554,180 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
             }
         }
 
-        // readouts; each one is also its marker's on/off switch
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth()) {
-            // the numbers at the chosen refresh rate (drawer); markers follow every frame
-            val rd = vm.readingsOf(fr?.takeUnless { it.videoOnly })
-            Readout("MIN", rd?.tempMin, COLD, vm.showMinRoi) { vm.showMinRoi = !vm.showMinRoi }
-            Readout("MAX", rd?.tempMax, HOT, vm.showMaxRoi) { vm.showMaxRoi = !vm.showMaxRoi }
-            Readout("CTR", vm.centerCelsius(rd), ACCENT, vm.showCenter) { vm.showCenter = !vm.showCenter }
-            // tap here to switch measuring on, then tap the image: a point, drag: a box or a
-            // line; tap here again: off and all cleared. Shows the newest one (its tag).
-            Readout(Measure.labels(vm.measures).lastOrNull() ?: "SPOT", vm.roiCelsius(rd), Color.White,
-                    vm.measureOn) { vm.toggleMeasure() }
-            Spacer(Modifier.weight(1f))
-            // stacked so four readouts still fit one row on a ~390 dp phone
-            // no wrapping: a wide readout used to push ε onto a second line, the row grew
-            // and the image shrank and grew with it (issue #5). Up to four lines (distance,
-            // thermal fps, fps with interpolated frames while that is on, ε), set tight
-            // enough to stay within the readouts' height.
-            val interp = fr != null && vm.frameInterp
-            val lines = (if (vm.fusionOn) 1 else 0) + (if (fr == null) 0 else if (interp) 2 else 1) + 1
-            val fs = if (lines > 3) 11.sp else 12.sp
-            val lh = if (lines > 3) 12.sp else 16.sp
-            Column(horizontalAlignment = Alignment.End) {
-                if (vm.fusionOn) Text(vm.fusionDistanceLabel, color = DIM, fontSize = fs,
-                                      lineHeight = lh, maxLines = 1, softWrap = false)
-                if (interp) {
-                    // no wider than the plain "24.8 fps": "IR … / MEMC … fps" squeezed the
-                    // readouts (issue #57)
-                    Text("%.1f fps".format(vm.fps), color = ACCENT,
-                         fontSize = fs, lineHeight = lh, maxLines = 1, softWrap = false)
-                    Text("→ %.1f".format(vm.displayFps), color = ACCENT,
-                         fontSize = fs, lineHeight = lh, maxLines = 1, softWrap = false)
-                } else if (fr != null) {
-                    Text("%.1f fps".format(vm.fps), color = ACCENT, fontSize = fs,
-                         lineHeight = lh, maxLines = 1, softWrap = false)
-                }
-                Text("ε %.2f".format(vm.emissivity), color = DIM, fontSize = fs, lineHeight = lh,
-                     maxLines = 1, softWrap = false)
-            }
-        }
-
-        if (vm.fusionOn && vm.calibPromptActive && !vm.fusionAligning && vm.wizardStep == null) {
-            CalibPromptBar(vm)
-        }
-
-        if (vm.fusionOn && vm.wizardStep != null) {
-            WizardPanel(vm)
-        } else if (vm.fusionOn && vm.fusionAligning) {
-            AlignPanel(vm)
-        } else {
-            // Display range in one fixed-height row: a thin two-thumb bar, draggable in
-            // manual, tracking the auto range otherwise. No extra row appears, so the image
-            // keeps its space.
-            Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.height(48.dp)) {
-                Text(stringResource(R.string.range), color = DIM, fontSize = 11.sp)
-                // auto: the range of the frame on screen — the processing thread's own copy
-                // moves at another moment and would redraw the screen once more per frame
-                val auto = vm.autoScale && fr != null && !fr.scaleLoC.isNaN()
-                RangeBar(
-                    lo = if (auto) fr!!.scaleLoC else vm.scaleLo, hi = if (auto) fr!!.scaleHiC else vm.scaleHi,
-                    domLo = vm.tempMinC, domHi = vm.tempMaxC,
-                    enabled = !vm.autoScale,
-                    onChange = { l, h -> vm.scaleLo = l; vm.scaleHi = h },
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
-                OutlinedButton(onClick = { vm.autoScale = !vm.autoScale },
-                               modifier = Modifier.height(34.dp),
-                               contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text(stringResource(if (vm.autoScale) R.string.auto else R.string.manual_short), fontSize = 11.sp,
-                         color = if (vm.autoScale) DIM else ACCENT)
+        // everything below the colour bar: hidden in full screen
+        if (!full) {
+            // readouts; each one is also its marker's on/off switch
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth()) {
+                // the numbers at the chosen refresh rate (drawer); markers follow every frame
+                val rd = vm.readingsOf(fr?.takeUnless { it.videoOnly })
+                Readout("MIN", rd?.tempMin, COLD, vm.showMinRoi) { vm.showMinRoi = !vm.showMinRoi }
+                Readout("MAX", rd?.tempMax, HOT, vm.showMaxRoi) { vm.showMaxRoi = !vm.showMaxRoi }
+                Readout("CTR", vm.centerCelsius(rd), ACCENT, vm.showCenter) { vm.showCenter = !vm.showCenter }
+                // tap here to switch measuring on, then tap the image: a point, drag: a box or a
+                // line; tap here again: off and all cleared. Shows the newest one (its tag).
+                Readout(Measure.labels(vm.measures).lastOrNull() ?: "SPOT", vm.roiCelsius(rd), Color.White,
+                        vm.measureOn) { vm.toggleMeasure() }
+                Spacer(Modifier.weight(1f))
+                // stacked so four readouts still fit one row on a ~390 dp phone
+                // no wrapping: a wide readout used to push ε onto a second line, the row grew
+                // and the image shrank and grew with it (issue #5). Up to four lines (distance,
+                // thermal fps, fps with interpolated frames while that is on, ε), set tight
+                // enough to stay within the readouts' height.
+                val interp = fr != null && vm.frameInterp
+                val lines = (if (vm.fusionOn) 1 else 0) + (if (fr == null) 0 else if (interp) 2 else 1) + 1
+                val fs = if (lines > 3) 11.sp else 12.sp
+                val lh = if (lines > 3) 12.sp else 16.sp
+                Column(horizontalAlignment = Alignment.End) {
+                    if (vm.fusionOn) Text(vm.fusionDistanceLabel, color = DIM, fontSize = fs,
+                                          lineHeight = lh, maxLines = 1, softWrap = false)
+                    if (interp) {
+                        // no wider than the plain "24.8 fps": "IR … / MEMC … fps" squeezed the
+                        // readouts (issue #57)
+                        Text("%.1f fps".format(vm.fps), color = ACCENT,
+                             fontSize = fs, lineHeight = lh, maxLines = 1, softWrap = false)
+                        Text("→ %.1f".format(vm.displayFps), color = ACCENT,
+                             fontSize = fs, lineHeight = lh, maxLines = 1, softWrap = false)
+                    } else if (fr != null) {
+                        Text("%.1f fps".format(vm.fps), color = ACCENT, fontSize = fs,
+                             lineHeight = lh, maxLines = 1, softWrap = false)
+                    }
+                    Text("ε %.2f".format(vm.emissivity), color = DIM, fontSize = fs, lineHeight = lh,
+                         maxLines = 1, softWrap = false)
                 }
             }
 
-            // actions: FFC (and AF on a camera with a focus motor) as wide as their text; pause,
-            // snapshot and record are icons; the processor tag fills the rest, at the right end
-            // under the fps
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FfcButton(vm)
-                if (vm.canFocus) {
-                    Button(onClick = { vm.doAutoFocus() }, enabled = vm.connected && !vm.afBusy,
-                           modifier = Modifier.height(ACTION_H), contentPadding = PaddingValues(horizontal = 14.dp)) {
-                        Text("AF" + if (vm.afBusy) "…" else "", maxLines = 1, softWrap = false) }
-                }
-                Button(onClick = { vm.paused = !vm.paused }, enabled = vm.connected,
-                       modifier = Modifier.width(ICON_W).height(ACTION_H), contentPadding = PaddingValues(0.dp)) {
-                    ActionGlyph(if (vm.paused) Glyph.PLAY else Glyph.PAUSE, LocalContentColor.current,
-                                stringResource(if (vm.paused) R.string.resume else R.string.pause)) }
-                FilledTonalButton(onClick = { vm.takeScreenshot() }, enabled = fr != null,
-                                  modifier = Modifier.width(ICON_W).height(ACTION_H),
-                                  contentPadding = PaddingValues(0.dp)) {
-                    ActionGlyph(Glyph.CAMERA, LocalContentColor.current, stringResource(R.string.snap)) }
-                val canRec = fr != null || vm.recording
-                Button(onClick = { vm.toggleRecording() }, enabled = canRec,
-                       colors = ButtonDefaults.buttonColors(
-                           containerColor = if (vm.recording) Color(0xFFDA3633) else Color(0xFF5A2E2E),
-                           contentColor = Color.White),
-                       modifier = Modifier.width(ICON_W).height(ACTION_H), contentPadding = PaddingValues(0.dp)) {
-                    if (vm.recording) ActionGlyph(Glyph.STOP, LocalContentColor.current, stringResource(R.string.stop))
-                    else ActionGlyph(Glyph.RECORD, if (canRec) HOT else LocalContentColor.current,
-                                     stringResource(R.string.rec)) }
-                AccelTag(vm, if (fr != null) vm.accel else null, Modifier.weight(1f).height(ACTION_H))
+            if (vm.fusionOn && vm.calibPromptActive && !vm.fusionAligning && vm.wizardStep == null) {
+                CalibPromptBar(vm)
             }
 
-        }
-
-        // menu + palette + status (the REC timer is in the gain strip or over the picture)
-        Row(verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = onMenu, contentPadding = PaddingValues(0.dp),
-                           modifier = Modifier.size(ACTION_H)) { Text("☰") }
-            var exp by remember { mutableStateOf(false) }
-            Box {
-                OutlinedButton(onClick = { if (canPreview) pickPalette = !pickPalette else exp = true },
-                               modifier = Modifier.height(ACTION_H),
-                               contentPadding = PaddingValues(horizontal = 10.dp)) {
-                    Text(paletteLabel(vm.paletteName), fontSize = 12.sp)
-                }
-                DropdownMenu(expanded = exp, onDismissRequest = { exp = false }) {
-                    Palettes.NAMES.forEach { n ->
-                        DropdownMenuItem(text = { Text(paletteLabel(n)) },
-                                         leadingIcon = { PaletteSwatch(n, vm.shownGamma) }, onClick = {
-                            vm.paletteName = n; exp = false
-                        })
+            if (vm.fusionOn && vm.wizardStep != null) {
+                WizardPanel(vm)
+            } else if (vm.fusionOn && vm.fusionAligning) {
+                AlignPanel(vm)
+            } else {
+                // Display range in one fixed-height row: a thin two-thumb bar, draggable in
+                // manual, tracking the auto range otherwise. No extra row appears, so the image
+                // keeps its space.
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.height(48.dp)) {
+                    Text(stringResource(R.string.range), color = DIM, fontSize = 11.sp)
+                    // auto: the range of the frame on screen — the processing thread's own copy
+                    // moves at another moment and would redraw the screen once more per frame
+                    val auto = vm.autoScale && fr != null && !fr.scaleLoC.isNaN()
+                    RangeBar(
+                        lo = if (auto) fr!!.scaleLoC else vm.scaleLo, hi = if (auto) fr!!.scaleHiC else vm.scaleHi,
+                        domLo = vm.tempMinC, domHi = vm.tempMaxC,
+                        enabled = !vm.autoScale,
+                        onChange = { l, h -> vm.scaleLo = l; vm.scaleHi = h },
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                    OutlinedButton(onClick = { vm.autoScale = !vm.autoScale },
+                                   modifier = Modifier.height(34.dp),
+                                   contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text(stringResource(if (vm.autoScale) R.string.auto else R.string.manual_short), fontSize = 11.sp,
+                             color = if (vm.autoScale) DIM else ACCENT)
                     }
                 }
-            }
-            // visible fusion on/off, next to the palette: both change how the picture is
-            // drawn; its settings stay in the drawer. Highlighted while it is on.
-            // the contract remembered: a new one each recomposition (every frame here) is a
-            // new key of the launcher's effect, which then unregisters and registers again
-            val cameraPermission = rememberLauncherForActivityResult(
-                remember { ActivityResultContracts.RequestPermission() }
-            ) { granted ->
-                vm.fusionOn = granted
-                if (!granted) vm.notice = vm.str(R.string.fusion_needs_camera)
-            }
-            OutlinedButton(onClick = {
-                               if (!vm.fusionOn && !vm.hasCameraPermission())
-                                   cameraPermission.launch(Manifest.permission.CAMERA)
-                               else vm.fusionOn = !vm.fusionOn
-                           },
-                           modifier = Modifier.height(ACTION_H),
-                           contentPadding = PaddingValues(horizontal = 8.dp),
-                           colors = ButtonDefaults.outlinedButtonColors(
-                               containerColor = if (vm.fusionOn) Color(0xFF1F3A5F) else Color.Transparent)) {
-                Text(stringResource(R.string.fusion_short), fontSize = 12.sp,
-                     color = if (vm.fusionOn) ACCENT else FG)
-            }
-            // timing overlay on the image — highlighted while it is on
-            OutlinedButton(onClick = { vm.debugOsd = !vm.debugOsd },
-                           modifier = Modifier.height(ACTION_H),
-                           contentPadding = PaddingValues(horizontal = 8.dp),
-                           colors = ButtonDefaults.outlinedButtonColors(
-                               containerColor = if (vm.debugOsd) Color(0xFF1F3A5F) else Color.Transparent)) {
-                Text("Debug", fontSize = 12.sp, color = if (vm.debugOsd) ACCENT else FG)
-            }
-            val notice = vm.notice
-            LaunchedEffect(notice) { if (notice != null) { delay(3000); vm.notice = null } }
-            // while a picture is shown: the SR button at the bottom right (its menu lists the
-            // output sizes; fps is by the readouts, notices over the picture, camera id, FPA
-            // and the loop's status in the Debug overlay); before that, the status
-            if (fr != null) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    SrModeButton(vm, fr)
+
+                // actions: FFC (and AF on a camera with a focus motor) as wide as their text; pause,
+                // snapshot and record are icons; the processor tag fills the rest, at the right end
+                // under the fps
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FfcButton(vm)
+                    if (vm.canFocus) {
+                        Button(onClick = { vm.doAutoFocus() }, enabled = vm.connected && !vm.afBusy,
+                               modifier = Modifier.height(ACTION_H), contentPadding = PaddingValues(horizontal = 14.dp)) {
+                            Text("AF" + if (vm.afBusy) "…" else "", maxLines = 1, softWrap = false) }
+                    }
+                    Button(onClick = { vm.paused = !vm.paused }, enabled = vm.connected,
+                           modifier = Modifier.width(ICON_W).height(ACTION_H), contentPadding = PaddingValues(0.dp)) {
+                        ActionGlyph(if (vm.paused) Glyph.PLAY else Glyph.PAUSE, LocalContentColor.current,
+                                    stringResource(if (vm.paused) R.string.resume else R.string.pause)) }
+                    FilledTonalButton(onClick = { vm.takeScreenshot() }, enabled = fr != null,
+                                      modifier = Modifier.width(ICON_W).height(ACTION_H),
+                                      contentPadding = PaddingValues(0.dp)) {
+                        ActionGlyph(Glyph.CAMERA, LocalContentColor.current, stringResource(R.string.snap)) }
+                    val canRec = fr != null || vm.recording
+                    Button(onClick = { vm.toggleRecording() }, enabled = canRec,
+                           colors = ButtonDefaults.buttonColors(
+                               containerColor = if (vm.recording) Color(0xFFDA3633) else Color(0xFF5A2E2E),
+                               contentColor = Color.White),
+                           modifier = Modifier.width(ICON_W).height(ACTION_H), contentPadding = PaddingValues(0.dp)) {
+                        if (vm.recording) ActionGlyph(Glyph.STOP, LocalContentColor.current, stringResource(R.string.stop))
+                        else ActionGlyph(Glyph.RECORD, if (canRec) HOT else LocalContentColor.current,
+                                         stringResource(R.string.rec)) }
+                    AccelTag(vm, if (fr != null) vm.accel else null, Modifier.weight(1f).height(ACTION_H))
                 }
-            } else {
-                Column(Modifier.weight(1f)) {
-                    Text(notice ?: vm.status,
-                         color = if (notice != null) Color(0xFFD6A93D) else DIM,
-                         fontSize = 10.sp, maxLines = 2)
+
+            }
+
+            // menu + palette + status (the REC timer is on the picture)
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = onMenu, contentPadding = PaddingValues(0.dp),
+                               modifier = Modifier.size(ACTION_H)) { Text("☰") }
+                var exp by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { if (canPreview) pickPalette = !pickPalette else exp = true },
+                                   modifier = Modifier.height(ACTION_H),
+                                   contentPadding = PaddingValues(horizontal = 10.dp)) {
+                        Text(paletteLabel(vm.paletteName), fontSize = 12.sp)
+                    }
+                    DropdownMenu(expanded = exp, onDismissRequest = { exp = false }) {
+                        Palettes.NAMES.forEach { n ->
+                            DropdownMenuItem(text = { Text(paletteLabel(n)) },
+                                             leadingIcon = { PaletteSwatch(n, vm.shownGamma) }, onClick = {
+                                vm.paletteName = n; exp = false
+                            })
+                        }
+                    }
+                }
+                // visible fusion on/off, next to the palette: both change how the picture is
+                // drawn; its settings stay in the drawer. Highlighted while it is on.
+                // the contract remembered: a new one each recomposition (every frame here) is a
+                // new key of the launcher's effect, which then unregisters and registers again
+                val cameraPermission = rememberLauncherForActivityResult(
+                    remember { ActivityResultContracts.RequestPermission() }
+                ) { granted ->
+                    vm.fusionOn = granted
+                    if (!granted) vm.notice = vm.str(R.string.fusion_needs_camera)
+                }
+                OutlinedButton(onClick = {
+                                   if (!vm.fusionOn && !vm.hasCameraPermission())
+                                       cameraPermission.launch(Manifest.permission.CAMERA)
+                                   else vm.fusionOn = !vm.fusionOn
+                               },
+                               modifier = Modifier.height(ACTION_H),
+                               contentPadding = PaddingValues(horizontal = 8.dp),
+                               colors = ButtonDefaults.outlinedButtonColors(
+                                   containerColor = if (vm.fusionOn) Color(0xFF1F3A5F) else Color.Transparent)) {
+                    Text(stringResource(R.string.fusion_short), fontSize = 12.sp,
+                         color = if (vm.fusionOn) ACCENT else FG)
+                }
+                // timing overlay on the image — highlighted while it is on
+                OutlinedButton(onClick = { vm.debugOsd = !vm.debugOsd },
+                               modifier = Modifier.height(ACTION_H),
+                               contentPadding = PaddingValues(horizontal = 8.dp),
+                               colors = ButtonDefaults.outlinedButtonColors(
+                                   containerColor = if (vm.debugOsd) Color(0xFF1F3A5F) else Color.Transparent)) {
+                    Text("Debug", fontSize = 12.sp, color = if (vm.debugOsd) ACCENT else FG)
+                }
+                val notice = vm.notice
+                // while a picture is shown: the SR button at the bottom right (its menu lists the
+                // output sizes; fps is by the readouts, notices over the picture, camera id, FPA
+                // and the loop's status in the Debug overlay); before that, the status
+                if (fr != null) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                        SrModeButton(vm, fr)
+                    }
+                } else {
+                    Column(Modifier.weight(1f)) {
+                        Text(notice ?: vm.status,
+                             color = if (notice != null) Color(0xFFD6A93D) else DIM,
+                             fontSize = 10.sp, maxLines = 2)
+                    }
                 }
             }
         }
@@ -780,8 +797,9 @@ private fun rememberUprightDegrees(): Int {
 @Composable
 private fun ThermalImage(
     vm: ViewerViewModel, fr: FrameResult, dispW: Int, dispH: Int,
-    glide: ZoomGlide, osd: ZoomOsd, modifier: Modifier,
+    glide: ZoomGlide, osd: ZoomOsd, modifier: Modifier, onDoubleTap: () -> Unit = {},
 ) {
+    val doubleTap by rememberUpdatedState(onDoubleTap)
     // thermal grid ↔ screen: through the inset rect in wide-search fusion (its own zoom),
     // otherwise through the on-screen zoom window. Read where it is used — in the draw
     // pass and at each touch — so pinching only redraws, at the display's rate.
@@ -821,14 +839,23 @@ private fun ThermalImage(
         // picture while SPOT is off (with SPOT on it places the spot / drags an ROI). On
         // the Initial pass, so a second finger takes the touch from SPOT / ROI. Wide
         // search: two fingers set its zoom (kept on the thermal footprint, no panning).
+        // Two quick one-finger taps: [onDoubleTap] (full screen, issue #64) — counted here, not
+        // by detectTapGestures, so it works zoomed in too and never delays a single tap;
+        // not while SPOT is on, where a tap places a spot.
+        var lastTapUp = 0L
         awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             glide.stop()
             var pinch = false
+            var moved = false
+            var upAt = first.uptimeMillis
             try {
                 do {
                     val ev = awaitPointerEvent(PointerEventPass.Initial)
                     val down = ev.changes.count { it.pressed }
+                    upAt = ev.changes.first().uptimeMillis
+                    if (!moved) moved = ev.changes.any {
+                        (it.position - first.position).getDistance() > viewConfiguration.touchSlop }
                     if (down >= 2 && !pinch) { pinch = true; osd.active = true }
                     if (wide) {
                         if (pinch) {
@@ -846,6 +873,11 @@ private fun ThermalImage(
                     }
                 } while (ev.changes.any { it.pressed })
             } finally { osd.active = false }
+            val tap = !pinch && !moved && upAt - first.uptimeMillis < viewConfiguration.longPressTimeoutMillis
+            if (!tap || vm.measureOn) lastTapUp = 0L
+            else if (lastTapUp != 0L && first.uptimeMillis - lastTapUp <= viewConfiguration.doubleTapTimeoutMillis) {
+                lastTapUp = 0L; doubleTap()
+            } else lastTapUp = upAt
         }
     }.then(if (!vm.measureOn) Modifier else Modifier.pointerInput(fr.w, fr.h, dispW, dispH, r) {
         detectTapGestures(
@@ -1869,13 +1901,19 @@ private val ROTATE_CCW = materialIcon("RotateLeft", "M7.11 8.53L5.7 7.11C4.8 8.2
 private val ROTATE_CW = materialIcon("RotateRight", "M15.55 5.55L11 1v3.07C7.06 4.56 4 7.92 4 12s3.05 7.44 7 7.93v-2.02c-2.84-.48-5-2.94-5-5.91s2.16-5.43 5-5.91V10l4.55-4.45zM19.93 11c-.17-1.39-.72-2.73-1.62-3.89l-1.42 1.42c.54.75.88 1.6 1.02 2.47h2.02zM13 17.9v2.02c1.39-.17 2.74-.71 3.9-1.61l-1.44-1.44c-.75.54-1.59.89-2.46 1.03zm3.89-2.42l1.42 1.41c.9-1.16 1.45-2.5 1.62-3.89h-2.02c-.14.87-.48 1.72-1.02 2.48z")
 private val MIRROR = materialIcon("Flip", "M15 21h2v-2h-2v2zm4-12h2V7h-2v2zM3 5v14c0 1.1.9 2 2 2h4v-2H5V5h4V3H5c-1.1 0-2 .9-2 2zm16-2v2h2c0-1.1-.9-2-2-2zm-8 20h2V1h-2v22zm8-6h2v-2h-2v2zM15 5h2V3h-2v2zm4 8h2v-2h-2v2zm0 8c1.1 0 2-.9 2-2h-2v2z")
 
-/** A picture tool in the top strip (rotate, mirror): [on] tints it, for a switch. */
+/** A picture tool on the picture (rotate, mirror): [on] tints it, for a switch. */
 @Composable
-private fun StripIcon(icon: ImageVector, label: String, on: Boolean = false, onClick: () -> Unit) {
+private fun OsdIcon(icon: ImageVector, label: String, on: Boolean = false, onClick: () -> Unit) {
     Icon(icon, contentDescription = label, tint = if (on) ACCENT else FG,
-         modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp))
+         modifier = Modifier.size(34.dp).clip(CircleShape).background(OSD_BG)
              .clickable(onClick = onClick).padding(6.dp))
 }
+
+/** Behind the on-picture controls: dark and see-through, readable over a bright picture. */
+private val OSD_BG = Color(0x80000000)
+/** The on-picture row's height (34 dp icons + 6 dp padding each side): overlays that start at
+ *  the picture's top (Debug, zoom readout, measuring tools) start under it. */
+private val OSD_ROW_H = 46.dp
 
 @Composable
 private fun RecTimer(startMs: Long) {

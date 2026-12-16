@@ -78,6 +78,18 @@ Full notes and the APK for each version are in
 - First **LibreTherm Desktop** for Windows and Linux: plays `.mgt` recordings and shows / records
   Tiny1C / Tiny1B / Tiny2C live — see [Desktop app](#️-desktop-app-windows--linux--preview).
 
+## 2.17.21 — 2026-12-16
+- **Controls on the picture**: gain, the REC timer, rotate and mirror now sit on the picture's
+  top edge, on a dark see-through background, instead of in a strip above it, so the picture
+  gets that height too (issue #64).
+- **Full screen**: double-tap the picture and it fills the screen edge to edge with only its
+  colour bar under it (the icons on it stay); double-tap again (or back) for the controls. Works zoomed in too; not
+  while SPOT is on, where a tap places a spot (issue #64).
+- **Tiny1B timed FFC**: the Tiny1B ignores the module's auto-FFC schedule that the Tiny1C
+  takes (it reads back all zero), so a chosen interval (30 s, 1 min, 5 min or your own) now
+  runs as an app timer of the Tiny1B's manual shutter. "Default" leaves the module alone
+  (issue #62).
+
 ## 2.17.20 — 2026-12-16
 - **No Internet permission**: Android now refuses any network connection from the app, its own
   code and the vendor camera SDKs alike, so nothing in it can send data off the phone. The one

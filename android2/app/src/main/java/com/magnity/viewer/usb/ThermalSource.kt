@@ -101,7 +101,8 @@ interface ThermalSource {
 
     /** The module's auto FFC: a fixed [seconds] (5–655), 0 = off (only a manual FFC), −1 =
      *  the schedule it had at connect (a USB command: call off the main thread). Not stored
-     *  in the module. True when the camera took it. */
+     *  in the module. True when the camera took it. A source whose module ignores the
+     *  schedule may run the interval itself as timed manual shutters (Tiny1B). */
     fun setFfcInterval(seconds: Int): Boolean = false
 }
 
