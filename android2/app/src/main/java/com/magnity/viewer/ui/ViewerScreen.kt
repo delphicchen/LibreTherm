@@ -38,6 +38,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
@@ -438,13 +441,17 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
             .safeDrawingPadding().padding(horizontal = 10.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // gain: in the strip between the status bar and the picture, only on a camera that
-        // switches gain (the picture is width-bound in portrait, so it keeps its size); the
-        // REC timer at its right end, off the picture (issue #57)
-        if (vm.gainSpans.isNotEmpty()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            GainChip(vm)
+        // the strip between the status bar and the picture (the picture is width-bound in
+        // portrait, so it keeps its size): gain on a camera that switches it, the REC timer
+        // off the picture (issue #57), rotate and mirror at the right end (issue #59; they
+        // were in the menu)
+        if (fr != null || vm.gainSpans.isNotEmpty()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (vm.gainSpans.isNotEmpty()) GainChip(vm)
             Spacer(Modifier.weight(1f))
-            if (vm.recording) RecTimer(vm.recordStartMs)
+            if (vm.recording) { RecTimer(vm.recordStartMs); Spacer(Modifier.width(6.dp)) }
+            StripIcon(ROTATE_CCW, stringResource(R.string.rotate_ccw)) { vm.rotation = (vm.rotation + 270) % 360 }
+            StripIcon(ROTATE_CW, stringResource(R.string.rotate_cw)) { vm.rotation = (vm.rotation + 90) % 360 }
+            StripIcon(MIRROR, stringResource(R.string.mirror), on = vm.mirror) { vm.mirror = !vm.mirror }
         }
 
         // image + colour bar take everything the controls below don't need
@@ -452,8 +459,10 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                            contentAlignment = Alignment.Center) {
             if (fr != null) {
                 val density = LocalDensity.current
-                // spacer 6 + bar with its knob 26 + the label row: 40 clipped the labels
-                val barH = 50.dp
+                // spacer 6 + bar with its knob 26 + the label row (line height 16 sp, so it
+                // grows with the font size) + 2: a fixed 50 dp cut the labels in half once the
+                // picture was height-bound (issue #61: the row inherited bodyLarge's 24 sp)
+                val barH = 34.dp + with(density) { 16.sp.toDp() }
                 val paneWpx = with(density) { maxWidth.toPx() }
                 // never negative: the keyboard can leave the pane shorter than the bar
                 val paneHpx = with(density) { (maxHeight - barH).coerceAtLeast(0.dp).toPx() }
@@ -482,14 +491,12 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                         // is no gain strip to hold it — a strip only while recording would
                         // move the picture — the measuring tools under it
                         val tools = vm.measureOn && !pickPalette && !fr.videoOnly
-                        val timerOver = vm.recording && vm.gainSpans.isEmpty()
-                        if (timerOver || tools) {
+                        if (tools) {
                             Column(Modifier.align(Alignment.TopEnd).padding(8.dp),
                                    horizontalAlignment = Alignment.End,
                                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (timerOver) RecTimer(vm.recordStartMs)
-                                if (tools) MeasureTools(vm.dragLine, { vm.dragLine = it },
-                                                        { vm.clearMeasures() }, Modifier)
+                                MeasureTools(vm.dragLine, { vm.dragLine = it },
+                                             { vm.clearMeasures() }, Modifier)
                             }
                         }
                         if (pickPalette) {
@@ -1091,13 +1098,13 @@ internal fun ColorBar(palette: String, gamma: Float, lo: Float, hi: Float, modif
             }
         }
         Row(Modifier.fillMaxWidth()) {
-            Text(TempUnit.fmt(lo), color = Color(0xFFC9D1D9), fontSize = 12.sp)
+            Text(TempUnit.fmt(lo), color = Color(0xFFC9D1D9), fontSize = 12.sp, lineHeight = 16.sp)
             Spacer(Modifier.weight(1f))
             Text(TempUnit.num((lo + hi) / 2f) +
                      (if (onGamma != null) "  γ%.2f".format(gamma) else ""),
-                 color = Color(0xFFC9D1D9), fontSize = 12.sp)
+                 color = Color(0xFFC9D1D9), fontSize = 12.sp, lineHeight = 16.sp)
             Spacer(Modifier.weight(1f))
-            Text(TempUnit.fmt(hi), color = Color(0xFFC9D1D9), fontSize = 12.sp)
+            Text(TempUnit.fmt(hi), color = Color(0xFFC9D1D9), fontSize = 12.sp, lineHeight = 16.sp)
         }
     }
     if (onAuto != null) {
@@ -1162,33 +1169,6 @@ private fun DrawerControls(vm: ViewerViewModel, onAlign: () -> Unit, onWizard: (
                 Text(stringResource(R.string.sr_needs_model, vm.ncnnModelDir()),
                      color = DIM, fontSize = 9.sp)
             }
-            // a model for this frame size on the `sr-models` release (another camera's
-            // sensor, or a newer download): offered here, fetched only on a tap
-            LaunchedEffect(frameGrid, vm.srImported) { vm.checkSrRemote() }
-            val dl = vm.srDownload
-            val pkg = vm.srRemote
-            if (dl != null) {
-                val (done, total) = dl
-                LinearProgressIndicator(
-                    progress = { if (total > 0) done.toFloat() / total else 0f },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.sr_downloading, mb(done), mb(total)),
-                         color = DIM, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { vm.cancelSrDownload() }) {
-                        Text(stringResource(R.string.cancel), fontSize = 12.sp)
-                    }
-                }
-            } else if (pkg != null) {
-                OutlinedButton(onClick = { vm.downloadSrModel() },
-                               modifier = Modifier.fillMaxWidth(),
-                               contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text(stringResource(R.string.download_sr_model,
-                                        frameGrid?.let { "${it.first}×${it.second}" }
-                                            ?: pkg.sizes.first(), mb(pkg.bytes)),
-                         fontSize = 12.sp)
-                }
-            }
             // a model package = the zip of thermal_<w>x<h>_fp16.param/.bin from sr_train's
             // Colab export; it overrides the built-in model until removed
             val importModel = rememberLauncherForActivityResult(
@@ -1211,19 +1191,6 @@ private fun DrawerControls(vm: ViewerViewModel, onAlign: () -> Unit, onWizard: (
                  else stringResource(R.string.sr_model_imported, vm.srImported.entries.joinToString("; ") {
                      (t, sizes) -> tierNames.getValue(t) + " " + sizes.joinToString() }),
                  color = DIM, fontSize = 9.sp)
-        }
-
-        Column {
-            Text(stringResource(R.string.rotate), color = DIM, fontSize = 11.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf(0, 90, 180, 270).forEach { deg ->
-                    Chip("$deg°", vm.rotation == deg, Modifier.weight(1f)) { vm.rotation = deg }
-                }
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(vm.mirror, onCheckedChange = { vm.mirror = it })
-            Text(stringResource(R.string.mirror), color = FG)
         }
 
         // how often the MIN / MAX / CTR / ROI numbers change: typed in Hz, 0.1 … 10
@@ -1893,6 +1860,23 @@ private fun FfcButton(vm: ViewerViewModel) {
 }
 
 /** ● mm:ss since [startMs], on a dark pill (only the screen: not recorded). */
+/** Material icons (Apache 2.0) as path data: three glyphs do not need an icon library. */
+private fun materialIcon(name: String, d: String) =
+    ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+        .addPath(addPathNodes(d), fill = SolidColor(Color.White)).build()
+
+private val ROTATE_CCW = materialIcon("RotateLeft", "M7.11 8.53L5.7 7.11C4.8 8.27 4.24 9.61 4.07 11h2.02c.14-.87.49-1.72 1.02-2.47zM6.09 13H4.07c.17 1.39.72 2.73 1.62 3.89l1.41-1.42c-.52-.75-.87-1.59-1.01-2.47zm1.01 5.32c1.16.9 2.51 1.44 3.9 1.61V17.9c-.87-.15-1.71-.49-2.46-1.03L7.1 18.32zM13 4.07V1L8.45 5.55 13 10V6.09c2.84.48 5 2.94 5 5.91s-2.16 5.43-5 5.91v2.02c3.95-.49 7-3.85 7-7.93s-3.05-7.44-7-7.93z")
+private val ROTATE_CW = materialIcon("RotateRight", "M15.55 5.55L11 1v3.07C7.06 4.56 4 7.92 4 12s3.05 7.44 7 7.93v-2.02c-2.84-.48-5-2.94-5-5.91s2.16-5.43 5-5.91V10l4.55-4.45zM19.93 11c-.17-1.39-.72-2.73-1.62-3.89l-1.42 1.42c.54.75.88 1.6 1.02 2.47h2.02zM13 17.9v2.02c1.39-.17 2.74-.71 3.9-1.61l-1.44-1.44c-.75.54-1.59.89-2.46 1.03zm3.89-2.42l1.42 1.41c.9-1.16 1.45-2.5 1.62-3.89h-2.02c-.14.87-.48 1.72-1.02 2.48z")
+private val MIRROR = materialIcon("Flip", "M15 21h2v-2h-2v2zm4-12h2V7h-2v2zM3 5v14c0 1.1.9 2 2 2h4v-2H5V5h4V3H5c-1.1 0-2 .9-2 2zm16-2v2h2c0-1.1-.9-2-2-2zm-8 20h2V1h-2v22zm8-6h2v-2h-2v2zM15 5h2V3h-2v2zm4 8h2v-2h-2v2zm0 8c1.1 0 2-.9 2-2h-2v2z")
+
+/** A picture tool in the top strip (rotate, mirror): [on] tints it, for a switch. */
+@Composable
+private fun StripIcon(icon: ImageVector, label: String, on: Boolean = false, onClick: () -> Unit) {
+    Icon(icon, contentDescription = label, tint = if (on) ACCENT else FG,
+         modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp))
+             .clickable(onClick = onClick).padding(6.dp))
+}
+
 @Composable
 private fun RecTimer(startMs: Long) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -2272,4 +2256,3 @@ private fun CalibrationSection(vm: ViewerViewModel) {
 }
 
 /** Bytes as "1.5" (MB, one decimal) for the model download labels. */
-private fun mb(bytes: Long): String = "%.1f".format(bytes / 1048576f)

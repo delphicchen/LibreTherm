@@ -31,8 +31,6 @@
     <string name="sr_tier_lite">輕量</string>
     <string name="sr_tier_micro">微型</string>
     <string name="sr_tier_hint">越輕的模型越省電，細節略少。</string>
-    <string name="download_sr_model">下載 %1$s 的 Thermal SR 模型（%2$s MB）</string>
-    <string name="sr_downloading">正在下載 SR 模型… %1$s / %2$s MB</string>
     <string name="readout_rate">溫度數值更新頻率</string>
     <string name="readout_rate_hint">0.1 – 10 Hz。拍照與錄影不受影響。</string>
     <string name="auto_focus">自動對焦</string>
@@ -40,8 +38,9 @@
     <string name="module_shutter">模組快門（測試）</string>
     <string name="shutter_open">快門開</string>
     <string name="shutter_close">快門關</string>
-    <string name="rotate">旋轉</string>
-    <string name="mirror">鏡像 ↔</string>
+    <string name="rotate_ccw">逆時針旋轉</string>
+    <string name="rotate_cw">順時針旋轉</string>
+    <string name="mirror">鏡像</string>
     <string name="temp_unit">溫度單位</string>
     <string name="emissivity">發射率 ε</string>
     <string name="emis_skin">皮膚 .98</string>
@@ -268,8 +267,6 @@
     <string name="n_sr_imported">SR 模型已匯入（%1$s）—— 選 Thermal SR 即可使用</string>
     <string name="n_sr_import_failed">SR 模型匯入失敗：%1$s</string>
     <string name="n_using_builtin">已改用內建 SR 模型</string>
-    <string name="n_sr_download_failed">SR 模型下載失敗：%1$s</string>
-    <string name="n_sr_download_cancelled">已取消 SR 模型下載</string>
     <string name="n_snapshot_saved">照片已存到 Pictures/LibreTherm</string>
     <string name="n_snapshot_failed">拍照失敗</string>
     <string name="n_snapshot_failed_msg">拍照失敗：%1$s</string>

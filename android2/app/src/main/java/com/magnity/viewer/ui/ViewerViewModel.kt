@@ -47,7 +47,6 @@ import com.magnity.viewer.pipeline.NcnnGuidedSr
 import com.magnity.viewer.pipeline.NcnnUpscaler
 import com.magnity.viewer.pipeline.SrDevice
 import com.magnity.viewer.pipeline.Palettes
-import com.magnity.viewer.pipeline.SrModelDownloader
 import com.magnity.viewer.pipeline.SrTier
 import com.magnity.viewer.pipeline.TemporalDenoise
 import com.magnity.viewer.usb.Gain
@@ -2011,14 +2010,6 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     /** Set from any thread; the processing loop drops its model before the next frame, so
      *  an import takes effect without closing a net that is mid-inference. */
     @Volatile internal var ncnnReload = false
-
-    /** The `sr-models` package to offer for the current frame size (newer than the one
-     *  downloaded, or than the built-in weights); null when there is nothing to offer. */
-    var srRemote by mutableStateOf<SrModelDownloader.Package?>(null); internal set
-    /** Bytes done / total of the running model download; null when none runs. */
-    var srDownload by mutableStateOf<Pair<Long, Long>?>(null); internal set
-    @Volatile internal var srManifest: List<SrModelDownloader.Package>? = null
-    internal var srDownloadJob: Job? = null
 
     internal val temporalFilter = TemporalDenoise()
     private val detailFilter = DetailEnhance()

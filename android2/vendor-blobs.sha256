@@ -1,0 +1,59 @@
+# Vendor binaries in the build tree, each with where it came from (docs/SUPPLY_CHAIN.md).
+# The verifyVendorBlobs task (app/build.gradle.kts) runs before every build and stops it when
+# a file differs from its hash here, or when an .aar/.so/.a/.jar that is not listed turns up
+# under app/libs/, lib/, app/src/main/jniLibs/ or app/qnn/jniLibs/. A listed file that is
+# absent is skipped: the MAG160 SDK and the Qualcomm runtime are not in git.
+# A new or changed hash is a decision, not a fix: check the file first (docs/SUPPLY_CHAIN.md).
+#
+# format: <sha256>  <path from android2/>      "## " lines name the source of the group below
+
+## InfiRay AC020 SDK 1.1.5 (Tiny2C), 2024-10-22, supplied by the module vendor; in git since 2026-10-18
+10748ff3f57e57d0edbfd5ad8132e34461e0e7d13245e05392ebc2c69d8efd19  app/libs/ac020/libAC020sdk_USB_IR_UVC_1.1.5.aar
+a5b45766446523d22070e4faf4cc021d6c1d2ce3773a8d0bcc4737703de0df49  app/libs/ac020/libcommon_1.2.0_2409191614.aar
+9393158657cd3dfbf807873600b8135e352c7cdfa740f222fd0344bc1cf36992  app/libs/ac020/libirutils_1.2.1.aar
+
+## InfiRay IRUVC SDK 1.4.2 (Tiny1C / Tiny1B), 2024-07-11, supplied by the module vendor; in git since 2026-11-11
+282d6cc1fbb0de30575cf3d646efcb597e9865eb3fe31ed49f338ae6799761ab  app/libs/iruvc/libusbirsdk_1.4.2_2407111936_standard.aar
+
+## Guide Sensmart ZM11A SDK 1.5.0.6, zm04c module (MobIR 2S / 2T), 2025-11-14, supplied by the module vendor; in git since 2026-12-05
+96482a55b4dab07e3b6d5ac980517bf5d6af41bcc60b0edc5791dfa391a66fa6  app/libs/guide/zm04c_v2.0.24_20251114_release.aar
+
+## Elo Touch thermal SDK (2020 fever-screening kiosk), bundles Magnity coresdk (lib/README.md).
+## The AARs are in git but not built in (reference only); the .so files are not in git.
+4719c0ada7cb4c9779a3873cbe70e5a37ce4cdd25f9063d324a0c3ac28b93783  lib/thermallib-release.aar
+2ff6947e7a34a3e92f44e98116bebb04f9b28f3f75da76abd55e276ec8017c81  lib/opencv-release.aar
+d817a44203e91d961bc9f845807a8ad208d79b6c0d60ff202a3944676f53041a  lib/arm64-v8a/libc++_shared.so
+fd72878f5e8e7a5d2fabcc8e30bab5ea0df43ad3d87608ec4c755078c5e37536  lib/arm64-v8a/libcoresdk.so
+8c2a880f9cd1f5d98208ab0a6d10234389b8e49dae1cfde36ba33b8a888a9461  lib/arm64-v8a/libopencv_java4.so
+8a139ce9f080bc0521fb1eaf1d8cb9c6286ddbda95417f49b033ec4a46bac805  lib/armeabi-v7a/libc++_shared.so
+2340f771475ccffed69448d499daefe12b1611b12eefc9be8397cff205b1e5ab  lib/armeabi-v7a/libcoresdk.so
+62cf6347b32ecfc7db08848ad86d077a6dbd7a6a00d33cf71c31019c8f28b167  lib/armeabi-v7a/libopencv_java4.so
+
+## Magnity coresdk in the APK (MAG160): arm64-v8a copied from lib/arm64-v8a (same hash);
+## armeabi-v7a from the vendor's MAG-Mx/Cx app, not packaged (arm64-only APK). Not in git.
+fd72878f5e8e7a5d2fabcc8e30bab5ea0df43ad3d87608ec4c755078c5e37536  app/src/main/jniLibs/arm64-v8a/libcoresdk.so
+9edcbddac7ae64e3306ac92865d90dcb65d8bcd7880f59116499a2138b44ad83  app/src/main/jniLibs/armeabi-v7a/libcoresdk.so
+d1a1943d23b03ee0e2bc6a3c4eaab736e5f56f71b576cd38bace5c6d9e2273d1  app/src/main/jniLibs/armeabi-v7a/libthermogroupsdk.so
+
+## ncnn 20260526 android-vulkan prebuilt, https://github.com/Tencent/ncnn/releases (arm64-v8a slice only)
+ce185159d7ca1a368c4457571943bd82b79ec591712a328ae103d3759f9a521d  lib/ncnn-20260526-android-vulkan/arm64-v8a/lib/libGenericCodeGen.a
+0c23c2c693b769b4ac8c137e30c5f9bfde97180bbd2214f6c09c7abfa97e2849  lib/ncnn-20260526-android-vulkan/arm64-v8a/lib/libglslang.a
+e565bdbcc98317fbf8faef2882685dcd86967afcd15bf7f7381fa828d86745b1  lib/ncnn-20260526-android-vulkan/arm64-v8a/lib/libglslang-default-resource-limits.a
+ce185159d7ca1a368c4457571943bd82b79ec591712a328ae103d3759f9a521d  lib/ncnn-20260526-android-vulkan/arm64-v8a/lib/libMachineIndependent.a
+4238aebeca2d115d88363e3199e7f60edb83991d37df794f478e053f77bcb313  lib/ncnn-20260526-android-vulkan/arm64-v8a/lib/libncnn.a
+ce185159d7ca1a368c4457571943bd82b79ec591712a328ae103d3759f9a521d  lib/ncnn-20260526-android-vulkan/arm64-v8a/lib/libOSDependent.a
+ce185159d7ca1a368c4457571943bd82b79ec591712a328ae103d3759f9a521d  lib/ncnn-20260526-android-vulkan/arm64-v8a/lib/libSPIRV.a
+
+## Qualcomm AI Runtime 2.52.0.261104 (softwarecenter.qualcomm.com) + LiteRT litert-npu-runtime-qualcomm 2.4.1
+## (libqc_litert_dispatch.so), copied by tools/qnn_prepare.py; Snapdragon APK only, not in git
+a5cdbc8da207eae2f9822fe6b19c61a8d26a584dbc71bb7a986b82195887a74e  app/qnn/jniLibs/arm64-v8a/libqc_litert_dispatch.so
+1f39073711e87bca212fef7a1d3dc21a5aa18ba4ab60f2750639eff4e6bfbb52  app/qnn/jniLibs/arm64-v8a/libQnnHtp.so
+e62cfd3e822b8a4ac06350f419912180ac4a3f2d3538e09e62874dfcedb92c44  app/qnn/jniLibs/arm64-v8a/libQnnHtpV73Skel.so
+da8cabab7a39987b95f406f91c811a8aeb5bbe7762b34bf2c5194eac3a3a1ea0  app/qnn/jniLibs/arm64-v8a/libQnnHtpV73Stub.so
+d469c99cd295fc2d9fa5a576bc977ad78a42505afb12729b19028fd429e0f92f  app/qnn/jniLibs/arm64-v8a/libQnnHtpV75Skel.so
+cf01a5d77fcc7fe9fd04a197150d0b1663a26360bfa390b17b37a1c815abf3c3  app/qnn/jniLibs/arm64-v8a/libQnnHtpV75Stub.so
+f4fd254a5e1571a9c62e1e10c06228ff89a29c08168d67bcabf5fd7f6c8a69b3  app/qnn/jniLibs/arm64-v8a/libQnnHtpV79Skel.so
+5be5c57919b456a5bf1552e93082972018bd98eaf65f04fb5632da67f9b2655a  app/qnn/jniLibs/arm64-v8a/libQnnHtpV79Stub.so
+7e7f3400b302d023e406b6f2581950ce4e6c456a0f460167fb3cae3c232c6610  app/qnn/jniLibs/arm64-v8a/libQnnHtpV81Skel.so
+5cbb74b70e276b671b3001f8680addb9d96c3461ae31cd631cf408ba3cd14ae4  app/qnn/jniLibs/arm64-v8a/libQnnHtpV81Stub.so
+a727710c45e3c8d92e555475c2476a7d68c5470a06103a2a32971632c2b88dff  app/qnn/jniLibs/arm64-v8a/libQnnSystem.so
