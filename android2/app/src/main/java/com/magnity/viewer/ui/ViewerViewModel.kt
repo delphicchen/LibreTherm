@@ -454,8 +454,9 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The Tiny1C / 1B module's auto FFC: −1 = as the module starts, 0 = off (only the FFC
-     *  button), else every that many s. The module's own schedule — an app timer would
-     *  shutter on top of it. Not stored in the module: set again on every connect. */
+     *  button), else every that many s. The module's own schedule on a Tiny1C — an app timer
+     *  would shutter on top of it; a Tiny1B ignores it, so its source runs the interval as an
+     *  app timer (issue #62). Not stored in the module: set again on every connect. */
     var ffcInterval by pref("ffc_interval", -1); private set
 
     fun pickFfcInterval(seconds: Int) {
