@@ -10,8 +10,9 @@
     <!-- optional visible-camera fusion; asked for only when the user turns it on -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
-    <!-- only to download a Thermal SR model from the GitHub `sr-models` release on a tap -->
-    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- No INTERNET, on purpose (2.17.20, docs/SUPPLY_CHAIN.md): without it Android refuses
+         every socket the app opens, vendor SDK code included. app/permissions.txt lists what
+         the merged manifest may hold; the build stops on anything else. -->
 
     <application
         android:label="${appLabel}"

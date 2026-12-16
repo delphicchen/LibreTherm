@@ -1,0 +1,20 @@
+# Every permission the app may hold: its own manifest plus what each library merges in.
+# The check<Variant>Permissions task (app/build.gradle.kts) runs before assemble/install and
+# stops the build when the merged manifest differs from this list (docs/SUPPLY_CHAIN.md).
+# INTERNET is left out on purpose (2.17.20): without it Android refuses every socket the app
+# opens, vendor SDK code included. Add a line only once you know which library asks and why.
+
+# app: optional geo-tag on snapshots / video
+android.permission.ACCESS_FINE_LOCATION
+android.permission.ACCESS_COARSE_LOCATION
+# app: optional visible-camera fusion
+android.permission.CAMERA
+# InfiRay AC020 SDK (libcommon); LiteRT 2.4.1 (FOREGROUND_SERVICE_DATA_SYNC)
+android.permission.FOREGROUND_SERVICE
+android.permission.FOREGROUND_SERVICE_DATA_SYNC
+# androidx.work 2.9.1 (via LiteRT / Play asset delivery): job scheduling only, no network
+android.permission.WAKE_LOCK
+android.permission.RECEIVE_BOOT_COMPLETED
+android.permission.ACCESS_NETWORK_STATE
+# androidx.core: keeps the app's own runtime-registered receivers private
+${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION

@@ -1,3 +1,7 @@
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -14,8 +18,8 @@ android {
         applicationId = "io.github.delphicchen.openthermal"
         minSdk = 29
         targetSdk = 35
-        versionCode = 103
-        versionName = "2.17.19"
+        versionCode = 104
+        versionName = "2.17.20"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             cmake { arguments += listOf("-DANDROID_STL=c++_shared") }
@@ -31,10 +35,11 @@ android {
     }
 
     androidResources {
-        // ncnn model weights must not be compressed — they are mmap'd from the APK.
-        // "so": native libs stored as-is although extracted at install (useLegacyPackaging
-        // below would deflate them) — the 7z'd test APK stays under the 30 MB upload limit
-        noCompress += listOf("param", "bin", "tflite", "so")
+        // model files stay stored: ncnn and LiteRT map them straight from the APK (deflating
+        // them too would save ~9 MB / ~85 MB more but load them through memory: untested).
+        // Native libraries are deflated since 2.17.20 (useLegacyPackaging below extracts them
+        // at install anyway; storing them was for a 7z'd test APK's 30 MB upload limit).
+        noCompress += listOf("param", "bin", "tflite")
     }
 
     defaultConfig.manifestPlaceholders["appLabel"] = "LibreTherm"
@@ -106,9 +111,122 @@ android {
         // (Environment DispatchLibraryDir): the .so files must be extracted at install
         // (PLAN_NPU_SR.md)
         jniLibs.useLegacyPackaging = true
+        // dex deflated too (minSdk 29 stores it by default, for Play's own download
+        // compression): APKs here are downloaded as they are, 26 → 9 MB (2.17.20)
+        dex.useLegacyPackaging = true
         // Qualcomm's libraries go in as shipped: the Hexagon (DSP) skeletons are not ARM code
         // and are not to be stripped, nor are the others altered
         jniLibs.keepDebugSymbols += listOf("**/libQnn*.so", "**/libqc_litert_dispatch.so")
+    }
+}
+
+// ---- supply chain (docs/SUPPLY_CHAIN.md) --------------------------------------------------
+// Vendor SDKs come from module vendors and users. Every vendor binary must match its hash in
+// ../vendor-blobs.sha256, and the merged manifest may hold only the permissions in
+// permissions.txt (no INTERNET); either check failing stops the build.
+
+val verifyVendorBlobs by tasks.registering {
+    val root = rootProject.projectDir
+    val list = File(root, "vendor-blobs.sha256")
+    val dirs = listOf("app/libs", "lib", "app/src/main/jniLibs", "app/qnn/jniLibs").map { File(root, it) }
+    val exts = setOf("aar", "so", "a", "jar")
+    val stamp = layout.buildDirectory.file("supply-chain/vendor-blobs.ok")
+    inputs.file(list)
+    dirs.forEach { d -> inputs.files(fileTree(d) { exts.forEach { include("**/*.$it") } }) }
+    outputs.file(stamp)
+    doLast {
+        fun sha256(f: File): String {
+            val md = MessageDigest.getInstance("SHA-256")
+            f.inputStream().use { s ->
+                val buf = ByteArray(1 shl 16)
+                while (true) { val n = s.read(buf); if (n < 0) break; md.update(buf, 0, n) }
+            }
+            return md.digest().joinToString("") { "%02x".format(it) }
+        }
+        // An AAR or jar can bring code that runs on this machine during the build: a lint.jar
+        // (lint loads its checks in lintVital, part of assembleRelease) or an annotation
+        // processor. No vendor SDK needs either, so one showing up stops the build even when
+        // its hash is listed.
+        val services = setOf(
+            "META-INF/services/javax.annotation.processing.Processor",
+            "META-INF/services/com.android.tools.lint.client.api.IssueRegistry",
+        )
+        fun buildTimeCode(f: File): List<String> = ZipFile(f).use { z ->
+            z.entries().asSequence().flatMap { e ->
+                val n = e.name
+                when {
+                    n == "lint.jar" || n.endsWith("/lint.jar") || n in services -> listOf(n)
+                    n.endsWith(".jar") -> ZipInputStream(z.getInputStream(e)).use { j ->
+                        generateSequence { j.nextEntry }.map { it.name }
+                            .filter { it in services }.map { "$n!/$it" }.toList()
+                    }
+                    else -> emptyList()
+                }.asSequence()
+            }.toList()
+        }
+        val want = list.readLines().map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .associate { it.substringAfter(" ").trim() to it.substringBefore(" ") }
+        val bad = mutableListOf<String>()
+        dirs.filter { it.isDirectory }.forEach { d ->
+            d.walkTopDown().filter { it.isFile && it.extension in exts }.forEach { f ->
+                val rel = f.relativeTo(root).invariantSeparatorsPath
+                val sum = sha256(f)
+                when (val w = want[rel]) {
+                    sum -> {}
+                    null -> bad += "not listed: $rel  ($sum)"
+                    else -> bad += "changed:    $rel  (now $sum, listed $w)"
+                }
+                if (f.extension == "aar" || f.extension == "jar")
+                    buildTimeCode(f).forEach { bad += "build-time code: $rel  ($it)" }
+            }
+        }
+        if (bad.isNotEmpty()) throw GradleException(
+            "vendor binaries differ from vendor-blobs.sha256 — check them before you list " +
+                "them (docs/SUPPLY_CHAIN.md):\n  " + bad.joinToString("\n  "))
+        stamp.get().asFile.apply { parentFile.mkdirs(); writeText("ok\n") }
+    }
+}
+tasks.named("preBuild") { dependsOn(verifyVendorBlobs) }
+
+/** Compares the uses-permission names of a merged manifest with permissions.txt. */
+abstract class CheckPermissions : DefaultTask() {
+    @get:InputFile abstract val manifest: RegularFileProperty
+    @get:InputFile abstract val allowed: RegularFileProperty
+    @get:Input abstract val appId: Property<String>
+    @get:OutputFile abstract val stamp: RegularFileProperty
+
+    @TaskAction fun run() {
+        val have = Regex("""<uses-permission(?:-sdk-23)?\s[^>]*android:name="([^"]+)"""")
+            .findAll(manifest.get().asFile.readText()).map { it.groupValues[1] }.toSortedSet()
+        val want = allowed.get().asFile.readLines().map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .map { it.replace("\${applicationId}", appId.get()) }.toSortedSet()
+        val msg = mutableListOf<String>()
+        if ("android.permission.INTERNET" in have) msg += "INTERNET is not allowed: a library " +
+            "added it (build/outputs/logs/manifest-merger-*-report.txt names it); strip it with " +
+            "tools:node=\"remove\" in AndroidManifest.xml, or drop the library"
+        (have - want).forEach { msg += "new:  $it" }
+        (want - have).forEach { msg += "gone: $it" }
+        if (msg.isNotEmpty()) throw GradleException(
+            "merged manifest permissions differ from app/permissions.txt — update the list only " +
+                "once you know which library asks and why (docs/SUPPLY_CHAIN.md):\n  " +
+                msg.joinToString("\n  "))
+        stamp.get().asFile.apply { parentFile.mkdirs(); writeText(have.joinToString("\n") + "\n") }
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val cap = variant.name.replaceFirstChar { it.uppercase() }
+        val check = tasks.register<CheckPermissions>("check${cap}Permissions") {
+            manifest.set(variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST))
+            allowed.set(layout.projectDirectory.file("permissions.txt"))
+            appId.set(variant.applicationId)
+            stamp.set(layout.buildDirectory.file("supply-chain/permissions-${variant.name}.txt"))
+        }
+        tasks.matching { it.name == "assemble$cap" || it.name == "install$cap" }
+            .configureEach { dependsOn(check) }
     }
 }
 

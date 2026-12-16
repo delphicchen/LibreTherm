@@ -8,14 +8,13 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
 import com.magnity.viewer.R
 import com.magnity.viewer.pipeline.NcnnUpscaler
-import com.magnity.viewer.pipeline.SrModelDownloader
 import com.magnity.viewer.pipeline.SrTier
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /* ViewerViewModel, part: Thermal SR model files — what is installed, importing a package,
- * the sr-models download. The state lives in ViewerViewModel. */
+ * removing it. The state lives in ViewerViewModel. No download: the app has no INTERNET
+ * permission (docs/SUPPLY_CHAIN.md); a package from the `sr-models` release is imported. */
 
 /** True when a converted model for the frame size [grid] (w, h) is present on the device.
  *  The grid comes from the drawer's frame-size state: reading [ViewerViewModel.lastFrame]
@@ -75,54 +74,4 @@ fun ViewerViewModel.removeSrModel() {
         ncnnReload = true
         notice = str(R.string.n_using_builtin)
     }
-}
-
-/** Look up the current frame size in `models.json` (fetched once per run; a failure,
- *  e.g. offline, is retried on the next call). Network only — nothing is downloaded. */
-fun ViewerViewModel.checkSrRemote() {
-    val fr = lastFrame ?: return
-    val ctx = getApplication<Application>()
-    viewModelScope.launch(Dispatchers.IO) {
-        val list = srManifest ?: runCatching { SrModelDownloader.fetchManifest() }
-            .onFailure { Log.i(TAG, "sr-models manifest: ${it.message}") }
-            .getOrNull()?.also { srManifest = it } ?: return@launch
-        srRemote = list.filter { "${fr.w}x${fr.h}" in it.sizes }.firstOrNull { pkg ->
-            val have = SrTier.entries.maxOf {
-                SrModelDownloader.installedVersion(NcnnUpscaler.modelDir(ctx, it), pkg.file)
-            }
-            pkg.version > maxOf(have, SrModelDownloader.BUILTIN_VERSION)
-        }
-    }
-}
-
-fun ViewerViewModel.downloadSrModel() {
-    val pkg = srRemote ?: return
-    if (srDownloadJob?.isActive == true) return
-    val ctx = getApplication<Application>()
-    srDownload = 0L to pkg.bytes
-    srDownloadJob = viewModelScope.launch(Dispatchers.IO) {
-        notice = try {
-            val got = SrModelDownloader.download(
-                ctx.cacheDir, pkg,
-                onProgress = { done, total -> srDownload = done to total },
-                isCancelled = { !isActive },
-                dirFor = { NcnnUpscaler.modelDir(ctx, it) })
-            loadSrModelInfo()
-            srTier = got.tier
-            ncnnReload = true
-            srRemote = null
-            str(R.string.n_sr_imported, srModelText(got.tier, got.sizes))
-        } catch (e: java.util.concurrent.CancellationException) {
-            str(R.string.n_sr_download_cancelled)
-        } catch (e: Throwable) {
-            Log.e(TAG, "SR model download failed", e)
-            str(R.string.n_sr_download_failed, e.message ?: e.javaClass.simpleName)
-        } finally {
-            srDownload = null
-        }
-    }
-}
-
-fun ViewerViewModel.cancelSrDownload() {
-    srDownloadJob?.cancel()
 }

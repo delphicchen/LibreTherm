@@ -26,7 +26,7 @@ it is. No account, no ads, no watermark; free for non-commercial use.
 
 | | |
 |---|---|
-| 📱 **Android 10+** (arm64) | From [Releases](https://github.com/delphicchen/LibreTherm/releases), the newest `android-v…`:<br>• **`LibreTherm-<version>-arm64.apk`** (about 115 MB) — for most phones. **Not sure? Take this one.**<br>• **`LibreTherm-<version>-arm64-snapdragon.apk`** (about 345 MB) — only for **Snapdragon 8 Gen 2, 8 Gen 3, 8 Elite, 8 Gen 5 and 8 Elite Gen 5** phones: it adds their NPU for Thermal SR and AI align. |
+| 📱 **Android 10+** (arm64) | From [Releases](https://github.com/delphicchen/LibreTherm/releases), the newest `android-v…`:<br>• **`LibreTherm-<version>-arm64.apk`** (about 61 MB) — for most phones. **Not sure? Take this one.**<br>• **`LibreTherm-<version>-arm64-snapdragon.apk`** (about 248 MB) — only for **Snapdragon 8 Gen 2, 8 Gen 3, 8 Elite, 8 Gen 5 and 8 Elite Gen 5** phones: it adds their NPU for Thermal SR and AI align. |
 | 🖥️ **Windows 10 / 11, Linux** (x64, preview) | From the newest `desktop-v…`: a one-file `.exe` or a portable `.zip` for Windows, a `.deb` or a `.tar.gz` for Linux — details [below](#️-desktop-app-windows--linux--preview). |
 
 Connect the camera (to a phone with a **USB-C OTG adapter**), open LibreTherm and allow the USB
@@ -36,7 +36,8 @@ permission — you're streaming.
 > Both APKs work with every camera and install over each other and over older versions, keeping
 > settings and calibration. From 2.17.15 they are signed with LibreTherm's own release key
 > (certificate SHA-256 `A8:73:90:73:…:DF:C0:D1:41`, rotated from the key of earlier versions), and
-> the app is registered for Android developer verification.
+> the app is registered for Android developer verification. From 2.17.20 the app has **no Internet
+> permission**: nothing in it, the vendor camera SDKs included, can send data off the phone.
 
 ## 📷 Supported modules
 
@@ -45,7 +46,7 @@ permission — you're streaming.
 | Magnity **MAG160 / MAG-Mx / MAG-Cx** | 160×120 | ✅ Supported (factory SDK) | 🧪 The phone's factory SDK run in an emulator — streams on Linux (15 fps, FFC); you point it to `libcoresdk.so` or the APK; Windows needs WinUSB (Zadig) |
 | InfiRay **Tiny2C** (AC020) | 256×192 | ✅ Supported (vendor AC020 SDK) | 🧪 Live view, untested on a unit |
 | InfiRay **Tiny1C** / **Tiny1B** (USB) | 256×192 | ✅ Supported (2.9, vendor IRUVC SDK) | 🧪 Live view, untested on a unit |
-| Topdon **TC001** (USB) | 256×192 | ✅ Works as a Tiny1C (user report, issue #45) — turn **Mirror ↔** off once; it is remembered | 🧪 Live view, untested on a unit |
+| Topdon **TC001** (USB) | 256×192 | ✅ Works as a Tiny1C (user report, issue #45) — turn **Mirror** (top-right icon) off once; it is remembered | 🧪 Live view, untested on a unit |
 | Hikvision **TB-4117-3/S** (USB) | 160×120 | ✅ Supported (2.9) — ~23 fps on newer firmware, ~3 fps on older V5.x | 🧪 The phone's own code over libusb, untested on a unit; Windows needs WinUSB (Zadig) |
 | Guide Sensmart **MobIR 2S** / **2T** (USB) | 256×192 | 🧪 Experimental — picture works on a 2S; no focus control (vendor ZM11A SDK) | — Not planned |
 | Thermal Master **P3** / **P1** (USB) | 256×192 / 160×120 | 🧪 Beta (2.17.16, no vendor SDK) — P3 tested by a user; high gain only (−20…150 °C); P1 untested | — Not yet |
@@ -109,7 +110,7 @@ the phone's temperature recordings and shows thermal cameras live.
 | 🎯 **Emissivity** | Set ε and the reflected temperature; converted on the PC (8–14 µm band radiance), nothing written to the camera. |
 | 🌡️ **°C or °F** | Pick the unit in Settings; exported CSVs and recordings stay in °C. |
 | 🌐 **Layout** | The common controls in a toolbar; the side panel's four pages (Display / Measure / Quality / Settings) fold away; the picture follows the window (kept in proportion or stretched); English, 繁體中文, 简体中文 or the system's language. |
-| 🔄 **Rotate, mirror, AUTO γ** | Turn the picture 90° / 180° / 270° or mirror it, remembered for recordings and per camera; recordings are saved turned as shown (as the phone does). AUTO γ makes γ follow the scene. |
+| 🔄 **Rotate, mirror, AUTO γ** | Turn the picture 90° left or right or mirror it with the icons at the top right, remembered for recordings and per camera; recordings are saved turned as shown (as the phone does). AUTO γ makes γ follow the scene. |
 
 </details>
 

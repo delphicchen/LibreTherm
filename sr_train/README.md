@@ -312,7 +312,7 @@ built-in v4 weights): a bundled model needs no download.
 
 The app (2.8+) lets the user pick **Full / Medium / Lite** under "Thermal SR model size" in
 the drawer, on any camera; a size is greyed out until a model of it is installed. An imported
-or downloaded package is filed under its size by the model's width (the first conv's output
+package is filed under its size by the model's width (the first conv's output
 channels: 64 / 48 / 32) — no naming needed — and becomes the size in use. When even the
 picked size cannot keep up, the speed guard steps to the next lighter installed size before
 it falls back to Anime4K.
@@ -349,9 +349,9 @@ the output conv shrinks (~2 % of the network).
 4. Ship it: copy one `.param`/`.bin` pair into `android2/app/src/main/assets/model-lite/`
    (or `model-medium/`) named `thermal_160x120_fp16.*` — the graph has no fixed shape, so
    one pair serves every camera — and add the folder's `*.bin` to `.gitignore`'s exceptions.
-   Or publish it for the in-app download instead (a newer lite later, or medium): lite as
-   version 2 of the Tiny2C package, medium as a package of its own (`--size` only names
-   the zip; use version ≥ 2 — 1 means the built-in weights, which the app never offers):
+   Or publish it on the `sr-models` release for users to load by hand (a newer lite later,
+   or medium): lite as version 2 of the Tiny2C package, medium as a package of its own
+   (`--size` only names the zip; version ≥ 2 — 1 means the built-in weights):
 
    ```sh
    python scripts/make_sr_package.py --size 256x192 --version 2 \
@@ -362,8 +362,9 @@ the output conv shrinks (~2 % of the network).
        dist/models.json --clobber
    ```
 
-   The app offers a package to a camera whose frame size is inside the zip (these: the
-   Tiny2C); on another camera, load the zip by hand — it then serves every camera.
+   From 2.17.20 the app has no Internet permission and no longer downloads anything
+   (`android2/docs/SUPPLY_CHAIN.md`): the user downloads the zip and loads it with
+   "Load SR model (.zip)…"; it then serves every camera.
 
 ## v5 — distillation + re-parameterisation (all three sizes)
 

@@ -78,6 +78,25 @@ Full notes and the APK for each version are in
 - First **LibreTherm Desktop** for Windows and Linux: plays `.mgt` recordings and shows / records
   Tiny1C / Tiny1B / Tiny2C live — see [Desktop app](#️-desktop-app-windows--linux--preview).
 
+## 2.17.20 — 2026-12-16
+- **No Internet permission**: Android now refuses any network connection from the app, its own
+  code and the vendor camera SDKs alike, so nothing in it can send data off the phone. The one
+  feature that used the network, downloading a Thermal SR model for another camera, is gone:
+  take the package from the `sr-models` release and use **Load SR model (.zip)…**.
+- **Build checks against tampered SDKs** (for people who build the app): every vendor library
+  must match the hash recorded with its source, and the app may hold only the listed
+  permissions; the build stops otherwise. How it works and what to do when an SDK arrives:
+  [`android2/docs/SUPPLY_CHAIN.md`](android2/docs/SUPPLY_CHAIN.md).
+- **Rotate and mirror on the main screen** (issue #59): three icons at the right of the top
+  row (the gain row; cameras without a gain switch now have the row too) turn the picture
+  left or right by 90° and mirror it. They left the menu; the REC timer of every camera now
+  sits in that row, off the picture.
+- **Colour-bar numbers no longer cut in half** on tall phones or with a larger font size
+  (issue #61).
+- **Smaller downloads**: the native libraries and the app's code are now compressed inside the
+  APK (they were stored as is): general APK 115 → 61 MB, Snapdragon APK 347 → 248 MB. The app
+  works the same once installed.
+
 ## 2.17.19 — 2026-12-16
 - **Micro Thermal SR size** (issue #58): a fourth, smallest model size for phones that can't keep
   Lite up with a Tiny1B / 1C / 2C (256×192) — about a fifth of Lite's work, made for the

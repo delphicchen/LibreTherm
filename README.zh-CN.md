@@ -23,7 +23,7 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
 
 | | |
 |---|---|
-| 📱 **Android 10 及以上**（arm64） | 到 [Releases](https://github.com/delphicchen/LibreTherm/releases) 下载最新的 `android-v…`：<br>• **`LibreTherm-<版本>-arm64.apk`**（约 115 MB）：适用大多数手机。**不确定就下载这个。**<br>• **`LibreTherm-<版本>-arm64-snapdragon.apk`**（约 345 MB）：只适用 **骁龙 8 Gen 2、8 Gen 3、8 Elite、8 Gen 5、8 Elite Gen 5** 手机，多了用 NPU 加速超分和 AI 对齐。 |
+| 📱 **Android 10 及以上**（arm64） | 到 [Releases](https://github.com/delphicchen/LibreTherm/releases) 下载最新的 `android-v…`：<br>• **`LibreTherm-<版本>-arm64.apk`**（约 61 MB）：适用大多数手机。**不确定就下载这个。**<br>• **`LibreTherm-<版本>-arm64-snapdragon.apk`**（约 248 MB）：只适用 **骁龙 8 Gen 2、8 Gen 3、8 Elite、8 Gen 5、8 Elite Gen 5** 手机，多了用 NPU 加速超分和 AI 对齐。 |
 | 🖥️ **Windows 10 / 11、Linux**（x64，预览） | 最新的 `desktop-v…`：Windows 有单个 `.exe` 或免安装 `.zip`，Linux 有 `.deb` 或 `.tar.gz`——细节见[下方](#️-电脑版windows--linux-预览)。 |
 
 用 **USB-C OTG 转接头**把热像仪接到手机（电脑直接插），打开 LibreTherm、允许 USB 权限，画面就出来了。
@@ -31,7 +31,8 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
 > [!NOTE]
 > 两个 APK 都支持所有相机，可以互相覆盖安装，也能覆盖旧版，设置和校准都会保留。2.17.15 起改用
 > LibreTherm 自己的发布密钥签名（证书 SHA-256 `A8:73:90:73:…:DF:C0:D1:41`，由旧版的密钥轮换而来），
-> 并已完成 Android 开发者验证的登记。
+> 并已完成 Android 开发者验证的登记。2.17.20 起 App **没有网络权限**：App 里的任何代码，包括相机厂商的
+> SDK，都无法把数据传出手机。
 
 ## 📷 支持的模组
 
@@ -40,7 +41,7 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
 | Magnity **MAG160 / MAG-Mx / MAG-Cx** | 160×120 | ✅ 支持（原厂 SDK） | 🧪 用模拟器运行手机的原厂 SDK — Linux 实测可串流（15 fps、FFC）；需自备 `libcoresdk.so` 或 APK；Windows 要 WinUSB（Zadig） |
 | InfiRay **Tiny2C**（AC020） | 256×192 | ✅ 支持（原厂 AC020 SDK） | 🧪 实时画面，尚未实机测试 |
 | InfiRay **Tiny1C** / **Tiny1B**（USB） | 256×192 | ✅ 支持（2.9，原厂 IRUVC SDK） | 🧪 实时画面，尚未实机测试 |
-| Topdon **TC001**（USB） | 256×192 | ✅ 当作 Tiny1C 使用（用户反馈，issue #45）——第一次请关闭「**镜像 ↔**」，之后会记住 | 🧪 实时画面，尚未实机测试 |
+| Topdon **TC001**（USB） | 256×192 | ✅ 当作 Tiny1C 使用（用户反馈，issue #45）——第一次请关闭右上角的「**镜像**」图标，之后会记住 | 🧪 实时画面，尚未实机测试 |
 | 海康 **TB-4117-3/S**（USB） | 160×120 | ✅ 支持（2.9）— 新版固件约 23 fps，旧版 V5.x 约 3 fps | 🧪 沿用手机版协议（libusb），尚未实机测试；Windows 要 WinUSB（Zadig） |
 | 高德智感 **MobIR 2S** / **2T**（USB） | 256×192 | 🧪 实验性 — 2S 实机可出图；不控制对焦（原厂 ZM11A SDK） | — 不支持 |
 | Thermal Master **P3** / **P1**（USB） | 256×192 / 160×120 | 🧪 测试版（2.17.16，无需厂商 SDK）——P3 由用户实机测过；只有高增益（−20…150 °C）；P1 未测试 | — 尚未支持 |
@@ -104,7 +105,7 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
 | 🎯 **发射率** | 设置 ε 和反射温度，在电脑上换算（8–14 µm 波段辐射），不写入热像仪。 |
 | 🌡️ **°C 或 °F** | 在设置里选单位；导出的 CSV 和录像文件仍是摄氏。 |
 | 🌐 **界面** | 上方工具栏放常用功能，侧栏分「显示／测量／画质／设置」四页、可以收起；画面随窗口缩放（可选保持比例或填满）；界面语言可选繁中、简中、English 或跟随系统。 |
-| 🔄 **旋转、镜像、AUTO γ** | 画面转 90° / 180° / 270°、左右镜像，录像文件和每台热像仪各自记住，录像照画面方向保存（和手机一样）；AUTO γ 让 γ 跟着场景。 |
+| 🔄 **旋转、镜像、AUTO γ** | 用右上角的图标把画面左转或右转 90°、左右镜像，录像文件和每台热像仪各自记住，录像照画面方向保存（和手机一样）；AUTO γ 让 γ 跟着场景。 |
 
 </details>
 
