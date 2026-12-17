@@ -55,13 +55,15 @@ fun ViewerViewModel.connect(device: UsbDevice, permissionGranted: Boolean) {
             sdk.open(ctx) { p -> status = str(R.string.st_cali_download, p) }
             sdk.start()
             if (!sdk.setEmissivity(emissivity)) Log.w(TAG, "emissivity not applied on connect")
-            if (sdk.hasModuleTnr && moduleTnr >= 0 && !sdk.setModuleTnr(moduleTnr)) {
-                Log.w(TAG, "module TNR not applied on connect")
-            }
             if (sdk.hasFfcSchedule && ffcInterval >= 0 && !sdk.setFfcInterval(ffcInterval)) {
                 Log.w(TAG, "auto FFC schedule not applied on connect")
             }
             initGain()
+            // after the gain: a Tiny1C in low gain on "default" gets it off (issue #66)
+            val tnr = moduleTnrLevel()
+            if (sdk.hasModuleTnr && tnr >= 0 && !sdk.setModuleTnr(tnr)) {
+                Log.w(TAG, "module TNR not applied on connect")
+            }
             loadFlatField()
             afAt = 0L
             canFocus = sdk.canFocus
@@ -365,8 +367,7 @@ private fun ViewerViewModel.applyGain(g: Gain) {
                 temporalFilter.requestReset()
                 srHistoryReset = true
                 rangeGlide.snap()
-                // the module may take its own TNR default with the gain
-                if (sdk.hasModuleTnr && moduleTnr >= 0) sdk.setModuleTnr(moduleTnr)
+                reapplyModuleTnr()
                 loadFlatField()               // the ring is calibrated per gain
                 notice = str(R.string.n_gain_set, str(gainLabel(g)), gainSpanText(g))
             } else {

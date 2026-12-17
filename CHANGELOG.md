@@ -78,6 +78,15 @@ Full notes and the APK for each version are in
 - First **LibreTherm Desktop** for Windows and Linux: plays `.mgt` recordings and shows / records
   Tiny1C / Tiny1B / Tiny2C live — see [Desktop app](#️-desktop-app-windows--linux--preview).
 
+## 2.17.22 — 2026-12-17
+- **Tiny1C low gain without trails**: with "Module temporal filter" on Default, a Tiny1C in low
+  gain now has the module's own filter off (a tester confirmed it was the cause of the trails);
+  back in high gain it returns to the module's default. A level you picked yourself (off, 1–3)
+  is kept as it is (issue #66).
+- **Smaller readouts and colour bar**: MIN / MAX / CTR / SPOT and the colour bar take less
+  height (each text line had inherited a 24 sp line height), so a picture limited by height
+  gets bigger; the recording player too (issue #66).
+
 ## 2.17.21 — 2026-12-16
 - **Controls on the picture**: gain, the REC timer, rotate and mirror now sit on the picture's
   top edge, on a dark see-through background, instead of in a strip above it, so the picture

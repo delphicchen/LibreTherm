@@ -118,7 +118,7 @@
     <string name="frame_interp">Frame interpolation ×2</string>
     <string name="frame_interp_hint">display only — smoother motion, half a frame later; readouts use real frames</string>
     <string name="module_tnr">Module temporal filter (TNR)</string>
-    <string name="module_tnr_hint">The camera\'s own noise filter: lower it if moving things trail (seen on a Tiny1C in low gain). Not saved in the camera, a replug without the app brings its default back.</string>
+    <string name="module_tnr_hint">The camera\'s own noise filter: lower it if moving things trail. Default turns it off on a Tiny1C in low gain, where it trails. Not saved in the camera, a replug without the app brings its default back.</string>
     <string name="n_module_tnr_failed">Module TNR not applied</string>
     <string name="n_fullscreen_hint">Full screen — double-tap the picture to leave</string>
     <string name="n_back_again">Press back again to exit</string>

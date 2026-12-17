@@ -455,10 +455,10 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                            contentAlignment = Alignment.Center) {
             if (fr != null) {
                 val density = LocalDensity.current
-                // spacer 6 + bar with its knob 26 + the label row (line height 16 sp, so it
+                // spacer 6 + bar with its knob 22 + the label row (line height 13 sp, so it
                 // grows with the font size) + 2: a fixed 50 dp cut the labels in half once the
                 // picture was height-bound (issue #61: the row inherited bodyLarge's 24 sp)
-                val barH = 34.dp + with(density) { 16.sp.toDp() }
+                val barH = 30.dp + with(density) { 13.sp.toDp() }
                 val paneWpx = with(density) { maxWidth.toPx() }
                 // never negative: the keyboard can leave the pane shorter than the bar
                 val paneHpx = with(density) { (maxHeight - barH).coerceAtLeast(0.dp).toPx() }
@@ -573,11 +573,12 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                 // no wrapping: a wide readout used to push ε onto a second line, the row grew
                 // and the image shrank and grew with it (issue #5). Up to four lines (distance,
                 // thermal fps, fps with interpolated frames while that is on, ε), set tight
-                // enough to stay within the readouts' height.
+                // enough to stay within the readouts' 33 sp; four lines (fusion and
+                // interpolation both on) are 40 sp, the row a little taller in that mode only.
                 val interp = fr != null && vm.frameInterp
                 val lines = (if (vm.fusionOn) 1 else 0) + (if (fr == null) 0 else if (interp) 2 else 1) + 1
-                val fs = if (lines > 3) 11.sp else 12.sp
-                val lh = if (lines > 3) 12.sp else 16.sp
+                val fs = when { lines > 3 -> 10.sp; lines > 2 -> 11.sp; else -> 12.sp }
+                val lh = when { lines > 3 -> 10.sp; lines > 2 -> 11.sp; else -> 16.sp }
                 Column(horizontalAlignment = Alignment.End) {
                     if (vm.fusionOn) Text(vm.fusionDistanceLabel, color = DIM, fontSize = fs,
                                           lineHeight = lh, maxLines = 1, softWrap = false)
@@ -1107,7 +1108,7 @@ internal fun ColorBar(palette: String, gamma: Float, lo: Float, hi: Float, modif
         // with a knob the canvas is taller than the bar: the handle sticks out above and
         // below it (a thin line on the bar was easy to miss), and is easier to grab
         val pad = if (onGamma != null) 6.dp else 0.dp
-        Canvas(Modifier.fillMaxWidth().height(14.dp + pad * 2).then(barMod)) {
+        Canvas(Modifier.fillMaxWidth().height(10.dp + pad * 2).then(barMod)) {
             val py = pad.toPx()
             drawImage(lut, srcOffset = IntOffset.Zero, srcSize = IntSize(256, 1),
                       dstOffset = IntOffset(0, py.roundToInt()),
@@ -1130,18 +1131,18 @@ internal fun ColorBar(palette: String, gamma: Float, lo: Float, hi: Float, modif
             }
         }
         Row(Modifier.fillMaxWidth()) {
-            Text(TempUnit.fmt(lo), color = Color(0xFFC9D1D9), fontSize = 12.sp, lineHeight = 16.sp)
+            Text(TempUnit.fmt(lo), color = Color(0xFFC9D1D9), fontSize = 11.sp, lineHeight = 13.sp)
             Spacer(Modifier.weight(1f))
             Text(TempUnit.num((lo + hi) / 2f) +
                      (if (onGamma != null) "  γ%.2f".format(gamma) else ""),
-                 color = Color(0xFFC9D1D9), fontSize = 12.sp, lineHeight = 16.sp)
+                 color = Color(0xFFC9D1D9), fontSize = 11.sp, lineHeight = 13.sp)
             Spacer(Modifier.weight(1f))
-            Text(TempUnit.fmt(hi), color = Color(0xFFC9D1D9), fontSize = 12.sp, lineHeight = 16.sp)
+            Text(TempUnit.fmt(hi), color = Color(0xFFC9D1D9), fontSize = 11.sp, lineHeight = 13.sp)
         }
     }
     if (onAuto != null) {
         Spacer(Modifier.width(6.dp))
-        Text("AUTO", color = if (auto) Color.Black else DIM, fontSize = 11.sp,
+        Text("AUTO", color = if (auto) Color.Black else DIM, fontSize = 11.sp, lineHeight = 13.sp,
              fontWeight = FontWeight.Bold,
              modifier = Modifier.padding(top = 3.dp)
                  .background(if (auto) ACCENT else Color(0xFF30363D), RoundedCornerShape(4.dp))
@@ -1156,10 +1157,12 @@ internal fun ColorBar(palette: String, gamma: Float, lo: Float, hi: Float, modif
 internal fun Readout(label: String, value: Float?, color: Color, on: Boolean,
                     onClick: () -> Unit) {
     val c = if (on) color else color.copy(alpha = 0.35f)
+    // explicit line heights: without them each line took MaterialTheme's 24 sp, and the row
+    // took height from the picture (issue #66)
     Column(Modifier.clickable(onClick = onClick)) {
-        Text(label, color = c, fontSize = 11.sp, maxLines = 1, softWrap = false)
-        Text(value?.let { TempUnit.fmt(it) } ?: "--", color = c, fontSize = 20.sp,
-             maxLines = 1, softWrap = false)
+        Text(label, color = c, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, softWrap = false)
+        Text(value?.let { TempUnit.fmt(it) } ?: "--", color = c, fontSize = 18.sp,
+             lineHeight = 21.sp, maxLines = 1, softWrap = false)
     }
 }
 

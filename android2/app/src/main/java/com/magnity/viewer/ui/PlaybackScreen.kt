@@ -80,7 +80,8 @@ fun PlaybackPane(vm: ViewerViewModel, pb: ThermalPlayback) {
             val bmp = pb.bitmap
             if (bmp != null) {
                 val density = LocalDensity.current
-                val barH = 40.dp
+                // spacer + colour bar, as on the live view: the label row grows with the font size
+                val barH = 30.dp + with(density) { 13.sp.toDp() }
                 val paneWpx = with(density) { maxWidth.toPx() }
                 val paneHpx = with(density) { (maxHeight - barH).toPx() }
                 val scale = min(paneWpx / bmp.width, paneHpx / bmp.height)
