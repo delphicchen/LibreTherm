@@ -449,8 +449,19 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         moduleTnr = level
         if (!connected || !sdk.hasModuleTnr) return
         viewModelScope.launch(Dispatchers.IO) {
-            if (!sdk.setModuleTnr(level)) notice = str(R.string.n_module_tnr_failed)
+            if (!sdk.setModuleTnr(moduleTnrLevel())) notice = str(R.string.n_module_tnr_failed)
         }
+    }
+
+    /** The level to send for [moduleTnr] at the current gain: on a Tiny1C in low gain
+     *  "default" means off — its own filter trails there, off removes them (issue #66). */
+    internal fun moduleTnrLevel(): Int =
+        if (moduleTnr < 0 && sdk.kind == "tiny1c" && gainNow == Gain.LOW) 0 else moduleTnr
+
+    /** Set again after a gain switch: the module may take its own TNR default with the gain,
+     *  and a Tiny1C on "default" changes level with it. */
+    internal fun reapplyModuleTnr() {
+        if (sdk.hasModuleTnr && (moduleTnr >= 0 || sdk.kind == "tiny1c")) sdk.setModuleTnr(moduleTnrLevel())
     }
 
     /** The Tiny1C / 1B module's auto FFC: −1 = as the module starts, 0 = off (only the FFC

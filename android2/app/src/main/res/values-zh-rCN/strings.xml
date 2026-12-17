@@ -119,7 +119,7 @@
     <string name="frame_interp">补帧 ×2</string>
     <string name="frame_interp_hint">仅影响画面 — 动态更顺，晚半帧；读值用真实帧</string>
     <string name="module_tnr">模组时域降噪（TNR）</string>
-    <string name="module_tnr_hint">相机模组内置的降噪；移动物体拖影时调低（例如 Tiny1C 低增益）。不写入模组，拔插后恢复原厂值。</string>
+    <string name="module_tnr_hint">相机模组内置的降噪；移动物体拖影时调低。选「原厂」时 Tiny1C 低增益会自动关闭（那里会拖影）。不写入模组，拔插后恢复原厂值。</string>
     <string name="n_module_tnr_failed">模组降噪设置未生效</string>
     <string name="n_fullscreen_hint">全屏：双击画面退出</string>
     <string name="n_back_again">再按一次返回键退出</string>
