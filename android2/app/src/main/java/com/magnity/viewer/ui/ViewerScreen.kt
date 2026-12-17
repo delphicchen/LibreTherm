@@ -469,14 +469,19 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                 val dispH = (bh * scale).roundToInt()
                 val dispWdp = with(density) { dispW.toDp() }
                 val dispHdp = with(density) { dispH.toDp() }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // a picture bound by the pane's width leaves height to spare: the controls row
+                // goes above it there, and the overlays below start at the picture's top
+                val rowAbove = paneHpx - dispH >= with(density) { OSD_ROW_H.toPx() }
+                val osdTop = if (rowAbove) 0.dp else OSD_ROW_H
+                Column(Modifier.padding(top = if (rowAbove) OSD_ROW_H else 0.dp),
+                       horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(dispWdp, dispHdp)) {
                         ThermalImage(vm, fr, dispW, dispH, glide, zoomOsd, Modifier.fillMaxSize()) {
                             full = !full
                             if (full) vm.notice = vm.str(R.string.n_fullscreen_hint)
                         }
                         ZoomOsdLabel(zoomOsd, { zoomText(if (fr.inset != null) vm.wideView else vm.viewZoom) },
-                                     Modifier.align(Alignment.TopCenter).padding(top = OSD_ROW_H + 8.dp))
+                                     Modifier.align(Alignment.TopCenter).padding(top = osdTop + 8.dp))
                         if (fr.inset != null && !pickPalette) {
                             WideZoomButtons(vm, Modifier.align(Alignment.BottomEnd).padding(8.dp))
                         }
@@ -490,7 +495,7 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                         val tools = vm.measureOn && !pickPalette && !fr.videoOnly
                         if (tools) {
                             Column(Modifier.align(Alignment.TopEnd)
-                                       .padding(start = 8.dp, top = OSD_ROW_H + 6.dp, end = 8.dp),
+                                       .padding(start = 8.dp, top = osdTop + 6.dp, end = 8.dp),
                                    horizontalAlignment = Alignment.End,
                                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 MeasureTools(vm.dragLine, { vm.dragLine = it },
@@ -519,25 +524,9 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                             Text(vm.debugInfo, color = Color.White, fontSize = 10.sp,
                                  fontFamily = FontFamily.Monospace, lineHeight = 12.sp,
                                  modifier = Modifier.align(Alignment.TopStart)
-                                     .padding(start = 4.dp, top = OSD_ROW_H, end = 4.dp)
+                                     .padding(start = 4.dp, top = osdTop, end = 4.dp)
                                      .background(Color(0x99000000))
                                      .padding(horizontal = 4.dp, vertical = 2.dp))
-                        }
-                        // on-picture controls (issue #64): gain at the left, the REC timer,
-                        // rotate and mirror at the right — the strip they had above the picture
-                        // is gone and the picture has its height. Away while the palette grid
-                        // is up; the gaps between them pass touches to the picture.
-                        if (!pickPalette) {
-                            Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                if (vm.gainSpans.isNotEmpty()) GainChip(vm)
-                                Spacer(Modifier.weight(1f))
-                                if (vm.recording) RecTimer(vm.recordStartMs)
-                                OsdIcon(ROTATE_CCW, stringResource(R.string.rotate_ccw)) { vm.rotation = (vm.rotation + 270) % 360 }
-                                OsdIcon(ROTATE_CW, stringResource(R.string.rotate_cw)) { vm.rotation = (vm.rotation + 90) % 360 }
-                                OsdIcon(MIRROR, stringResource(R.string.mirror), on = vm.mirror) { vm.mirror = !vm.mirror }
-                            }
                         }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -547,6 +536,22 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                         ColorBar(vm.paletteName, vm.shownGamma, fr.scaleLoC, fr.scaleHiC, Modifier.width(dispWdp),
                                  onGamma = { vm.autoGamma = false; vm.displayGamma = it },
                                  auto = vm.autoGamma, onAuto = { vm.autoGamma = !vm.autoGamma })
+                    }
+                }
+                // picture controls: gain at the left, the REC timer, rotate and mirror at the
+                // right, at the pane's top for every rotation (issue #68). Over the picture's
+                // top edge only when the picture fills the pane's height (issue #64); away while
+                // the palette grid is up; the gaps between them pass touches to the picture.
+                if (!pickPalette) {
+                    Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (vm.gainSpans.isNotEmpty()) GainChip(vm)
+                        Spacer(Modifier.weight(1f))
+                        if (vm.recording) RecTimer(vm.recordStartMs)
+                        OsdIcon(ROTATE_CCW, stringResource(R.string.rotate_ccw)) { vm.rotation = (vm.rotation + 270) % 360 }
+                        OsdIcon(ROTATE_CW, stringResource(R.string.rotate_cw)) { vm.rotation = (vm.rotation + 90) % 360 }
+                        OsdIcon(MIRROR, stringResource(R.string.mirror), on = vm.mirror) { vm.mirror = !vm.mirror }
                     }
                 }
             } else {
@@ -1914,8 +1919,9 @@ private fun OsdIcon(icon: ImageVector, label: String, on: Boolean = false, onCli
 
 /** Behind the on-picture controls: dark and see-through, readable over a bright picture. */
 private val OSD_BG = Color(0x80000000)
-/** The on-picture row's height (34 dp icons + 6 dp padding each side): overlays that start at
- *  the picture's top (Debug, zoom readout, measuring tools) start under it. */
+/** The controls row's height (34 dp icons + 6 dp padding each side): above the picture when
+ *  the pane has it to spare, else overlays that start at the picture's top (Debug, zoom readout,
+ *  measuring tools) start under it. */
 private val OSD_ROW_H = 46.dp
 
 @Composable

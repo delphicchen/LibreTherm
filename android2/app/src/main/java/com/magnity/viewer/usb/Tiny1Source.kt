@@ -137,7 +137,7 @@ class Tiny1Source(val device: UsbDevice) : ThermalSource {
         factoryTnr = readTnr()
         noteTnr("start")
         ffcAtStart = readFfc()
-        ffcReads = "start " + ffcText(ffcAtStart)
+        ffcReads = "start " + ffcText(ffcAtStart) + if (tiny1b) "" else " · " + shutterGuards()
         if (tiny1b) {
             lastFfcNs = System.nanoTime()
             ffcTimer = thread(name = "tiny1b-ffc", isDaemon = true) {
@@ -257,6 +257,18 @@ class Tiny1Source(val device: UsbDevice) : ThermalSource {
         if (ok) out else null
     } catch (t: Throwable) { null }
 
+    /** Tiny1C: the "any shutter interval" (s) and the fall-protection switch, read only — issue
+     *  #68: a manual shutter is refused until the module's own one; the any-interval may be the
+     *  gap it keeps between any two shutters. */
+    private fun shutterGuards(): String = try {
+        val c = cmd
+        val v = IntArray(1)
+        fun get(p: CommonParams.PropAutoShutterParameter) =
+            if (c != null && c.getPropAutoShutterParameter(p, v) == 0) v[0].toString() else "?"
+        "any ${get(CommonParams.PropAutoShutterParameter.SHUTTER_PROP_ANY_INTERVAL)} s · protect " +
+            get(CommonParams.PropAutoShutterParameter.SHUTTER_PROP_PROTECT_SWITCH)
+    } catch (t: Throwable) { "guards ?" }
+
     private fun ffcText(f: IntArray?) =
         f?.let { "auto ${if (it[0] != 0) "on" else "off"} ${it[1]}–${it[2]} s" } ?: "?"
 
@@ -287,7 +299,8 @@ class Tiny1Source(val device: UsbDevice) : ThermalSource {
                 seconds == 0 -> switch(false)
                 else -> seconds.coerceIn(5, 655).let { n -> span(n, n) && switch(true) }
             }
-            ffcReads = "start ${ffcText(ffcAtStart)} · set $seconds → ${ffcText(readFfc())}"
+            ffcReads = "start ${ffcText(ffcAtStart)} · set $seconds → ${ffcText(readFfc())} · " +
+                       shutterGuards()
             ok
         } catch (t: Throwable) {
             Log.e(TAG, "setFfcInterval $seconds failed", t); false
