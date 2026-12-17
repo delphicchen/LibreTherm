@@ -78,6 +78,14 @@ Full notes and the APK for each version are in
 - First **LibreTherm Desktop** for Windows and Linux: plays `.mgt` recordings and shows / records
   Tiny1C / Tiny1B / Tiny2C live — see [Desktop app](#️-desktop-app-windows--linux--preview).
 
+## 2.17.23 — 2026-12-17
+- **Picture controls stay at the top**: gain, the REC timer, rotate and mirror sit at the top of
+  the picture area for every rotation. Where the picture leaves height to spare (it fills the
+  width) they go above it instead of over it; only a picture that fills the height still has them
+  on its top edge (issue #68).
+- **Tiny1C shutter readout**: Debug's FFC line also shows the module's "any shutter interval" and
+  fall-protection switch, to find out why a manual FFC waits for the module's own (issue #68).
+
 ## 2.17.22 — 2026-12-17
 - **Tiny1C low gain without trails**: with "Module temporal filter" on Default, a Tiny1C in low
   gain now has the module's own filter off (a tester confirmed it was the cause of the trails);
