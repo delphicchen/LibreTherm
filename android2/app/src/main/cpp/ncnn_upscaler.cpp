@@ -37,6 +37,7 @@
 
 #include "net.h"
 #include "sr_core.h"
+#include "v8_align.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "MagViewerNcnn", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "MagViewerNcnn", __VA_ARGS__)
@@ -54,9 +55,30 @@ struct Session {
     std::vector<int> tx0, tx1;      // range guard: bilinear column taps of the output
     std::vector<float> tfx;
     std::vector<float> c0;          // NPU path: the normalised current field, for the guard
+    v8align::Scratch v8;            // v8: the shift estimate's pyramid (sr_train/PLAN_V8.md)
+    std::vector<float> planar, frac;  // v8: the aligned frames, their sub-pixel remainders
 };
 
 using namespace srcore;
+
+/** aligned: 0 = frames as they come (v6/v7), 1 = v8 — F = (inCh + 2) / 3 raw frames, then
+ *  2(F−1) shift planes; 2 = v8c — the IIR-denoised current frame first (also the skip), then
+ *  F = (inCh + 1) / 3 raw frames and the planes. The fields come in that order. */
+int leadOf(int mode) { return mode == 2 ? 1 : 0; }
+int alignedFrames(int ic, int mode) { return (ic + 2 - leadOf(mode)) / 3; }
+
+/** v8: [np] fields normalised into s->planar (missing frames: the current one), each history
+ *  frame moved onto the current one (v8_align.h), the remainders into s->frac. */
+void prepAligned(Session* s, const float* field, int np, int F, int w, int h, float lo, float inv) {
+    const size_t n = (size_t)w * h;
+    s->planar.resize((size_t)F * n);
+    s->frac.assign((size_t)2 * (F - 1), 0.f);
+    for (int c = 0; c < F; c++) {
+        if (c < np) normalise(field + c * n, (int)n, lo, inv, s->planar.data() + c * n, 1);
+        else std::copy(s->planar.begin(), s->planar.begin() + n, s->planar.begin() + c * n);
+    }
+    v8align::alignBurst(s->planar.data(), F, w, h, s->v8, s->frac.data());
+}
 
 }  // namespace
 
@@ -153,12 +175,13 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativeGpuAvailable(JNIEnv*, jobjec
  * lut     256 ARGB entries
  * inCh    the network's input channels (read from the .param); a channel past [planes]
  *         gets plane 0
+ * aligned v8: inCh = F frames + 2(F−1) shift planes; the history is aligned here first
  * out     (w*4)*(h*4) ARGB, caller-allocated
  */
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativeRun(
         JNIEnv* env, jobject, jlong handle, jfloatArray jfield, jint planes, jint w, jint h,
-        jfloat lo, jfloat hi, jintArray jlut, jint inCh, jintArray jout) {
+        jfloat lo, jfloat hi, jintArray jlut, jint inCh, jint aligned, jintArray jout) {
     auto* s = reinterpret_cast<Session*>(handle);
     if (s == nullptr) return JNI_FALSE;
 
@@ -175,7 +198,9 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativeRun(
     const auto t0 = clock::now();
     const int n = w * h;
     const int ic = std::max(1, (int)inCh);
-    const int np = std::max(1, std::min((int)planes, ic));
+    const int L = leadOf(aligned);
+    const int F = aligned ? alignedFrames(ic, aligned) : ic;
+    const int np = std::max(1 + L, std::min((int)planes, F + L));
     if (env->GetArrayLength(jfield) < (jsize)(np * n)) {
         LOGE("field array too small for %d planes", np);
         return JNI_FALSE;
@@ -184,11 +209,21 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativeRun(
 
     ncnn::Mat in(w, h, ic);
     const float inv = 1.0f / std::max(hi - lo, 1e-6f);
-    for (int c = 0; c < np; c++) normalise(field + (size_t)c * n, n, lo, inv, in.channel(c), 1);
-    const float* c0 = in.channel(0);
-    for (int c = np; c < ic; c++) {       // first-release RGB: R = G = B; v6: no history yet
-        std::copy(c0, c0 + n, static_cast<float*>(in.channel(c)));
+    if (aligned) {
+        if (L) normalise(field, n, lo, inv, in.channel(0), 1);
+        prepAligned(s, field + (size_t)L * n, np - L, F, w, h, lo, inv);
+        for (int c = 0; c < F; c++)
+            std::copy(s->planar.begin() + (size_t)c * n, s->planar.begin() + (size_t)(c + 1) * n,
+                      static_cast<float*>(in.channel(L + c)));
+        for (int c = L + F; c < ic; c++) in.channel(c).fill(s->frac[c - L - F]);
+    } else {
+        for (int c = 0; c < np; c++) normalise(field + (size_t)c * n, n, lo, inv, in.channel(c), 1);
+        const float* f0 = in.channel(0);
+        for (int c = np; c < ic; c++) {   // first-release RGB: R = G = B; v6: no history yet
+            std::copy(f0, f0 + n, static_cast<float*>(in.channel(c)));
+        }
     }
+    const float* c0 = in.channel(0);
     env->ReleaseFloatArrayElements(jfield, field, JNI_ABORT);
     neighbourRange(c0, w, h, s->gmin, s->gmax);   // before the net: it may reuse [in]
 
@@ -238,13 +273,15 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativeRun(
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativePrepNhwc(
         JNIEnv* env, jobject, jlong handle, jfloatArray jfield, jint planes, jint w, jint h,
-        jfloat lo, jfloat hi, jint inCh, jfloatArray jdst) {
+        jfloat lo, jfloat hi, jint inCh, jint aligned, jfloatArray jdst) {
     auto* s = reinterpret_cast<Session*>(handle);
     if (s == nullptr) return JNI_FALSE;
     const auto t0 = std::chrono::steady_clock::now();
     const int n = w * h;
     const int ic = std::max(1, (int)inCh);
-    const int np = std::max(1, std::min((int)planes, ic));
+    const int L = leadOf(aligned);
+    const int F = aligned ? alignedFrames(ic, aligned) : ic;
+    const int np = std::max(1 + L, std::min((int)planes, F + L));
     if (env->GetArrayLength(jfield) < (jsize)(np * n) || env->GetArrayLength(jdst) < (jsize)(ic * n)) {
         LOGE("NPU prep: arrays too small for %d planes of %dx%d", np, w, h);
         return JNI_FALSE;
@@ -252,9 +289,20 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativePrepNhwc(
     jfloat* field = env->GetFloatArrayElements(jfield, nullptr);
     jfloat* dst = env->GetFloatArrayElements(jdst, nullptr);
     const float inv = 1.0f / std::max(hi - lo, 1e-6f);
-    for (int c = 0; c < np; c++) normalise(field + (size_t)c * n, n, lo, inv, dst + c, ic);
-    for (int c = np; c < ic; c++) {       // v6 at the start of a stream: no history yet
-        for (int i = 0; i < n; i++) dst[(size_t)i * ic + c] = dst[(size_t)i * ic];
+    if (aligned) {
+        if (L) normalise(field, n, lo, inv, dst, ic);
+        prepAligned(s, field + (size_t)L * n, np - L, F, w, h, lo, inv);
+        for (int c = 0; c < F; c++) {
+            const float* p = s->planar.data() + (size_t)c * n;
+            for (int i = 0; i < n; i++) dst[(size_t)i * ic + L + c] = p[i];
+        }
+        for (int c = L + F; c < ic; c++)
+            for (int i = 0; i < n; i++) dst[(size_t)i * ic + c] = s->frac[c - L - F];
+    } else {
+        for (int c = 0; c < np; c++) normalise(field + (size_t)c * n, n, lo, inv, dst + c, ic);
+        for (int c = np; c < ic; c++) {   // v6 at the start of a stream: no history yet
+            for (int i = 0; i < n; i++) dst[(size_t)i * ic + c] = dst[(size_t)i * ic];
+        }
     }
     s->c0.resize(n);
     for (int i = 0; i < n; i++) s->c0[i] = dst[(size_t)i * ic];

@@ -53,6 +53,14 @@ class NcnnUpscaler private constructor() : AutoCloseable {
     var inChannels = 3; private set
     /** Fields the network takes, current first: 1, or N for a v6 multi-frame model. */
     var frames = 1; private set
+    /** v8 (sr_train/PLAN_V8.md): raw frames in, aligned in native code, + 2(frames−1) shift
+     *  planes ([inChannels] = 3·frames − 2). Its input blob is `aligned`. */
+    var aligned = false; private set
+    /** v8c: also the IIR-denoised current frame, in front of the raw ones and the network's
+     *  skip ([inChannels] = 3·frames − 1). Its input blob is `aligned_iir`. */
+    var iirLead = false; private set
+    /** The native input mode: 0 frames as they come, 1 v8, 2 v8c. */
+    private val alignMode get() = if (iirLead) 2 else if (aligned) 1 else 0
     /** Loaded from the external files dir (an imported or pushed model), not the APK. */
     var fromFiles = false; private set
     /** The size of the loaded model, read from its `.param`. */
@@ -192,12 +200,19 @@ class NcnnUpscaler private constructor() : AutoCloseable {
                 else ctx.assets.open(asset.first).use { it.readBytes().decodeToString() }
             }.getOrDefault("")
             u.frames = ncnnParamFrames(param)
-            u.inChannels = if (u.frames > 1) u.frames else ncnnParamInputChannels(param)
+            u.aligned = ncnnParamAligned(param)
+            u.iirLead = ncnnParamIirLead(param)
+            u.inChannels = when {
+                u.iirLead -> 3 * u.frames - 1
+                u.aligned -> 3 * u.frames - 2
+                u.frames > 1 -> u.frames
+                else -> ncnnParamInputChannels(param)
+            }
             u.tier = SrTier.of(ncnnParamFeat(param))
             u.deep = ncnnParamConvolutions(param) > V6_CONVOLUTIONS
             u.fromFiles = fromFiles
             Log.i(TAG, "ncnn model ${w}x$h (${asset?.first ?: p.name}): " +
-                (if (u.frames > 1) "${u.frames}-frame" else "${u.inChannels}-channel") +
+                (if (u.frames > 1) "${u.frames}-frame${if (u.iirLead) " aligned+IIR" else if (u.aligned) " aligned" else ""}" else "${u.inChannels}-channel") +
                 " input, ${u.tier.name}")
             if (useNpu && asset != null && u.frames > 1)
                 u.attachNpu(ctx, w, h, npuEvenIfSlower)
@@ -218,11 +233,11 @@ class NcnnUpscaler private constructor() : AutoCloseable {
     private external fun nativeGpuAvailable(): Boolean
     private external fun nativeRun(
         handle: Long, field: FloatArray, planes: Int, w: Int, h: Int, lo: Float, hi: Float,
-        lut: IntArray, inChannels: Int, out: IntArray,
+        lut: IntArray, inChannels: Int, aligned: Int, out: IntArray,
     ): Boolean
     private external fun nativePrepNhwc(
         handle: Long, field: FloatArray, planes: Int, w: Int, h: Int, lo: Float, hi: Float,
-        inChannels: Int, dst: FloatArray,
+        inChannels: Int, aligned: Int, dst: FloatArray,
     ): Boolean
     private external fun nativePost(
         handle: Long, net: FloatArray, w: Int, h: Int, lut: IntArray, out: IntArray,
@@ -237,6 +252,13 @@ class NcnnUpscaler private constructor() : AutoCloseable {
      */
     private fun attachNpu(ctx: Context, w: Int, h: Int, evenIfSlower: Boolean) {
         val sr = LiteRtSr.obtain(ctx, w, h, tier, evenIfSlower) ?: return
+        // the NPU file must be the same kind of network: v8 takes aligned frames + shift planes,
+        // v8c the IIR frame in front of them
+        val kind = if (iirLead) "v8c" else if (aligned) "v8" else null
+        if ((sr.modelName == "v8" || sr.modelName == "v8c" || kind != null) && sr.modelName != kind) {
+            Log.i(TAG, "NPU model ${sr.modelName} does not match the ncnn one (aligned=$aligned): ncnn only")
+            return
+        }
         npuW = w; npuH = h
         if (LiteRtSr.isAccepted(w, h, tier)) { npuSr = sr; return }
         try {
@@ -281,31 +303,35 @@ class NcnnUpscaler private constructor() : AutoCloseable {
      * until the next call (see [ArgbImage]). Throws if inference fails. [history] is the
      * fields before this one, newest first (same size, °C); only a multi-frame model reads
      * it, and with fewer than it takes the current field stands in for the missing ones.
+     * [lead]: a v8c model's IIR-denoised current field (default: [field]).
      */
     fun render(
         field: FloatArray, w: Int, h: Int, lo: Float, hi: Float, lut: IntArray,
-        history: List<FloatArray> = emptyList(),
+        history: List<FloatArray> = emptyList(), lead: FloatArray? = null,
     ): ArgbImage {
         val ow = w * 4
         val oh = h * 4
         if (out.size != ow * oh) out = IntArray(ow * oh)
         val n = w * h
         val past = history.filter { it.size == n }.take(frames - 1)
+        val ld = if (iirLead) 1 else 0          // v8c: the IIR field goes first
         val input: FloatArray
-        if (past.isEmpty()) {
+        if (past.isEmpty() && ld == 0) {
             input = field
         } else {
-            if (stack.size != frames * n) stack = FloatArray(frames * n)
-            field.copyInto(stack, 0, 0, n)
-            past.forEachIndexed { i, f -> f.copyInto(stack, (i + 1) * n, 0, n) }
+            if (stack.size != (frames + ld) * n) stack = FloatArray((frames + ld) * n)
+            if (ld == 1) (lead?.takeIf { it.size == n } ?: field).copyInto(stack, 0, 0, n)
+            field.copyInto(stack, ld * n, 0, n)
+            past.forEachIndexed { i, f -> f.copyInto(stack, (ld + i + 1) * n, 0, n) }
             input = stack
         }
+        val planes = ld + 1 + past.size
         val sr = npuSr?.takeIf { w == npuW && h == npuH }
         if (sr != null) {
             try {
                 val ic = inChannels
                 if (nhwc.size != n * ic) nhwc = FloatArray(n * ic)
-                check(nativePrepNhwc(handle, input, 1 + past.size, w, h, lo, hi, ic, nhwc)) { "NPU input fill failed" }
+                check(nativePrepNhwc(handle, input, planes, w, h, lo, hi, ic, alignMode, nhwc)) { "NPU input fill failed" }
                 val t0 = System.nanoTime()
                 val o = sr.run(nhwc)
                 npuNetMs = (System.nanoTime() - t0) / 1e6f
@@ -319,7 +345,7 @@ class NcnnUpscaler private constructor() : AutoCloseable {
             }
         }
         lastOnNpu = false
-        check(nativeRun(handle, input, 1 + past.size, w, h, lo, hi, lut, inChannels, out)) {
+        check(nativeRun(handle, input, planes, w, h, lo, hi, lut, inChannels, alignMode, out)) {
             "ncnn inference failed"
         }
         return ArgbImage(out, ow, oh)
@@ -382,14 +408,29 @@ internal fun ncnnParamInputChannels(param: String): Int {
  */
 internal fun ncnnParamFrames(param: String): Int {
     val input = param.lineSequence().firstOrNull { it.startsWith("Input") } ?: return 1
-    if (input.trim().split(Regex("\\s+")).lastOrNull() != "frames") return 1
+    val name = input.trim().split(Regex("\\s+")).lastOrNull()
+    if (name != "frames" && name != "aligned" && name != "aligned_iir") return 1
     val kv = firstConvolution(param) ?: return 1
     val outCh = kv["0"]?.toIntOrNull()?.takeIf { it > 0 } ?: return 1
     val kw = kv["1"]?.toIntOrNull()?.takeIf { it > 0 } ?: 1
     val kh = kv["11"]?.toIntOrNull()?.takeIf { it > 0 } ?: kw
     val weights = kv["6"]?.toIntOrNull() ?: return 1
-    return (weights / (outCh * kw * kh)).coerceIn(1, 8)
+    val c = weights / (outCh * kw * kh)
+    // v8: F frames + 2(F−1) shift planes; v8c: + the IIR frame in front
+    return when (name) { "aligned" -> (c + 2) / 3; "aligned_iir" -> (c + 1) / 3; else -> c }.coerceIn(1, 8)
 }
+
+/** A v8 model (sr_train/PLAN_V8.md): input blob `aligned` — F raw frames, aligned by the native
+ *  code, then 2(F−1) shift planes. */
+internal fun ncnnParamAligned(param: String): Boolean =
+    inputBlob(param).let { it == "aligned" || it == "aligned_iir" }
+
+/** A v8c model: input blob `aligned_iir` — the IIR-denoised current frame, then v8's input. */
+internal fun ncnnParamIirLead(param: String): Boolean = inputBlob(param) == "aligned_iir"
+
+private fun inputBlob(param: String): String? =
+    param.lineSequence().firstOrNull { it.startsWith("Input") }
+        ?.trim()?.split(Regex("\\s+"))?.lastOrNull()
 
 /** SRVGGNetCompact's width (num_feat): the first Convolution's output channels; null if
  *  unreadable. */

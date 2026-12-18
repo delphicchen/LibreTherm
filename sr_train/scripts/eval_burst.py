@@ -18,7 +18,9 @@ Two regimes, each on every frame:
         --model v6_full=burst:export/v6_full_folded.pth --csv results/v6_psnr.csv
 
 srvgg models get the current frame (what the app feeds them today), burst models the
-current frame and the ones before it; bicubic of the current frame is the floor.
+current frame and the ones before it, burstdup the same burst model with the current frame
+repeated as its history (burst − burstdup = what the history is worth); bicubic of the
+current frame is the floor.
 
 `--chain plain` (default; the numbers in PLAN_V6.md and the asset READMEs): optics blur and
 the plain 4× down. `--chain second_order`: v5's heavier chain (`second_order` in the yml) on
@@ -50,12 +52,12 @@ def load(spec: str, dev):
     arch, path = spec.split(':', 1)
     sd = load_sd(path, None)
     shape = shape_of(sd, rep=False)
-    if arch == 'burst':
+    if arch in ('burst', 'burstdup'):
         net = SRVGGBurst(**shape)
     elif arch == 'srvgg':
         net = PlainSRVGG(**shape)
     else:
-        raise SystemExit(f'unknown arch {arch} (srvgg or burst)')
+        raise SystemExit(f'unknown arch {arch} (srvgg, burst or burstdup)')
     net.load_state_dict(sd, strict=True)
     return net.eval().to(dev), arch, shape['num_in_ch']
 
@@ -84,6 +86,9 @@ def main() -> int:
     ap.add_argument('--chain', choices=('plain', 'second_order'), default='plain',
                     help='degradation after the optics blur (see the docstring)')
     ap.add_argument('--csv', default=None)
+    ap.add_argument('--peaks', action='store_true',
+                    help='also heat above the GT (hallucination_check.gt_peaks) — on bursts, so '
+                         'history-made fake heat counts too (v8)')
     a = ap.parse_args()
 
     files = sorted(p for p in pathlib.Path(a.hr).iterdir()
@@ -96,11 +101,17 @@ def main() -> int:
     for m in a.model:
         name, spec = m.split('=', 1)
         models[name] = load(spec, dev)
-    frames = max([c for _, arch, c in models.values() if arch == 'burst'] + [1])
     base = yaml.safe_load(open(a.opt))
+    chans = max([c for _, arch, c in models.values() if arch in ('burst', 'burstdup')] + [1])
+    # v8 (`burst.align`): N frames + 2·(N−1) shift planes → N = (channels + 2) / 3; a 3-channel
+    # model then gets the aligned raw frames alone
+    iirch = bool(base.get('burst', {}).get('iir_channel'))      # v8c: [IIR current, N raw, planes]
+    frames = ((chans + 1) // 3 if iirch else (chans + 2) // 3) \
+        if (base.get('burst', {}).get('align') or {}).get('enabled') else chans
 
     names = ['bicubic', *models]
     scores = {r: {k: [] for k in names} for r in REGIMES}
+    peaks = {}
     for i, f in enumerate(files):
         hr = cv2.imread(str(f), cv2.IMREAD_GRAYSCALE)
         h, w = (hr.shape[0] // 4) * 4, (hr.shape[1] // 4) * 4
@@ -122,9 +133,25 @@ def main() -> int:
                                                  align_corners=False).clamp(0, 1)
             scores[regime]['bicubic'].append(psnr(up, gt))
             for name, (net, arch, in_ch) in models.items():
-                x = lq[:, :in_ch] if arch == 'burst' else cur.repeat(1, in_ch, 1, 1)
+                # burstdup: a burst model given the current frame as its whole history — what
+                # the extra frames are worth is burst minus burstdup
+                if arch == 'burst':
+                    x = lq[:, :in_ch]
+                elif arch == 'burstdup' and iirch:   # v8c: the IIR frame kept, raw history = raw current
+                    raw0 = lq[:, 1:2]
+                    x = torch.cat([cur, raw0.repeat(1, frames, 1, 1),
+                                   cur.new_zeros(cur.shape[0], in_ch - 1 - frames, *cur.shape[2:])], 1)
+                elif arch == 'burstdup':        # v8's shift planes (after the frames) are 0
+                    x = torch.cat([cur.repeat(1, frames, 1, 1),
+                                   cur.new_zeros(cur.shape[0], in_ch - frames, *cur.shape[2:])], 1)
+                else:
+                    x = cur.repeat(1, in_ch, 1, 1)
                 y = net(x).clamp(0, 1).mean(1, keepdim=True)
                 scores[regime][name].append(psnr(y, gt))
+                if a.peaks:
+                    from hallucination_check import gt_peaks
+                    pk = gt_peaks(y[0, 0].cpu().numpy(), gt[0, 0].cpu().numpy(), 7)
+                    peaks.setdefault((regime, name), []).append((pk['gt_peaks_6'], pk['gt_peaks_10']))
 
     print(f'{len(files)} frames from {a.hr}, degradation from {a.opt} ({a.chain} chain)')
     rows = []
@@ -133,7 +160,9 @@ def main() -> int:
         print(f'\n  {regime}')
         for name in names:
             v = np.mean(sc[name])
-            print(f'    {name:14s} {v:6.2f} dB   ({v - b:+.2f} vs bicubic)')
+            pk = peaks.get((regime, name))
+            print(f'    {name:14s} {v:6.2f} dB   ({v - b:+.2f} vs bicubic)'
+                  + (f'   gt_peaks 6/10 %: {np.mean([q[0] for q in pk]):.2f} / {np.mean([q[1] for q in pk]):.2f}' if pk else ''))
             rows.append([regime, name, f'{v:.3f}', len(sc[name])])
     if a.csv:
         pathlib.Path(a.csv).parent.mkdir(parents=True, exist_ok=True)

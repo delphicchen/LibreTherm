@@ -1,0 +1,147 @@
+# 熱像超分模型歷史（MODEL_HISTORY）
+
+歷次訓練出來的超分（SR）模型，依世代列出：做了什麼、怎麼訓練、評估結果、有沒有上線。
+權重檔在 `sr_train/models/archive/`（本機，git 忽略，太大不進版控；`SHA256SUMS` 為完整清單）。
+**已上線的版本**另外都在 git tag 的 `android2/app/src/main/assets/{model*,npu}/` 裡，可用
+`git show <tag>:<路徑> > 檔名` 取回。更細的過程與數據在各世代的 `PLAN_*.md`。
+中間 checkpoint 與評估紀錄留在 `~/.cache/mv_work/<世代>/`。
+
+PSNR 與假熱點（`gt_peaks` 6%/10%，越少越好）都在 CIDIS 驗證集上算；不同世代的模擬設定不同，
+**只有同一行、同一次評估裡的數字可以直接比較**。
+
+| 世代 | 日期 | 上線 | 輸入 | 一句話 |
+|---|---|---|---|---|
+| v4 | ≤ 2026-11 | 2.9 以前 | 1 幀 | Real-ESRGAN SRVGG 微調；`sr-models` release 的 `thermal_ncnn_256x192.zip` v1 即 v4 |
+| v5 | 11-14 | android-v2.10 | 1 幀 | RRDB 老師蒸餾 + RepSRVGG，三種大小（完整/中量 48/輕量 32） |
+| v6 | 12-03 | android-v2.13（v6b 2.13.1、r1 b10 2.13.2） | 3 幀（IIR+DDE 後） | 多幀輸入，訓練時模擬 App 的 IIR；Tiny 的所有大小至今仍用 v6 |
+| v6c | 12-13 | 否 | 3 幀 | v7 當老師重訓三種大小：+0.01…+0.12 dB，未達 +0.1 dB 門檻 |
+| v7 | 12-10 | android-v2.16（NPU）、2.17.10（160×120 GPU/CPU 完整） | 3 幀（IIR+DDE 後） | 加大到 f64c24，40k + 10k cosine 收尾；比 v6 +0.44/+0.36 dB |
+| micro | 12-15 | android-v2.17.19 | 3 幀 | 16/8 超小型，給沒有 NPU 的中低階手機；v7 當老師，從頭訓練 |
+| v8 | 12-18 | 否 | 3 張對齊原始幀 + 位移平面 | 真正用到歷史（v7 幾乎不用）；邊緣 +8% 但閃爍 +19% |
+| v8b | 12-18 | 否 | 4/5 張對齊原始幀 + 位移平面 | 多加幀數，實拍閃爍沒有改善 |
+| **v8c** | 12-18 | **c3：android-v2.17.24（160×120，GPU/CPU + NPU）** | IIR 目前幀 + 3 張對齊原始幀 + 位移平面 | IIR 壓雜訊、原始幀給細節：邊緣 +6%、閃爍只多 +7.5% |
+| **v8c Tiny** | 12-19 | **t64：android-v2.17.24（256×192 完整，GPU/CPU + NPU）** | 同 v8c | v6 大小（10 層）的 v8c，給所有 256×192 相機 |
+
+## v5（2026-11-14，PLAN_V5.md）
+- RRDBNet 64/23 老師（`teachers/teacher_v5_rrdb_ema_fp16.pth`，之後 v6、v7、v8 t05 都用它），學生 RepSRVGG，訓練完 fold 成 SRVGG。
+- PSNR v4→v5：完整 30.54→30.71、中量 30.38→30.49、輕量 30.10→30.22。每幀假熱點：完整 22.4→21.3、中量 28.35→24.0、輕量 23.3→19.0。
+- 封存：`v5/thermal_sr_v5_progress.zip`（老師 30k、學生 60k）、三個 ncnn zip；已上線的 ncnn 也在 git 的 `sr_train/models/v5/`。
+
+## v6（2026-12-03，PLAN_V6.md）
+- 3 幀（目前、t−1、t−2），用 App 顯示的畫面（IIR + DDE 之後），以目前幀的範圍正規化；skip 只取目前幀；ncnn 輸入名 `frames`。
+- v6b（2.13.1）比較銳利（p75）；r1 b10（2.13.2）。
+- 封存：`v6/` 三個 ncnn zip（訓練用 .pth 沒有保留下來；已上線的檔案在 tag android-v2.13*）。
+
+## v6c（2026-12-13，PLAN_V6C.md）— 未上線
+- 以 v7 當老師重訓完整/中量/輕量：比 v6 只多 +0.01…+0.12 dB，限制在學生的容量而不是老師。
+- 封存：`v6c/v6c_{full,medium,lite}_20000.pth`。
+
+## v7（2026-12-10，PLAN_V7.md）
+- 三種寬深試驗：f64c24、f80c16、f96c12，各 40k，再 10k cosine 收尾（`_fin`）。上線 f64c24_fin 10k。
+- NPU（天璣）22.1 ms；比 v6：一般 +0.44/+0.36 dB，二次退化 +0.37/+0.26 dB。
+- 封存：`v7/` 三種的 40k 與 fin 10k，以及上線用的 folded（`..._SHIPPED.pth`）。
+
+## micro（2026-12-15，PLAN_MICRO.md）
+- 16 通道 / 8 層，從頭訓練、v7 當老師；試驗 m16c8、m16c10、m24c8（40k）與 m16c8 p50/p75/p75k1（20k）。上線 p50 20k。
+- 封存：`micro/` 各試驗最後一個 checkpoint 與上線用的 folded。
+
+## v8 / v8b / v8c（2026-12-18，PLAN_V8.md）
+診斷：v7 的前兩幀對輸出影響只有 0.46–0.7‰（等於沒用）；原因是 IIR 後的歷史幀幾乎重複、沒對齊、又從單幀模型暖啟動。
+量到 MAG160 系統 MTF@0.75 週期/像素 ≈ 0.1，代表多幀確實有真實細節可以撈。
+
+- **v8**：輸入改成原始幀，App 用整體平移（整數 + 次像素，`v8_align.h`）先對齊，次像素餘數當成位移平面；t0 不用老師，t05 用 v5 老師 0.5。t0 勝出。
+- **v8b**：4 幀（f4）、5 幀（f5），從 t0 擴充；合成增益上升，但實拍閃爍不變。
+- **v8c**：通道 0 加入 App 的 IIR 降噪目前幀（同時是 skip），c3 = 3 幀、c5 = 5 幀。c5 沒有更好、殘影較多。
+
+實拍（161441 電梯門錄影，14.4 fps）：
+
+| 模型 | 平坦區閃爍 | 邊緣銳利度 | 走動時歷史改動的像素 |
+|---|---|---|---|
+| v7 | 5.58‰ | 32.6 | — |
+| v8 t0 | 6.64‰ | 35.3 | 0.50% |
+| v8b f4 / f5 | 6.58 / 6.55‰ | 36.0 / 35.6 | 0.65 / 0.71% |
+| **v8c c3** | **6.00‰** | **34.7** | **0.51%** |
+| v8c c5 | 5.96‰ | 34.5 | 0.81% |
+
+- 假熱點：v8 系列吃真實歷史時都比吃複本少，也不高於 v7（細節見 PLAN_V8.md）。
+- 封存：`v8/`、`v8b/`、`v8c/` 各自的訓練檔（含 EMA）與 folded（App 用的形式）。
+
+## v8c Tiny（2026-12-19，PLAN_V8.md B）
+- c3 的輸入方式，縮成 Tiny 目前用的 v6 大小：10 層、寬 64（t64）與 48（t48），從 v6 完整／中量暖啟動（`expand_v8_frames.py --v6 --iir`），不用老師，20k，Colab T4。上線 t64。
+- **套用依據是解析度**：所有 256×192（直放 192×256）的相機都用它（Tiny1C、Tiny1B、TC001 等）；中量／輕量／微型仍是 v6。
+- 合成（opt 10，起點 = v6 權重吃 IIR 幀）：二次退化 靜止 v6 +2.68 → t64 +3.13 dB，手持 +2.68 → +3.23；一般 +1.87 → +2.00、+1.84 → +2.05。
+  假熱點 6/10：v6 起點 11.21/2.44｜10.28/2.28 → t64 10.59/1.97｜8.95/1.56。
+- 實拍（MAG160 錄影當容量參考，非 Tiny 實機）：閃爍 t64 6.41‰（c3 6.00、v7 5.58），邊緣 34.8（c3 34.7），走動歷史改動 0.37%。
+- **缺點**：沒有歷史幀時（串流開始、打檔後、對齊被拒絕的前幾幀）t64 的假熱點約是 v6 的 2 倍（t64_dup 23.70/6.29 vs v6 起點 11.21/2.44）；c3 在同樣情況與 v6 相當。只影響少數幀。
+- 手機成本：對齊在 256×192 估計約 8–10 ms（160×120 實測 3.9 ms），看 Debug 的 `pre` 確認。
+- 封存：`v8t/`（訓練檔、folded、完整訓練 log、loss 曲線）。
+
+## 評估圖與紀錄
+每個世代的 `eval/` 子資料夾：實拍對照圖（`cmp_*.jpg`）、合成評估與假熱點 log、Colab 狀態紀錄（`colab_status.log`）、
+v8 系列的 loss 曲線（`loss.png`）。`v8/diagnostic/` 是多幀診斷（歷史影響、MTF、殘影）的圖與數據，`v8/scripts/` 是產生它們的腳本。
+
+## 技術名稱（v8 系列）
+**因果式、顯式運動補償的多幀超解析**（causal, motion-compensated multi-frame super-resolution），
+學術上屬於 **burst super-resolution**（連拍超解析），也可歸在 video super-resolution 底下。
+
+> LibreTherm v8c 使用因果式多幀超解析（causal burst super-resolution）：以金字塔 Lucas–Kanade 做整體平移配準，
+> 保留原始次像素取樣並以位移量作為網路條件輸入，另結合時域遞迴降噪幀作為參考。
+
+| 做法 | 標準名詞 |
+|---|---|
+| 多張低解析幀合成一張高解析 | Multi-Frame Super-Resolution（MFSR） |
+| 靠手持的自然微晃取得次像素錯位 | Handheld burst SR（Wronski et al., SIGGRAPH 2019；Pixel「Super Res Zoom」同原理） |
+| 只用目前與過去的幀，不增加延遲 | Causal / online video SR |
+| 先估位移再對齊 | Explicit motion compensation（顯式運動補償） |
+| 整張畫面一個平移量，金字塔 LK 估計 | Global translational registration（pyramidal Lucas–Kanade） |
+| 只做整數像素搬移、不重取樣，小數位移當輸入通道 | 接近傳統 shift-and-add；sub-pixel offset conditioning |
+| 固定看最近 3 幀 | Sliding-window 架構（EDVR、TDAN 一類） |
+| v8c 加入 IIR 長時間累積的降噪幀 | Recurrent 元素（BasicVSR、FRVSR 一類）→ sliding-window + recurrent 參考的混合式 |
+
+限制：只估整體平移、不是逐像素光流，畫面中物體各自移動或有視差時（例：電梯門縫與門上的反射），那一區的多幀效果會變弱。
+
+## 封存檔案（SHA-256 前 16 碼；完整值與評估檔見 `models/archive/SHA256SUMS`）
+
+| 檔案 | SHA-256 |
+|---|---|
+| `micro/micro_m16c10_40000.pth` | `22819430d2e291a4` |
+| `micro/micro_m16c8_40000.pth` | `73d85e8c7584f89b` |
+| `micro/micro_m16c8_p50_20000.pth` | `a2b46a8025633db7` |
+| `micro/micro_m16c8_p75_20000.pth` | `f806839dfbbca3f9` |
+| `micro/micro_m16c8_p75k1_20000.pth` | `425e35a9caf5a435` |
+| `micro/micro_m24c8_40000.pth` | `65777f686c61cce4` |
+| `micro/micro_p50_20k_folded_SHIPPED.pth` | `ff312deb4819f905` |
+| `teachers/teacher_v5_rrdb_ema_fp16.pth` | `8eb97698da62d9bb` |
+| `v5/thermal_ncnn_v5_lite32.zip` | `5651d0a4ada587ff` |
+| `v5/thermal_ncnn_v5_medium48.zip` | `6bb5217f28e5813f` |
+| `v5/thermal_ncnn_v5.zip` | `206ffecc1d9d8add` |
+| `v5/thermal_sr_v5_progress.zip` | `99fab53370efb755` |
+| `v6c/v6c_full_20000.pth` | `c1ed60c407dae4f2` |
+| `v6c/v6c_lite_20000.pth` | `d50d410efaa09964` |
+| `v6c/v6c_medium_20000.pth` | `6ef1bf281e65f2a5` |
+| `v6/thermal_ncnn_v6_lite32.zip` | `eed66f15e3bc9cee` |
+| `v6/thermal_ncnn_v6_medium48.zip` | `279ca5dca361f745` |
+| `v6/thermal_ncnn_v6.zip` | `18118018ae36219f` |
+| `v7/v7_f64c24_40000.pth` | `96c569e46e2ce237` |
+| `v7/v7_f64c24_fin_10000_folded_SHIPPED.pth` | `b47603ee488a6e68` |
+| `v7/v7_f64c24_fin_10000.pth` | `b0586bdc8ba35638` |
+| `v7/v7_f80c16_40000.pth` | `de3dd3cff2b0b632` |
+| `v7/v7_f80c16_fin_10000.pth` | `ca0fa95dc126cace` |
+| `v7/v7_f96c12_40000.pth` | `5414568de65ff3be` |
+| `v7/v7_f96c12_fin_10000.pth` | `b803389615093b9b` |
+| `v8b/v8b_f4_20000_folded.pth` | `9361b7b9fc1d34dc` |
+| `v8b/v8b_f4_20000.pth` | `bf2934c0796f2e3b` |
+| `v8b/v8b_f5_20000_folded.pth` | `fd61cc6d8dac99ca` |
+| `v8b/v8b_f5_20000.pth` | `df9c09db91839cbd` |
+| `v8c/v8c_c3_20000_folded.pth` | `99ee9ce2158b181f` |
+| `v8c/v8c_c3_20000.pth` | `024d333ee5ebea0a` |
+| `v8c/v8c_c5_20000_folded.pth` | `3fd687b03d322094` |
+| `v8c/v8c_c5_20000.pth` | `f81862c92f597227` |
+| `v8t/v8t_t48_20000_folded.pth` | `a3b70e715a5ef5ad` |
+| `v8t/v8t_t48_20000.pth` | `e4fed94f07d72109` |
+| `v8t/v8t_t64_20000_folded.pth` | `40b8d983502d8cbf` |
+| `v8t/v8t_t64_20000.pth` | `bd2b5f97a80c146b` |
+| `v8/v8_t0_20000_folded.pth` | `48b05f6237d45ee3` |
+| `v8/v8_t0_20000.pth` | `a9ba78acb7fb0ecb` |
+| `v8/v8_t05_20000_folded.pth` | `96a44b3f9740a03f` |
+| `v8/v8_t05_20000.pth` | `79faee0b0b92621c` |

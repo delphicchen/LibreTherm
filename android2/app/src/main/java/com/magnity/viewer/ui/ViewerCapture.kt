@@ -246,13 +246,16 @@ fun ViewerViewModel.closePlayback() {
  * the upscaler reuses its pixel buffers.
  */
 suspend fun ViewerViewModel.renderForPlayback(field: FloatArray, w: Int, h: Int, lo: Float, hi: Float,
-                              history: List<FloatArray>, lut: IntArray): android.graphics.Bitmap =
+                              history: List<FloatArray>, lut: IntArray,
+                              raw: FloatArray = field, rawHistory: List<FloatArray> = history): android.graphics.Bitmap =
     kotlinx.coroutines.suspendCancellableCoroutine { c ->
         val queued = runCatching {
             renderExec.execute {
                 if (!c.isActive) return@execute           // superseded by a newer frame
                 c.resumeWith(runCatching {
-                    val img = render(field, w, h, lo, hi, history, lut)
+                    // v8 (PLAN_V8.md) takes the unfiltered fields; the range stays the filtered one's
+                    val img = if (srAligned) render(raw, w, h, lo, hi, rawHistory, lut, lead = field)
+                              else render(field, w, h, lo, hi, history, lut)
                     android.graphics.Bitmap.createBitmap(img.px, 0, img.w, img.w, img.h,
                         android.graphics.Bitmap.Config.ARGB_8888)
                 })

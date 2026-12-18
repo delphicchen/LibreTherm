@@ -113,6 +113,11 @@ def main() -> None:
     ap.add_argument('--out', default='export/thermal_x4')
     ap.add_argument('--size', default='160x120', help='WxH of the network input')
     ap.add_argument('--key', default='params_ema')
+    ap.add_argument('--aligned', action='store_true',
+                    help='v8 (PLAN_V8.md): a burst model fed N aligned frames + 2(N-1) shift planes; '
+                         'the input blob is named `aligned` so the app tells it from v6/v7')
+    ap.add_argument('--iir', action='store_true',
+                    help='v8c (with --aligned): the IIR-denoised current frame in front; blob `aligned_iir`')
     args = ap.parse_args()
 
     w, h = (int(v) for v in args.size.lower().split('x'))
@@ -124,10 +129,18 @@ def main() -> None:
     if args.arch == 'burst':
         # a moving scene: frame k is the current one k px further along
         cur = thermal_like(h, w, ch=1)
-        x = torch.cat([torch.roll(cur, k, dims=-1) for k in range(in_ch)], 1)
+        ld = int(args.iir)                 # v8c: a smoothed copy of the current frame in front
+        nf = (in_ch + 2 - ld) // 3 if args.aligned else in_ch
+        x = torch.cat([torch.roll(cur, k, dims=-1) for k in range(nf)], 1)
+        if ld:
+            x = torch.cat([torch.nn.functional.avg_pool2d(cur, 3, 1, 1, count_include_pad=False), x], 1)
+        if args.aligned:   # each history frame's sub-pixel remainder (dx, dy), −0.5…0.5
+            fr = torch.tensor([0.31, -0.12, -0.27, 0.44, 0.08, -0.36, 0.19, -0.05][:in_ch - nf - ld])
+            x = torch.cat([x, fr.view(1, -1, 1, 1).expand(1, -1, h, w)], 1)
     else:
         x = thermal_like(h, w, ch=in_ch)
-    in_name = 'frames' if args.arch == 'burst' else 'data'
+    in_name = (('aligned_iir' if args.iir else 'aligned') if args.aligned else 'frames') \
+        if args.arch == 'burst' else 'data'
     # convert_ncnn.sh reads these, so pnnx gets the right channel count and blob name
     pathlib.Path(f'{out}_inputshape.txt').write_text(f'[1,{in_ch},{h},{w}]\n')
     pathlib.Path(f'{out}_inputname.txt').write_text(in_name + '\n')

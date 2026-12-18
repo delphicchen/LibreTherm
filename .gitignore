@@ -66,3 +66,14 @@ android2/app/qnn/
 
 # phone fusion dumps (real camera pictures): never in git
 fusion_dump_*.zip
+
+# vfi_train: user recordings, datasets, pretrained models, results, built library
+vfi_train/real_mgt/
+vfi_train/data/
+vfi_train/rife/
+vfi_train/out/
+vfi_train/*.so
+vfi_train/__pycache__/
+
+# sr_train/MODEL_HISTORY.md: every trained SR generation, kept locally (too big for git)
+sr_train/models/archive/

@@ -1470,6 +1470,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         val shown: FloatArray,
         /** The [shown] fields of the frames before this one, newest first (multi-frame SR). */
         val history: List<FloatArray>,
+        /** Their [raw] fields, for a v8 model (sr_train/PLAN_V8.md: no IIR, aligned natively). */
+        val rawHistory: List<FloatArray>,
         val ow: Int, val oh: Int, val lo: Float, val hi: Float,
         val mn: Float, val mx: Float, val mnI: Int, val mxI: Int,
         val fpa: Long?, val emissivity: Float,
@@ -1562,6 +1564,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         return Prepared(
             gen = gen, fc = fc, t0 = t0, prepMs = (System.nanoTime() - t0) / 1e6f,
             raw = raw, dn = dn, shown = shown, history = pushHistory(shown, ow, oh),
+            rawHistory = pushRawHistory(raw),
             ow = ow, oh = oh, lo = slo, hi = shi,
             mn = mn, mx = mx, mnI = mnI, mxI = mxI,
             fpa = sdk.sensorTemp()?.toLong(), emissivity = emissivity,
@@ -1573,6 +1576,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     // multi-frame model always gets consecutive frames. Each array is a frame's own copy
     // and is never written again, so the render thread can read it while this goes on.
     private val srHistory = ArrayDeque<FloatArray>()
+    private val srRawHistory = ArrayDeque<FloatArray>()   // v8: the raw fields, same rules
     private var srHistoryKey = 0
     /** Set on a new stream, after the shutter (ours or the camera's own, see [prepare]) and
      *  a gain change: the next frame starts a fresh history. */
@@ -1587,10 +1591,19 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             srHistoryReset = false
             srHistoryKey = key
             srHistory.clear()
+            srRawHistory.clear()
         }
         val before = srHistory.toList()
         srHistory.addFirst(shown)
         while (srHistory.size > SR_HISTORY_MAX) srHistory.removeLast()
+        return before
+    }
+
+    /** [pushHistory] for the raw fields (called right after it, so they reset together). */
+    private fun pushRawHistory(raw: FloatArray): List<FloatArray> {
+        val before = srRawHistory.toList()
+        srRawHistory.addFirst(raw)
+        while (srRawHistory.size > SR_HISTORY_MAX) srRawHistory.removeLast()
         return before
     }
 
@@ -1613,7 +1626,15 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             if (alignInFlight?.let { alignDone.compareAndSet(it, null) } == true) alignInFlight = null
             alignGen++
         }
-        var img = gd?.res?.img ?: render(p.shown, ow, oh, slo, shi, p.history)
+        // v8 takes the raw frames (it denoises across them itself), v8c also the denoised one
+        // in front; with DDE on either gets the DDE picture alone, as a single-frame model
+        // (the history planes = the current one, and for v8c the IIR frame too)
+        val v8 = srAligned
+        var img = gd?.res?.img ?: when {
+            v8 && !detailEnhance -> render(p.raw, ow, oh, slo, shi, p.rawHistory, lead = p.dn)
+            v8 -> render(p.shown, ow, oh, slo, shi)
+            else -> render(p.shown, ow, oh, slo, shi, p.history)
+        }
         t = lap(ST_UP, t)
         var inset: android.graphics.RectF? = null
         var afWindow: android.graphics.RectF? = null
@@ -1676,7 +1697,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
      */
     internal fun render(field: FloatArray, w: Int, h: Int, lo: Float, hi: Float,
                        history: List<FloatArray> = emptyList(),
-                       lut: IntArray = displayLut()): ArgbImage {
+                       lut: IntArray = displayLut(), lead: FloatArray? = null): ArgbImage {
         if (ncnnReload) {                  // a model was imported/removed: reopen it
             ncnnReload = false
             runCatching { ncnn?.close() }
@@ -1694,7 +1715,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
                                      srBackend(it) + " · " + str(srTierLabel(it.tier)))
                     }
                 if (u != null) {
-                    val img = u.render(field, w, h, lo, hi, lut, history)
+                    val img = u.render(field, w, h, lo, hi, lut, history, lead)
                     noteSrTimings(u)
                     srRendered = true
                     showAccel(if (u.npu) "NPU" else if (u.vulkan) "GPU" else "CPU")
@@ -1887,7 +1908,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         srVulkan = u.vulkan && !u.npu
         srLabel = "SR ${srBackend(u)} · ${u.tier.name.lowercase()}" +
             (if (u.npu || u.fromFiles || u.tier != SrTier.FULL) "" else if (u.deep) " v7" else " v6") + " · " +
-            (if (u.frames > 1) "${u.frames}-frame " else "${u.inChannels}-ch ") +
+            (if (u.frames > 1) "${u.frames}-frame ${if (u.aligned) "aligned " else ""}" else "${u.inChannels}-ch ") +
             (if (u.fromFiles) "imported" else "built-in")
         srFrame = true
     }
@@ -1896,6 +1917,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
 
     private var anime4k: Anime4kGpu? = null
     private var ncnn: NcnnUpscaler? = null
+    /** The open SR model is a v8 one (sr_train/PLAN_V8.md): it takes the unfiltered fields. */
+    internal val srAligned: Boolean get() = ncnn?.aligned == true
     private var ncnnSize = 0 to 0
 
     // ---- wide search's AI 對齊 + colouring (functions: WideAlign.kt) ------------------

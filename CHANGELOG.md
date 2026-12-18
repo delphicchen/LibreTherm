@@ -78,6 +78,18 @@ Full notes and the APK for each version are in
 - First **LibreTherm Desktop** for Windows and Linux: plays `.mgt` recordings and shows / records
   Tiny1C / Tiny1B / Tiny2C live — see [Desktop app](#️-desktop-app-windows--linux--preview).
 
+## 2.17.24 — 2026-12-19
+- **Multi-frame SR v8c** (MAG160 and every 256×192 camera): the built-in super-resolution now
+  aligns the two frames before the current one to sub-pixel accuracy and reads them unfiltered,
+  together with the temporal filter's denoised frame, so the small shifts of a hand-held camera add
+  real detail instead of being averaged away (v7 hardly used its earlier frames). On a real MAG160
+  recording edges are about 6 % sharper than v7. The 256×192 cameras (Tiny family, TC001 …) get a
+  v8c of v6's size, so the NPU time stays as it was; the alignment adds a few ms per frame. Medium,
+  lite and micro are unchanged. Every trained model and its evaluation: sr_train/MODEL_HISTORY.md.
+- **Tiny1C manual FFC back to back**: the module refused any shutter within 4 s of the last one
+  (its "any shutter interval"), so the FFC button did nothing for a few seconds; LibreTherm now sets
+  it to 1 s when the stream starts — a run-time setting, not saved to the module (issue #70).
+
 ## 2.17.23 — 2026-12-17
 - **Picture controls stay at the top**: gain, the REC timer, rotate and mirror sit at the top of
   the picture area for every rotation. Where the picture leaves height to spare (it fills the
