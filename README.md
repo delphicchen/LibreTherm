@@ -216,6 +216,10 @@ needs a separate written licence; see [`LICENSE`](LICENSE). Third-party componen
 own terms ([`android2/THIRD_PARTY_NOTICES.md`](android2/THIRD_PARTY_NOTICES.md)). The Magnity /
 Elo SDK is proprietary and is neither licensed nor redistributed here.
 
+The trained AI models are covered too — in any format, and models fine-tuned, converted or
+distilled from them (see [`MODELS.md`](MODELS.md)). Each release lists the SHA-256 of the models
+it ships.
+
 Temperature readings are informational only; this is not a calibrated instrument.
 
 ## ⭐ Brought your camera back to life?
