@@ -139,6 +139,9 @@ def main() -> int:
     # burst: a v6 multi-frame model, fed the frame repeated (a still scene / stream start)
     ap.add_argument('--arch', default='srvgg', choices=['srvgg', 'burst', 'rrdb'])
     ap.add_argument('--key', default='params_ema')
+    ap.add_argument('--frames', type=int, default=0,
+                    help='v8 (PLAN_V8.md): the frame repeated this many times, the shift planes '
+                         'after them zero; 0 = repeat it into every input channel')
     ap.add_argument('--lr', default='datasets/val_mag160')
     ap.add_argument('--out', default='results/val')
     ap.add_argument('--delta', type=float, default=0.03,
@@ -165,7 +168,9 @@ def main() -> int:
     rows = []
     for f in files:
         lr, lo, hi = load_lr(f, with_range=True)
-        x = torch.from_numpy(np.repeat(lr[None], in_ch, 0)[None]).float().to(args.device)
+        k = args.frames if args.frames else in_ch
+        planes = np.concatenate([np.repeat(lr[None], k, 0), np.zeros((in_ch - k, *lr.shape), lr.dtype)])
+        x = torch.from_numpy(planes[None]).float().to(args.device)
         with torch.no_grad():
             y = net(x)[0].clamp(0, 1).mean(0).cpu().numpy()   # back to one channel
         r = analyse(lr, y, args.delta, args.nbhd)

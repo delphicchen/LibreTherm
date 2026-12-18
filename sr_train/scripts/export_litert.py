@@ -185,6 +185,11 @@ def main():
     ap.add_argument('--quant', nargs='*', default=['160x120'], help='sizes also given int8 / int16 models')
     ap.add_argument('--resize-real', action='store_true', help='MAG160 frames resized to each size (see the top)')
     ap.add_argument('--model-name', help='written into the .json as "model"')
+    ap.add_argument('--aligned', action='store_true',
+                    help='v8 (PLAN_V8.md): the input is F = (C + 2) / 3 frames + 2(F-1) shift planes; '
+                         'the check frames get zero planes (the app aligns before the network)')
+    ap.add_argument('--iir', action='store_true',
+                    help='v8c (with --aligned): an IIR frame in front — the check frames repeat the current one')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
 
@@ -202,7 +207,13 @@ def main():
         w, h = map(int, size.split('x'))
         if a.resize_real and size in a.quant:
             raise SystemExit('--resize-real is for fp32 sizes only: no calibration on resized frames')
-        data = real_inputs(a.calib, h, w, m.frames, a.resize_real)
+        ld = int(a.iir)
+        nf = (m.frames + 2 - ld) // 3 if a.aligned else m.frames
+        data = real_inputs(a.calib, h, w, nf, a.resize_real)
+        if ld:      # the app's IIR frame ≈ the current one (the dumps are already filtered)
+            data = [np.concatenate([x[..., :1], x], -1) for x in data]
+        if a.aligned:
+            data = [np.concatenate([x, np.zeros((h, w, m.frames - nf - ld), np.float32)], -1) for x in data]
         rng = np.random.default_rng(0)
         rng.shuffle(data)
         test, cal = data[:24], data[24:24 + 200]

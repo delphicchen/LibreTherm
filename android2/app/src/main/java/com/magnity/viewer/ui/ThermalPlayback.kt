@@ -91,19 +91,24 @@ class ThermalPlayback(private val reader: ThermalStream.Reader, val name: String
     private val lock = Mutex()
     private val denoise = TemporalDenoise()
     private val history = ArrayDeque<FloatArray>()
+    private val rawHistory = ArrayDeque<FloatArray>()   // v8: the unfiltered fields (PLAN_V8.md)
     private var filteredUpTo = -1
     private var filterKey: Any? = null
 
-    /** [t] through the denoiser into the history; returns it and the fields before it. */
-    private fun feed(t: FloatArray, dnOn: Boolean, strength: Float): Pair<FloatArray, List<FloatArray>> {
+    /** [t] through the denoiser into the history; returns it, the fields before it and (v8)
+     *  the unfiltered fields before it. */
+    private fun feed(t: FloatArray, dnOn: Boolean, strength: Float): Triple<FloatArray, List<FloatArray>, List<FloatArray>> {
         val shown = if (dnOn) {
             denoise.strength = strength
-            denoise.apply(t, 0).copyOf().also { if (denoise.lastSceneCut) history.clear() }
+            denoise.apply(t, 0).copyOf().also { if (denoise.lastSceneCut) { history.clear(); rawHistory.clear() } }
         } else t
         val before = history.toList()
+        val rawBefore = rawHistory.toList()
         history.addFirst(shown)
+        rawHistory.addFirst(t)
         while (history.size > HISTORY_MAX) history.removeLast()
-        return shown to before
+        while (rawHistory.size > HISTORY_MAX) rawHistory.removeLast()
+        return Triple(shown, before, rawBefore)
     }
 
     /** Decode and render frame [i] with [vm]'s look; file and pixel work stay off the main
@@ -126,14 +131,14 @@ class ThermalPlayback(private val reader: ThermalStream.Reader, val name: String
             }
             val key = dnOn to strength
             if (idx != filteredUpTo + 1 || key != filterKey) {
-                denoise.reset(); history.clear(); filterKey = key
+                denoise.reset(); history.clear(); rawHistory.clear(); filterKey = key
                 for (j in maxOf(0, idx - WARM_FRAMES) until idx) feed(reader.frame(j).temps, dnOn, strength)
             }
-            val (shown, before) = feed(t, dnOn, strength)
+            val (shown, before, rawBefore) = feed(t, dnOn, strength)
             filteredUpTo = idx
             // same auto range as the live view, so a capture looks like what was on screen
             val (lo, hi) = ImageOps.autoRange(shown, minSpan)
-            val bmp = vm.renderForPlayback(shown, w, h, lo, hi, before, lut)
+            val bmp = vm.renderForPlayback(shown, w, h, lo, hi, before, lut, t, rawBefore)
             Rendered(f.tMs, t, mn, mx, mnI, mxI, lo, hi, bmp)
         } }
         index = idx

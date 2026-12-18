@@ -213,7 +213,8 @@ def synth_burst(hr: torch.Tensor, kernel: torch.Tensor, opt: dict, gen=None, ker
     opt     the yml: `burst` (motion, IIR, …) and the `sensor_*` ranges
     gen     a torch.Generator for repeatable bursts (evaluation); None = global RNG
 
-    Returns (lq, gt): lq (b, N, h, w) display frames, current first; gt (b, 1, 4h, 4w)
+    Returns (lq, gt): lq (b, N, h, w) display frames, current first — with `burst.align`
+    (v8) followed by 2·(N−1) planes of each history frame's remaining shift; gt (b, 1, 4h, 4w)
     the current frame's scene with the same display stretch. Both lose `border_lr` field
     pixels (×4 for the GT) on each side, where older frames sampled outside the crop.
     """
@@ -313,21 +314,47 @@ def synth_burst(hr: torch.Tensor, kernel: torch.Tensor, opt: dict, gen=None, ker
     lr = lr * (1.0 + hit[:, None, None, None]
                * _uni(b, opt.get('sensor_gain', [0.0, 0.004]), gen, dev)[:, None, None, None] * gain)
 
+    # -- v8 (PLAN_V8.md): the app aligns the history to the current frame by its optical
+    # flow. Frame j shows the current frame's point p near p − t_j (rotation ignored, as the
+    # app's global shift does); the estimate gets the flow's error, each history frame moves
+    # by the whole pixels only — no resampling, so it keeps its own sub-pixel samples — and
+    # the remaining fraction (−0.5…0.5 px, x then y) goes to the network as two planes.
+    al = bo.get('align') or {}
+    frac = None
+    # v8c: the app's IIR runs on the frames as the sensor saw them, so it gets them unaligned
+    iir_ch = bool(bo.get('iir_channel', False))
+    lr_seq = lr
+    if al.get('enabled', False) and N > 1:
+        est = -t[:, :N] / 4.0 + _randn((b, N, 2), gen, dev) * float(al.get('flow_noise_px', 0.1))
+        whole = torch.round(est)
+        frac = (est - whole)[:, 1:].clone()                                     # (b, N-1, 2)
+        lr = lr.clone()
+        for i in range(b):
+            for k in range(1, N):
+                lr[i, k] = torch.roll(lr[i, k], shifts=(int(-whole[i, k, 1]), int(-whole[i, k, 0])),
+                                      dims=(0, 1))
+
     # -- the app's temporal IIR (TemporalDenoise.kt), oldest frame first ------------------
+    if not iir_ch:
+        lr_seq = lr                 # v6–v8b: the IIR (if any) sees the burst as fed to the net
     use_iir = (_rand((b,), gen, dev) < bo.get('iir_prob', 0.85)).float()[:, None, None]
     s_iir = _uni(b, bo.get('iir_strength', [0.5, 0.95]), gen, dev)[:, None, None] * use_iir
     k_iir = float(bo.get('iir_k', 3.0))
     sig_d = (sig * to_disp)[:, :, 0].clamp_min(1e-4)                           # (b, 1, 1)
-    hist = lr[:, L - 1]
+    hist = lr_seq[:, L - 1]
     shown = [None] * L
     shown[L - 1] = hist
     for i in range(L - 2, -1, -1):
-        f = lr[:, i]
+        f = lr_seq[:, i]
         q = ((f - hist) / (k_iir * sig_d)) ** 2
         wgt = torch.where(q >= 6.0, torch.zeros_like(q), s_iir * torch.exp(-q))
         hist = f + wgt * (hist - f)
         shown[i] = hist
-    lq = torch.stack(shown[:N], 1)                                              # (b, N, h, w)
+    if iir_ch:      # v8c: [the IIR's current frame, the N raw frames (aligned)]
+        lq = torch.cat([shown[0][:, None], lr[:, :N]], 1)                       # (b, 1+N, h, w)
+    else:
+        lq = torch.stack(shown[:N], 1)                                          # (b, N, h, w)
+    R0 = 1 if iir_ch else 0         # the first raw frame's channel
 
     # -- the display stretch of the current frame, on every frame and the GT -------------
     qs = torch.quantile(lq[:, 0].flatten(1), torch.tensor([0.01, 0.99], device=dev), dim=1)
@@ -340,15 +367,22 @@ def synth_burst(hr: torch.Tensor, kernel: torch.Tensor, opt: dict, gen=None, ker
     if N > 1:
         dup = (_rand((b,), gen, dev) < bo.get('dup_prob', 0.1))
         if dup.any():
-            lq[dup, 1:] = lq[dup, :1].expand(-1, N - 1, -1, -1)
+            lq[dup, R0 + 1:] = lq[dup, R0:R0 + 1].expand(-1, N - 1, -1, -1)
+            if frac is not None:
+                frac[dup] = 0
         cut = (_rand((b,), gen, dev) < bo.get('cut_prob', 0.05)) & ~dup
         if cut.any() and b > 1:
             other = torch.roll(torch.arange(b, device=dev), 1)
-            lq[cut, 1:] = lq[other[cut], 1:]
+            lq[cut, R0 + 1:] = lq[other[cut], R0 + 1:]
+            if frac is not None:
+                frac[cut] = 0
 
     if m > 0:
         lq = lq[..., m:h - m, m:w - m]
         gt = gt[..., 4 * m:H - 4 * m, 4 * m:W - 4 * m]
+    if frac is not None:            # v8: + (N−1)×(dx, dy) planes after the N frames
+        planes = frac.reshape(b, 2 * (N - 1), 1, 1).expand(-1, -1, *lq.shape[-2:])
+        lq = torch.cat([lq, planes], 1)
     return lq.contiguous(), gt.contiguous()
 
 
