@@ -137,6 +137,13 @@ class Tiny1Source(val device: UsbDevice) : ThermalSource {
         factoryTnr = readTnr()
         noteTnr("start")
         ffcAtStart = readFfc()
+        // Tiny1C: the module refuses any shutter — the FFC button too — within ANY_INTERVAL of
+        // the last one (4 s as shipped, #70); 1 s lets the button work back to back. A run-time
+        // property like the auto intervals below: not saved to the module's flash.
+        if (!tiny1b) runCatching {
+            cmd?.setPropAutoShutterParameter(CommonParams.PropAutoShutterParameter.SHUTTER_PROP_ANY_INTERVAL,
+                CommonParams.PropAutoShutterParameterValue.NumberType("1"))
+        }.onFailure { Log.w(TAG, "shutter any-interval", it) }
         ffcReads = "start " + ffcText(ffcAtStart) + if (tiny1b) "" else " · " + shutterGuards()
         if (tiny1b) {
             lastFfcNs = System.nanoTime()
