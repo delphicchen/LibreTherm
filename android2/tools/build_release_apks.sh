@@ -35,4 +35,5 @@ for a in "$out/LibreTherm-$v-arm64.apk" "$out/LibreTherm-$v-arm64-snapdragon.apk
     sh tools/sign_release.sh "$a" "$a.signed"
     mv "$a.signed" "$a"
 done
+sh tools/model_hashes.sh > "$out/model_sha256.md"   # paste into the release notes (LICENSE 4)
 ls -l "$out/LibreTherm-$v-arm64.apk" "$out/LibreTherm-$v-arm64-snapdragon.apk"

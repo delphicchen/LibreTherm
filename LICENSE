@@ -22,6 +22,18 @@ merge, publish and distribute the Software, subject to the following conditions:
    software owned by its respective vendors. It is neither licensed nor sublicensed
    here, and nothing in this licence grants any right to it.
 
+4. THE TRAINED MODELS ARE PART OF THE SOFTWARE. The neural-network models trained for this
+   project — their weights and graphs in any format (PyTorch checkpoints, ONNX, ncnn, TFLite,
+   compiled NPU binaries and the like), including the models under
+   `android2/app/src/main/assets/` except the third-party ones listed in
+   THIRD_PARTY_NOTICES.md — are covered by this licence, and so are models derived from them
+   by fine-tuning, pruning, quantisation, format conversion or distillation (training
+   another model on their outputs). Using any of them for a commercial purpose under
+   condition 1 requires a separate written licence. Pictures and recordings made with the
+   Software belong to whoever made them; the only limit on them is that they may not be used
+   to train a model for a commercial purpose without such a licence. MODELS.md lists the
+   models; every release lists the SHA-256 of the models it ships.
+
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
 INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
 PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE

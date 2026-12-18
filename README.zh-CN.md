@@ -195,6 +195,9 @@ Magnity **MAG-Mx / MAG-Cx** USB 热像仪（VID `0x833C`）硬件很好，但原
 （[`android2/THIRD_PARTY_NOTICES.md`](android2/THIRD_PARTY_NOTICES.md)）。Magnity / Elo SDK
 为专有软件，本项目不授权也不分发。
 
+训练出的 AI 模型同样适用：无论格式，也包括以其微调、转换或蒸馏而来的模型（见
+[`MODELS.md`](MODELS.md)）。每个版本的发布说明都会列出所附模型的 SHA-256。
+
 温度读数仅供参考，本软件并非经过校准的测量仪器。
 
 ## ⭐ 让你的热像仪复活了吗？
