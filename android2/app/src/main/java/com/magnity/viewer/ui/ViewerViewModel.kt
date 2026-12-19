@@ -121,7 +121,10 @@ class WideSrc(
     val px: IntArray, val w: Int, val h: Int, val cover: ByteArray?,
     val luma: RgbCamera.LumaFrame, val strength: Float,
     val zoom: Float, val dx: Float, val dy: Float, val rotation: Int, val view: Float,
-)
+) {
+    /** [px] as a Bitmap, for the GPU warp (present thread, made once). */
+    var bitmap: android.graphics.Bitmap? = null
+}
 
 /**
  * Live viewer state. Temperature comes from the factory SDK only — it reports absolute
@@ -1345,10 +1348,15 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         }
         // the CPU warp needs this frame's pixels: for the in-between frame now, and as the
         // next one's "previous"; the GPU's reads the bitmaps themselves. Wide search warps
-        // only the thermal picture (on the CPU), before the visible goes round it
+        // only the thermal picture, before the visible goes round it: on the GPU too, unless
+        // AI colouring's per-pixel coverage is on (the CPU then, [wideMid])
         val ws = res.wideSrc
         val bw = ws?.w ?: res.bitmap.width; val bh = ws?.h ?: res.bitmap.height
-        val gw = if (res.inset != null) null else gpuWarpNow(res.w, res.h, bw, bh)
+        val gw = when {
+            ws != null -> if (ws.cover == null) gpuWarpNow(res.w, res.h, bw, bh) else null
+            res.inset != null -> null
+            else -> gpuWarpNow(res.w, res.h, bw, bh)
+        }
         val px = when {
             ws != null -> ws.px
             res.inset != null || gw != null -> NO_PX
@@ -1372,7 +1380,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         if (why == null && prev != null) {
             val made: Boolean
             if (ws != null && pws != null) {
-                mid = wideMid(prev, pws, res, ws, field, px)
+                mid = if (gw != null && pws.cover == null) wideMidGpu(prev, pws, res, ws, field, gw)
+                      else wideMid(prev, pws, res, ws, field, px)
                 made = mid != null
             } else if (gw != null) {
                 made = interp.flowHalf(prev.field, field, res.w, res.h, res.scaleLoC,
@@ -1418,6 +1427,42 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         presPendingGen = gen
         presPending = presentExec.schedule({ flushPending() }, waitUs,
                                            java.util.concurrent.TimeUnit.MICROSECONDS)
+    }
+
+    /**
+     * [wideMid] with the thermal picture warped on the GPU (Android 13+): the visible frame of
+     * the moment in between alone (composeWide at strength 0: its grey and the outline) as the
+     * base, and the GPU draws the two thermal pictures, each moved half way along the flow,
+     * into the inset at the fusion strength — composeWide's mix. [FrameResult.bitmap] stays
+     * the previous real frame's, as for every GPU in-between frame.
+     */
+    private fun wideMidGpu(prev: Shown, pws: WideSrc, res: FrameResult, ws: WideSrc, field: FloatArray,
+                           gw: GpuWarp): FrameResult? = try {
+        if (!interp.flowHalf(prev.field, field, res.w, res.h, res.scaleLoC, res.scaleHiC, gw.buffer(res.w, res.h))) null
+        else {
+            val luma = rgbCamera.nearest((pws.luma.tNs + ws.luma.tNs) / 2) ?: ws.luma
+            val zoom = (pws.zoom + ws.zoom) / 2f
+            val dx = (pws.dx + ws.dx) / 2f
+            val dy = (pws.dy + ws.dy) / 2f
+            val n = luma.width * luma.height
+            if (wideMidBuf.size != n) wideMidBuf = IntArray(n)
+            val r = Fusion.composeWide(ws.px, ws.w, ws.h, luma.data, luma.width, luma.height,
+                                       0f, zoom, dx, dy, ws.rotation, ws.view, wideMidBuf, null)
+            val base = android.graphics.Bitmap.createBitmap(
+                r.pixels, r.width, r.height, android.graphics.Bitmap.Config.ARGB_8888)
+            fun bmp(s: WideSrc) = s.bitmap ?: android.graphics.Bitmap.createBitmap(
+                s.px, s.w, s.h, android.graphics.Bitmap.Config.ARGB_8888).also { s.bitmap = it }
+            val f = gw.frame(bmp(pws), bmp(ws), res.w, res.h)
+            val inset = android.graphics.RectF(r.rectL, r.rectT, r.rectL + r.rectW, r.rectT + r.rectH)
+            val win = Fusion.wideWindow(zoom, dx, dy, ws.view)
+            prev.fr.copy(
+                warp = GpuWarp.Frame(f.prev, f.cur, f.flow, base, inset, ws.strength.coerceIn(0f, 1f)),
+                inset = inset, wide = floatArrayOf(zoom, dx, dy, win[0], win[1], win[2]),
+                interpolated = true, wideSrc = null)
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "wide-search in-between frame on the GPU failed", e)
+        null
     }
 
     /** Present thread's wide-search output buffer for in-between frames (the Bitmap copies it). */

@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -102,6 +103,8 @@ internal val FG = Color(0xFFE6EDF3)
 internal val ACCENT = Color(0xFF58A6FF)
 internal val HOT = Color(0xFFF85149)
 internal val COLD = Color(0xFF3FB950)
+/** Wide search's inset outline (Fusion.composeWide draws the same in the CPU frames). */
+private val WIDE_OUTLINE = Color(0xFFE0E0E0)
 /** AF window / attention colour. */
 internal val WARN = Color(0xFFD6A93D)
 /** AF regions the HAL reports using (diagnostics, next to the requested [WARN] window). */
@@ -919,7 +922,22 @@ private fun ThermalImage(
         val dw = (dispW * g.z).roundToInt().toFloat(); val dh = (dispH * g.z).roundToInt().toFloat()
         val warp = fr.warp
         val gw = if (warp != null && android.os.Build.VERSION.SDK_INT >= 33) vm.gpuWarp else null
-        if (warp != null && gw != null) {
+        val wideBase = warp?.base; val wideInset = warp?.inset
+        if (warp != null && gw != null && wideBase != null && wideInset != null) {
+            // wide search's in-between frame: the visible base, then the thermal inset warped
+            // on the GPU at the fusion strength (Fusion.composeWide's mix), its outline on top
+            drawImage(wideBase.asImageBitmap(), dstOffset = IntOffset(dx.toInt(), dy.toInt()),
+                      dstSize = IntSize(dw.toInt(), dh.toInt()), filterQuality = FilterQuality.Low)
+            val ix = dx + wideInset.left * dw; val iy = dy + wideInset.top * dh
+            val iw = wideInset.width() * dw; val ih = wideInset.height() * dh
+            val line = dw / wideBase.width                       // one frame pixel, as composeWide's
+            clipRect(dx, dy, dx + dw, dy + dh) {
+                drawRect(ShaderBrush(gw.shader(warp, ix, iy, iw, ih)), topLeft = Offset(ix, iy),
+                         size = Size(iw, ih), alpha = warp.alpha)
+                drawRect(WIDE_OUTLINE, topLeft = Offset(ix + line / 2, iy + line / 2),
+                         size = Size(iw - line, ih - line), style = Stroke(line))
+            }
+        } else if (warp != null && gw != null) {
             // an in-between frame on the GPU: the two real frames, each sampled half-way
             // along the flow, straight into the same rect
             drawRect(ShaderBrush(gw.shader(warp, dx, dy, dw, dh)), topLeft = Offset(dx, dy), size = Size(dw, dh))
