@@ -37,9 +37,18 @@ g++ -std=c++17 -O2 -Wall -pthread -DFRAME_INTERP_SCALAR -o "$out/frame_interp_te
 "$out/frame_interp_test" ${BENCH:+bench} > "$out/fi_vector.txt"
 "$out/frame_interp_test_scalar" ${BENCH:+bench} > "$out/fi_plain.txt"
 if cmp -s "$out/fi_vector.txt" "$out/fi_plain.txt"; then
-    echo "frame_interp: vector warp = plain warp, $(wc -l < "$out/fi_vector.txt") cases"
+    echo "frame_interp: vector warp = plain warp, $(grep -vc '^flow' "$out/fi_vector.txt") cases"
 else
     echo "FAIL frame_interp: the vector warp differs from the plain one"
     diff "$out/fi_plain.txt" "$out/fi_vector.txt"
     exit 1
 fi
+# the flow's patch fits: the vector sums against the plain ones, within 0.01 field px — 0.1 in
+# the noisy case (c6), where an iteration's stop can flip (0.05 px seen, far under its noise)
+g++ -std=c++17 -O2 -Wall -pthread -DFRAME_INTERP_FLOW_SCALAR -o "$out/frame_interp_test_flowplain" frame_interp_test.cpp
+"$out/frame_interp_test_flowplain" > "$out/fi_flowplain.txt"
+paste -d' ' "$out/fi_vector.txt" "$out/fi_flowplain.txt" | awk '
+    $1 == "flow" { n++; d = $4 - $9; e = $5 - $10; if (d < 0) d = -d; if (e < 0) e = -e; if (e > d) d = e
+                   if (d > worst) worst = d; if (d > 0.01) over++; if (d > ($2 == "c6" ? 0.1 : 0.01)) bad++ }
+    END { printf "frame_interp: vector patch fits = plain within %.1e px (%d of %d flow samples over 0.01)\n", worst, over, n
+          if (bad) { print "FAIL frame_interp: the vector patch fits stray from the plain ones"; exit 1 } }'

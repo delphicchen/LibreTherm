@@ -6,6 +6,8 @@
 // many groups of 4 took the vector path, so a pass cannot come from never taking it, and the
 // warp's time on a 480×640 frame (bench). And the GPU warp's input (flowHalf): the flow and
 // the weights as half floats, each within half's rounding of the values the CPU warp uses.
+// And the flow itself, every 37th field pixel: run.sh compares it with the plain patch fits'
+// (-DFRAME_INTERP_FLOW_SCALAR) within a tolerance — the vector sums add in another order.
 // Run: sh run.sh   (host g++; no JNI)
 #define FRAME_INTERP_NO_JNI
 #define FRAME_INTERP_COUNT
@@ -92,6 +94,7 @@ int main(int argc, char** argv) {
     std::vector<float> f0, f1;
     std::vector<int32_t> d0, d1, out;
     for (const Case& c : cases) {
+        const int ci = (int)(&c - cases);
         field(c.w, c.h, {0.f, 0.f, 0.f, 1.f}, 1, c.noise, f0);
         field(c.w, c.h, c.m, 2, c.noise, f1);
         display(f0, c.w, c.h, c.W, c.H, d0);
@@ -111,6 +114,8 @@ int main(int argc, char** argv) {
             return 1;
         }
         std::printf("%-48s ok=%d hash=%016" PRIx64 "\n", c.name, oks[0] ? 1 : 0, hashes[0]);
+        for (size_t k = 0; k < (size_t)c.w * c.h; k += 37)
+            std::printf("flow c%d %zu %.6f %.6f\n", ci, k, ws.fx[k], ws.fy[k]);
         if (oks[0]) {
             // the half floats GpuWarp.kt gets, against the floats the CPU warp just used
             const size_t n = (size_t)c.w * c.h;

@@ -48,6 +48,20 @@ constexpr float REG = 2e-3f;          // Hessian regulariser (normalised units²
 constexpr float CONS_LO = 0.04f;      // half-way samples this close agree (share of range)
 constexpr float CONS_HI = 0.12f;      // this far apart: occlusion, use the newer frame
 constexpr float MIN_LEVEL_SIDE = 24.f;
+
+// The patch fits 4 pixels at a time, a patch row as two vectors (GCC / Clang vector extensions):
+// the samples and weights are the per-pixel code's, the patch sums add in another order, so the
+// flow differs from FRAME_INTERP_FLOW_SCALAR's in its last bits (desktop/native/tests). Both
+// builds of the warp test take this flow, so their bit-for-bit comparison still holds.
+#if defined(__GNUC__) && !defined(FRAME_INTERP_FLOW_SCALAR)
+#define FRAME_INTERP_FLOW_VEC 1
+typedef float fv4 __attribute__((vector_size(16)));
+typedef int32_t iv4 __attribute__((vector_size(16)));
+inline fv4 fload(const float* p) { fv4 v; std::memcpy(&v, p, sizeof v); return v; }
+inline void fstore(float* p, fv4 v) { std::memcpy(p, &v, sizeof v); }
+inline float fsum(fv4 v) { return (v[0] + v[1]) + (v[2] + v[3]); }
+static_assert(PATCH == 8, "a patch row is two vectors of 4");
+#endif
 // The pool's bands (patch fits, flow smoothing, the warp). The phone keeps to 4, its big
 // cores; a desktop CPU gains from up to 8 (the warp's long dependency chains leave room for
 // a second hyper-thread per core: 640×480 in 2.2 ms with 8 bands, 3.6 ms with 4).
@@ -117,8 +131,14 @@ void samplePatch(const Plane& img, int px, int py, float ux, float uy, float* ou
         for (int y = 0; y < PATCH; y++) {
             const float* r0 = img.d.data() + (size_t)(y0 + y) * img.w + x0;
             const float* r1 = r0 + img.w;
+#ifdef FRAME_INTERP_FLOW_VEC
+            for (int x = 0; x < PATCH; x += 4)
+                fstore(out + y * PATCH + x, w00 * fload(r0 + x) + w10 * fload(r0 + x + 1) +
+                                            w01 * fload(r1 + x) + w11 * fload(r1 + x + 1));
+#else
             for (int x = 0; x < PATCH; x++)
                 out[y * PATCH + x] = w00 * r0[x] + w10 * r0[x + 1] + w01 * r1[x] + w11 * r1[x + 1];
+#endif
         }
         return;
     }
@@ -194,27 +214,56 @@ void refine(const Plane& i0, const Plane& i1, std::vector<float>& fx, std::vecto
                 const float ux0 = ux, uy0 = uy;
                 // template mean, Hessian
                 float meanT = 0.f, hxx = REG, hxy = 0.f, hyy = REG;
+#ifdef FRAME_INTERP_FLOW_VEC
+                {
+                    fv4 sT{}, sxx{}, sxy{}, syy{};
+                    for (int y = py; y < py + PATCH; y++)
+                        for (int x = px; x < px + PATCH; x += 4) {
+                            const size_t k = (size_t)y * w + x;
+                            const fv4 t = fload(&i0.d[k]), a = fload(&gx[k]), b = fload(&gy[k]);
+                            sT += t; sxx += a * a; sxy += a * b; syy += b * b;
+                        }
+                    meanT = fsum(sT); hxx += fsum(sxx); hxy = fsum(sxy); hyy += fsum(syy);
+                }
+#else
                 for (int y = py; y < py + PATCH; y++)
                     for (int x = px; x < px + PATCH; x++) {
                         const size_t k = (size_t)y * w + x;
                         meanT += i0.d[k];
                         hxx += gx[k] * gx[k]; hxy += gx[k] * gy[k]; hyy += gy[k] * gy[k];
                     }
+#endif
                 meanT *= 1.f / (PATCH * PATCH);
                 const float det = hxx * hyy - hxy * hxy;
                 if (det <= 1e-12f) continue;
                 for (int it = 0; it < iters; it++) {
                     samplePatch(i1, px, py, ux, uy, warped);
                     float meanW = 0.f;
+                    float bx = 0.f, by = 0.f;
+#ifdef FRAME_INTERP_FLOW_VEC
+                    {
+                        fv4 sw{};
+                        for (int j = 0; j < PATCH * PATCH; j += 4) sw += fload(warped + j);
+                        meanW = fsum(sw) * (1.f / (PATCH * PATCH));
+                        fv4 sbx{}, sby{};
+                        for (int y = 0; y < PATCH; y++)
+                            for (int x = 0; x < PATCH; x += 4) {
+                                const size_t k = (size_t)(py + y) * w + (px + x);
+                                const fv4 r = (fload(warped + y * PATCH + x) - meanW) - (fload(&i0.d[k]) - meanT);
+                                sbx += fload(&gx[k]) * r; sby += fload(&gy[k]) * r;
+                            }
+                        bx = fsum(sbx); by = fsum(sby);
+                    }
+#else
                     for (float v : warped) meanW += v;
                     meanW *= 1.f / (PATCH * PATCH);
-                    float bx = 0.f, by = 0.f;
                     for (int y = 0; y < PATCH; y++)
                         for (int x = 0; x < PATCH; x++) {
                             const size_t k = (size_t)(py + y) * w + (px + x);
                             const float r = (warped[y * PATCH + x] - meanW) - (i0.d[k] - meanT);
                             bx += gx[k] * r; by += gy[k] * r;
                         }
+#endif
                     // inverse compositional: Δu = H⁻¹ b, u ← u − Δu
                     const float dx = (hyy * bx - hxy * by) / det;
                     const float dy = (hxx * by - hxy * bx) / det;
@@ -228,11 +277,23 @@ void refine(const Plane& i0, const Plane& i1, std::vector<float>& fx, std::vecto
                 // each of its pixels by its error there
                 samplePatch(i1, px, py, ux, uy, warped);
                 float* wt = ws.pwt.data() + p * PATCH * PATCH;
+#ifdef FRAME_INTERP_FLOW_VEC
+                for (int y = 0; y < PATCH; y++)
+                    for (int x = 0; x < PATCH; x += 4) {
+                        const size_t k = (size_t)(py + y) * w + (px + x);
+                        const fv4 d = fload(warped + y * PATCH + x) - fload(&i0.d[k]);
+                        const fv4 e = (fv4)((iv4)d & 0x7fffffff);
+                        const iv4 small = e < 0.01f;                  // std::max(e, 0.01f)
+                        const fv4 m = (fv4)((small & (iv4)((fv4){} + 0.01f)) | (~small & (iv4)e));
+                        fstore(wt + y * PATCH + x, 1.f / m);
+                    }
+#else
                 for (int y = 0; y < PATCH; y++)
                     for (int x = 0; x < PATCH; x++) {
                         const size_t k = (size_t)(py + y) * w + (px + x);
                         wt[y * PATCH + x] = 1.f / std::max(std::fabs(warped[y * PATCH + x] - i0.d[k]), 0.01f);
                     }
+#endif
                 ws.pux[p] = ux; ws.puy[p] = uy; ws.pok[p] = 1;
             }
         }
