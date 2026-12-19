@@ -137,14 +137,8 @@ class Tiny1Source(val device: UsbDevice) : ThermalSource {
         factoryTnr = readTnr()
         noteTnr("start")
         ffcAtStart = readFfc()
-        // Tiny1C: the module refuses any shutter — the FFC button too — within ANY_INTERVAL of
-        // the last one (4 s as shipped, #70); 1 s lets the button work back to back. A run-time
-        // property like the auto intervals below: not saved to the module's flash.
-        if (!tiny1b) runCatching {
-            cmd?.setPropAutoShutterParameter(CommonParams.PropAutoShutterParameter.SHUTTER_PROP_ANY_INTERVAL,
-                CommonParams.PropAutoShutterParameterValue.NumberType("1"))
-        }.onFailure { Log.w(TAG, "shutter any-interval", it) }
-        ffcReads = "start " + ffcText(ffcAtStart) + if (tiny1b) "" else " · " + shutterGuards()
+        ffcReads = "start " + ffcText(ffcAtStart) +
+                   if (tiny1b) "" else setAnyInterval().let { " · $it · " + shutterGuards() }
         if (tiny1b) {
             lastFfcNs = System.nanoTime()
             ffcTimer = thread(name = "tiny1b-ffc", isDaemon = true) {
@@ -276,6 +270,19 @@ class Tiny1Source(val device: UsbDevice) : ThermalSource {
             get(CommonParams.PropAutoShutterParameter.SHUTTER_PROP_PROTECT_SWITCH)
     } catch (t: Throwable) { "guards ?" }
 
+    /** Tiny1C: the module refuses any shutter — the FFC button too — within ANY_INTERVAL of
+     *  the last one (4 s as shipped, #70); 1 s lets the button work back to back. A run-time
+     *  property like the auto intervals: not saved to the module's flash. 2.17.24 still read
+     *  4 s after it (#74), so the SDK's answer goes into the Debug line, and it is written again
+     *  after the auto intervals in case those put it back. */
+    private fun setAnyInterval(): String = try {
+        val rc = cmd?.setPropAutoShutterParameter(CommonParams.PropAutoShutterParameter.SHUTTER_PROP_ANY_INTERVAL,
+            CommonParams.PropAutoShutterParameterValue.NumberType("1"))
+        "any←1 rc ${rc ?: "?"}"
+    } catch (t: Throwable) {
+        Log.w(TAG, "shutter any-interval", t); "any←1 ${t.javaClass.simpleName}"
+    }
+
     private fun ffcText(f: IntArray?) =
         f?.let { "auto ${if (it[0] != 0) "on" else "off"} ${it[1]}–${it[2]} s" } ?: "?"
 
@@ -306,7 +313,8 @@ class Tiny1Source(val device: UsbDevice) : ThermalSource {
                 seconds == 0 -> switch(false)
                 else -> seconds.coerceIn(5, 655).let { n -> span(n, n) && switch(true) }
             }
-            ffcReads = "start ${ffcText(ffcAtStart)} · set $seconds → ${ffcText(readFfc())} · " +
+            val any = setAnyInterval()
+            ffcReads = "start ${ffcText(ffcAtStart)} · set $seconds → ${ffcText(readFfc())} · $any · " +
                        shutterGuards()
             ok
         } catch (t: Throwable) {

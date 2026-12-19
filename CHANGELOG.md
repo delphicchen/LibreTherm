@@ -78,6 +78,13 @@ Full notes and the APK for each version are in
 - First **LibreTherm Desktop** for Windows and Linux: plays `.mgt` recordings and shows / records
   Tiny1C / Tiny1B / Tiny2C live — see [Desktop app](#️-desktop-app-windows--linux--preview).
 
+## 2.17.25 — 2026-12-19
+- **Tiny1C manual FFC, diagnostics** (#74): 2.17.24's 1 s "any shutter interval" did not take on a
+  tester's module (Debug still read 4 s). The value is now written again after the auto-FFC
+  intervals, and the Debug FFC line shows the module's answer (`any←1 rc …`), to tell a refused
+  write from one that is put back.
+- Debug: the SR line says `aligned+IIR` for the v8c models.
+
 ## 2.17.24 — 2026-12-19
 - **Multi-frame SR v8c** (MAG160 and every 256×192 camera): the built-in super-resolution now
   aligns the two frames before the current one to sub-pixel accuracy and reads them unfiltered,
