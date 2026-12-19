@@ -78,6 +78,13 @@ Full notes and the APK for each version are in
 - First **LibreTherm Desktop** for Windows and Linux: plays `.mgt` recordings and shows / records
   Tiny1C / Tiny1B / Tiny2C live — see [Desktop app](#️-desktop-app-windows--linux--preview).
 
+## 2.17.26 — 2026-12-20
+- **Less "sandy" noise when held still**: temporal denoise gets stronger once the picture stops
+  moving (flicker 37 → 24 mK on a low-contrast scene) and drops back the moment it moves, so pans
+  ghost no more than before.
+- **Faster** (NEON/SIMD): palette 3.2 → 1.1 ms, v8c alignment 5.6 → 2.6 ms, optical flow −15 %;
+  wide search's in-between frames are drawn on the GPU (Android 13+).
+
 ## 2.17.25 — 2026-12-19
 - **Tiny1C manual FFC, diagnostics** (#74): 2.17.24's 1 s "any shutter interval" did not take on a
   tester's module (Debug still read 4 s). The value is now written again after the auto-FFC
