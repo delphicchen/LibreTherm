@@ -18,6 +18,18 @@ else
     diff "$out/sr_plain.txt" "$out/sr_vector.txt"
     exit 1
 fi
+# v8 alignment: the vector Lucas–Kanade against the plain one — the same whole-pixel moves,
+# remainders within 1e-3 px (BENCH=1 also times it)
+g++ -std=c++17 -O2 -Wall -pthread -o "$out/v8_align_test" v8_align_test.cpp
+g++ -std=c++17 -O2 -Wall -pthread -DV8_ALIGN_SCALAR -o "$out/v8_align_test_scalar" v8_align_test.cpp
+"$out/v8_align_test" ${BENCH:+bench} > "$out/v8_vector.txt" || { cat "$out/v8_vector.txt"; exit 1; }
+"$out/v8_align_test_scalar" ${BENCH:+bench} > "$out/v8_plain.txt" || { cat "$out/v8_plain.txt"; exit 1; }
+tail -n 1 "$out/v8_vector.txt"
+paste -d' ' "$out/v8_vector.txt" "$out/v8_plain.txt" | awk '
+    $1 == "v8" { n++; d6 = $6 - $13; d7 = $7 - $14; if (d6 < 0) d6 = -d6; if (d7 < 0) d7 = -d7
+                 if ($5 != $12 || d6 > 1e-3 || d7 > 1e-3) { print "FAIL v8 vector vs plain: " $0; bad = 1 }
+                 if (d6 > worst) worst = d6; if (d7 > worst) worst = d7 }
+    END { if (bad) exit 1; printf "v8_align: vector = plain within %.1e px, %d frames\n", worst, n }'
 # frame interpolation: the vector warp against the plain per-pixel code, bit for bit
 # (BENCH=1 sh run.sh also times the warp of both)
 g++ -std=c++17 -O2 -Wall -pthread -o "$out/frame_interp_test" frame_interp_test.cpp

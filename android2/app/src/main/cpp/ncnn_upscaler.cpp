@@ -32,6 +32,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -63,19 +64,24 @@ struct Session {
 
 using namespace srcore;
 
-/** The range guard + palette over [POST_BANDS] row bands at once, as the desktop does
- *  (desktop/native/sr/ltsr_jni.cpp): ~3 ms of a 160×120 frame on one core. One pool for
- *  every session, so one run at a time ([g_post_mu]). */
+/** The SR's worker threads: the range guard + palette's row bands and v8's history frames.
+ *  One pool for every session, so one run at a time ([g_pool_mu]). */
 constexpr int POST_BANDS = 4;
-std::mutex g_post_mu;
+std::mutex g_pool_mu;
 
+RowPool& srPool() {
+    static RowPool* pool = new RowPool(POST_BANDS - 1);   // lives for the process, as frame_interp's
+    return *pool;
+}
+
+/** The range guard + palette over [POST_BANDS] row bands at once, as the desktop does
+ *  (desktop/native/sr/ltsr_jni.cpp): ~3 ms of a 160×120 frame on one core. */
 void postBands(Session* s, const float* o0, const float* o1, const float* o2, int w, int h,
                const jint* lut, jint* argb) {
-    static RowPool* pool = new RowPool(POST_BANDS - 1);   // lives for the process, as frame_interp's
     guardTaps(s, w);
     const int oh = h * 4;
-    std::lock_guard<std::mutex> lk(g_post_mu);
-    pool->run(POST_BANDS, [&](int i) {
+    std::lock_guard<std::mutex> lk(g_pool_mu);
+    srPool().run(POST_BANDS, [&](int i) {
         guardPaletteRows(s, o0, o1, o2, w, h, lut, argb, oh * i / POST_BANDS, oh * (i + 1) / POST_BANDS);
     });
 }
@@ -96,7 +102,9 @@ void prepAligned(Session* s, const float* field, int np, int F, int w, int h, fl
         if (c < np) normalise(field + c * n, (int)n, lo, inv, s->planar.data() + c * n, 1);
         else std::copy(s->planar.begin(), s->planar.begin() + n, s->planar.begin() + c * n);
     }
-    v8align::alignBurst(s->planar.data(), F, w, h, s->v8, s->frac.data());
+    std::lock_guard<std::mutex> lk(g_pool_mu);      // the history frames on the pool, one each
+    v8align::alignBurst(s->planar.data(), F, w, h, s->v8, s->frac.data(),
+                        [](int parts, const std::function<void(int)>& fn) { srPool().run(parts, fn); });
 }
 
 }  // namespace
