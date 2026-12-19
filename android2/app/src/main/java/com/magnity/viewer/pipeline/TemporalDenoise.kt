@@ -25,6 +25,13 @@ import kotlin.math.exp
  * history is dropped and σ is NOT updated from that frame. Otherwise the MAD sample taken
  * across the shutter inflates σ, k·σ then calls real motion "static", and the image
  * smears for a second or two after every FFC — the "blurry after shutter" report.
+ *
+ * Still camera (2.17.26, "sandy" low-contrast scenes held still): at k = 2 noise alone
+ * passes the motion test now and then, and those pixels jump back to the raw value —
+ * frame-to-frame flicker was only halved (76 → 37 mK on a real 1.6 °C scene). When under
+ * [STILL_SHARE] of the sample moves by more than [STILL_GATE] σ for [STILL_WAIT] frames,
+ * k ramps to [K_STILL] over [STILL_RAMP] frames (flicker 24 mK); the first frame that moves
+ * puts it back to k at once, so a pan ghosts exactly as before.
  */
 class TemporalDenoise {
     var strength = 0.85f      // max history weight in fully static areas
@@ -35,6 +42,7 @@ class TemporalDenoise {
     private var sigma = 0f
     private var frame = 0
     private var held = 0          // estimates in a row held back as motion
+    private var stillRun = 0      // frames in a row that look still
     private var sample = FloatArray(0)
     @Volatile private var resetPending = false
 
@@ -51,6 +59,11 @@ class TemporalDenoise {
         const val SIGMA_HOLD = 8
         const val CUT_SIGMA = 4f      // a sample pixel beyond this many σ counts as changed
         const val CUT_FRACTION = 0.5f // more than this share changed → scene cut
+        const val STILL_GATE = 3f     // a sample pixel beyond this many σ counts as moving…
+        const val STILL_SHARE = 0.02f // …and under this share of them is a still frame
+        const val STILL_WAIT = 8      // still frames before k starts to rise…
+        const val STILL_RAMP = 8      // …and frames to reach K_STILL
+        const val K_STILL = 3f
         val LUT = FloatArray(LUT_N) { exp(-(it.toFloat() / (LUT_N - 1)) * Q_MAX) }
     }
 
@@ -69,7 +82,7 @@ class TemporalDenoise {
         if (resetPending) { resetPending = false; avg = null }
         val a = avg
         if (a == null || a.size != f.size || key != this.key) {
-            this.key = key; sigma = 0f; frame = 0; held = 0
+            this.key = key; sigma = 0f; frame = 0; held = 0; stillRun = 0
             return f.copyOf().also { avg = it }
         }
 
@@ -77,16 +90,21 @@ class TemporalDenoise {
         val n = f.size / 16
         if (sigma > 0f && n > 0) {
             val lim = CUT_SIGMA * sigma
+            val limMove = STILL_GATE * sigma
             var changed = 0
+            var moving = 0
             for (i in 0 until n) {
                 val j = i * 16 + (i and 15)
-                if (abs(f[j] - a[j]) > lim) changed++
+                val d = abs(f[j] - a[j])
+                if (d > limMove) { moving++; if (d > lim) changed++ }
             }
             if (changed > n * CUT_FRACTION) {
                 f.copyInto(a)
                 lastSceneCut = true
+                stillRun = 0
                 return a
             }
+            stillRun = if (moving < n * STILL_SHARE) stillRun + 1 else 0
         }
 
         if (frame++ % 8 == 0) {
@@ -104,7 +122,8 @@ class TemporalDenoise {
             }
         }
 
-        val inv = 1f / (k * sigma)
+        val still = ((stillRun - STILL_WAIT).toFloat() / STILL_RAMP).coerceIn(0f, 1f)
+        val inv = 1f / ((k + (maxOf(k, K_STILL) - k) * still) * sigma)
         val lutScale = (LUT_N - 1) / Q_MAX
         val st = strength
         for (i in f.indices) {

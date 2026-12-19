@@ -62,6 +62,30 @@ class TemporalDenoiseTest {
     }
 
     @Test
+    fun panAfterALongStillStretchDoesNotGhost() {
+        // held still long enough for k to reach K_STILL, then a pan: the first frame that
+        // moves must put k back, so the pan's first frames ghost no more than usual
+        val rng = Random(4)
+        val td = TemporalDenoise()
+        var num = 0.0
+        var den = 0.0
+        val pos = { t: Int -> maxOf(0, t - 40).toFloat() }
+        for (t in 0 until 50) {
+            val out = td.apply(noisy(pos(t), 0.1f, rng), 1)
+            if (t <= 40) continue
+            val cur = clean(pos(t))
+            val prev = clean(pos(t - 1))
+            for (i in out.indices) {
+                val d = (prev[i] - cur[i]).toDouble()
+                num += (out[i] - cur[i]) * d
+                den += d * d
+            }
+        }
+        val share = num / den
+        assertTrue(share < PAN_LIMITS[0].second, "pan after stillness: %.3f of the previous frame left".format(share))
+    }
+
+    @Test
     fun newKeyStartsOver() {
         val rng = Random(3)
         val td = TemporalDenoise()
@@ -71,8 +95,9 @@ class TemporalDenoiseTest {
     }
 
     private companion object {
-        /** Share of the still noise left after 40 frames (2.17.6: ~62 % at k = 2). */
-        const val MAX_STILL_NOISE = 0.75
+        /** Share of the still noise left after 40 frames (2.17.6: ~62 % at k = 2; 2.17.26:
+         *  ~45 % with k rising to 3 once the frame is still). */
+        const val MAX_STILL_NOISE = 0.55
         /** Pan speed (px/frame) → most of the previous frame allowed in the output. Measured
          *  2026-12-13 on this scene: k = 2 (2.17.6) 0.30 / 0.11 / 0.03; k = 3 (before) 0.54 /
          *  0.24 / 0.09 — the limits sit between, so a return to the old ghosting fails. */
