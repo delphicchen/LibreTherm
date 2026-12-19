@@ -10,7 +10,11 @@ message(STATUS "ncnn from ${NCNN_DIR}")
 set(ncnn_DIR ${NCNN_DIR}/lib/cmake/ncnn)
 find_package(ncnn REQUIRED)
 
-add_library(magviewer_ncnn SHARED ncnn_upscaler.cpp ncnn_guided_sr.cpp ncnn_align_net.cpp frame_interp.cpp mobir_diag.cpp)
+add_library(magviewer_ncnn SHARED ncnn_upscaler.cpp ncnn_guided_sr.cpp ncnn_align_net.cpp frame_interp.cpp
+            fusion_wide.cpp mobir_diag.cpp)
+# Fusion.composeWide's loop must round as Kotlin does (Fusion.kt checks it bit for bit): ART never
+# fuses a multiply and an add into one, so neither may clang here
+set_source_files_properties(fusion_wide.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 # Optimise even in the debug variant: AGP's Debug build type passes no -O at all, so
 # clang built the per-frame input/palette loops at -O0 (post-processing measured 12 ms
 # on the phone). Target options land after the build-type flags, so this wins.
