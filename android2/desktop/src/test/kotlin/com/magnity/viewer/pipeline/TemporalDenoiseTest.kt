@@ -85,6 +85,56 @@ class TemporalDenoiseTest {
         assertTrue(share < PAN_LIMITS[0].second, "pan after stillness: %.3f of the previous frame left".format(share))
     }
 
+    /** A pan after a long still stretch; [mc] gives the denoiser the true shift (what the
+     *  native estimate gives on Android). Returns (share of the previous frame left, rms error
+     *  against the clean scene), over the pan's frames. */
+    private fun pan(mc: Boolean, speed: Int, estimate: (Int) -> Int = { speed }): Pair<Double, Double> {
+        val rng = Random(5)
+        val td = TemporalDenoise()
+        var t = 0
+        if (mc) td.motion = TemporalDenoise.MotionEstimator { _, _, _, _, out ->
+            out[0] = if (t > 40) estimate(t) else 0; out[1] = 0; true
+        }
+        val pos = { i: Int -> (speed * maxOf(0, i - 40)).toFloat() }
+        var num = 0.0; var den = 0.0; var err = 0.0; var cnt = 0
+        while (t < 70) {
+            val out = td.apply(noisy(pos(t), 0.1f, rng), 1, w, h)
+            if (t > 40) {
+                val cur = clean(pos(t))
+                val prev = clean(pos(t - 1))
+                // the scene moves left: the columns that came in at the right have no history
+                for (y in 0 until h) for (x in 0 until w - speed * 30) {
+                    val i = y * w + x
+                    val d = (prev[i] - cur[i]).toDouble()
+                    num += (out[i] - cur[i]) * d; den += d * d
+                    err += (out[i] - cur[i]).toDouble().let { it * it }; cnt++
+                }
+            }
+            t++
+        }
+        return num / den to sqrt(err / cnt)
+    }
+
+    @Test
+    fun motionCompensationAveragesAPan() {
+        for (speed in listOf(1, 2)) {
+            val (ghostOff, errOff) = pan(false, speed)
+            val (ghostOn, errOn) = pan(true, speed)
+            assertTrue(ghostOn < 0.03, "pan $speed px/frame, compensated: %.3f of the previous frame left".format(ghostOn))
+            assertTrue(errOn < 0.85 * errOff,
+                "pan $speed px/frame: error %.4f compensated vs %.4f not (ghost %.3f)".format(errOn, errOff, ghostOff))
+        }
+    }
+
+    @Test
+    fun aWrongEstimateDoesNotGhost() {
+        // the estimate 2 px off on every frame of a 1 px/frame pan: no worse than no compensation
+        val (ghostOff, errOff) = pan(false, 1)
+        val (ghostBad, errBad) = pan(true, 1) { -1 }
+        assertTrue(ghostBad < PAN_LIMITS[0].second, "wrong estimate: %.3f of the previous frame left".format(ghostBad))
+        assertTrue(errBad < 1.15 * errOff, "wrong estimate: error %.4f vs %.4f uncompensated (ghost %.3f)".format(errBad, errOff, ghostOff))
+    }
+
     @Test
     fun newKeyStartsOver() {
         val rng = Random(3)

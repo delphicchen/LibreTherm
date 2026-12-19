@@ -32,8 +32,25 @@ import kotlin.math.exp
  * [STILL_SHARE] of the sample moves by more than [STILL_GATE] σ for [STILL_WAIT] frames,
  * k ramps to [K_STILL] over [STILL_RAMP] frames (flicker 24 mK); the first frame that moves
  * puts it back to k at once, so a pan ghosts exactly as before.
+ *
+ * Moving camera (2.17.27, the sand came back as soon as the camera moved): with a [motion]
+ * estimator (Android: TnrMotion, v8_align's global shift) the history is first moved by whole
+ * pixels onto the current frame, so a pan is averaged like a still scene instead of followed
+ * pixel by pixel. While the history moves, the still test allows [STILL_SHARE_MOVED] (the
+ * sub-pixel remainder at edges) and k comes down over [STILL_EXIT] frames rather than at once;
+ * a mover in an unmoved frame still drops k at once. On a real 1.6 °C scene panned 1 px/frame:
+ * flicker 71 → ~50 mK and the last frame's ghost 19 → 1 %. No estimator (desktop, tests'
+ * default): exactly the behaviour above.
  */
 class TemporalDenoise {
+    /** The whole-pixel shift m with hist(p + m) ≈ cur(p) — the camera's own motion — into
+     *  out[0], out[1]; false = no trustworthy estimate (the history then stays where it is). */
+    fun interface MotionEstimator {
+        fun shift(cur: FloatArray, hist: FloatArray, w: Int, h: Int, out: IntArray): Boolean
+    }
+
+    /** Motion compensation, used when [apply] is given the frame's size. */
+    var motion: MotionEstimator? = null
     var strength = 0.85f      // max history weight in fully static areas
     var k = 2f                // motion sensitivity, in σ
 
@@ -43,6 +60,9 @@ class TemporalDenoise {
     private var frame = 0
     private var held = 0          // estimates in a row held back as motion
     private var stillRun = 0      // frames in a row that look still
+    private var still = 0f        // 0 → k, 1 → K_STILL
+    private val shiftOut = IntArray(2)
+    private var moveBuf = FloatArray(0)
     private var sample = FloatArray(0)
     @Volatile private var resetPending = false
 
@@ -64,6 +84,8 @@ class TemporalDenoise {
         const val STILL_WAIT = 8      // still frames before k starts to rise…
         const val STILL_RAMP = 8      // …and frames to reach K_STILL
         const val K_STILL = 3f
+        const val STILL_SHARE_MOVED = 0.06f // the still test's share while the history is moved
+        const val STILL_EXIT = 6      // frames for k to come down while the history is moved
         val LUT = FloatArray(LUT_N) { exp(-(it.toFloat() / (LUT_N - 1)) * Q_MAX) }
     }
 
@@ -77,15 +99,22 @@ class TemporalDenoise {
      * the next call and never modify it.
      * @param key anything that invalidates history when it changes (orientation, source)
      */
-    fun apply(f: FloatArray, key: Int): FloatArray {
+    fun apply(f: FloatArray, key: Int, w: Int = 0, h: Int = 0): FloatArray {
         lastSceneCut = false
         if (resetPending) { resetPending = false; avg = null }
         val a = avg
         if (a == null || a.size != f.size || key != this.key) {
-            this.key = key; sigma = 0f; frame = 0; held = 0; stillRun = 0
+            this.key = key; sigma = 0f; frame = 0; held = 0; stillRun = 0; still = 0f
             return f.copyOf().also { avg = it }
         }
 
+        val est = motion
+        var moved = false
+        if (est != null && w > 0 && w * h == f.size && est.shift(f, a, w, h, shiftOut) &&
+            (shiftOut[0] != 0 || shiftOut[1] != 0)) {
+            moveHistory(a, f, w, h, shiftOut[0], shiftOut[1])
+            moved = true
+        }
         // scene-cut check on the same sparse grid, every frame (~1/16 of the pixels)
         val n = f.size / 16
         if (sigma > 0f && n > 0) {
@@ -101,10 +130,15 @@ class TemporalDenoise {
             if (changed > n * CUT_FRACTION) {
                 f.copyInto(a)
                 lastSceneCut = true
-                stillRun = 0
+                stillRun = 0; still = 0f
                 return a
             }
-            stillRun = if (moving < n * STILL_SHARE) stillRun + 1 else 0
+            stillRun = if (moving < n * (if (moved) STILL_SHARE_MOVED else STILL_SHARE)) stillRun + 1 else 0
+        }
+        still = when {
+            stillRun == 0 -> if (moved) maxOf(still - 1f / STILL_EXIT, 0f) else 0f
+            still == 0f -> ((stillRun - STILL_WAIT).toFloat() / STILL_RAMP).coerceIn(0f, 1f)
+            else -> minOf(still + 1f / STILL_RAMP, 1f)
         }
 
         if (frame++ % 8 == 0) {
@@ -122,7 +156,6 @@ class TemporalDenoise {
             }
         }
 
-        val still = ((stillRun - STILL_WAIT).toFloat() / STILL_RAMP).coerceIn(0f, 1f)
         val inv = 1f / ((k + (maxOf(k, K_STILL) - k) * still) * sigma)
         val lutScale = (LUT_N - 1) / Q_MAX
         val st = strength
@@ -134,5 +167,21 @@ class TemporalDenoise {
             a[i] = v + w * (a[i] - v)
         }
         return a
+    }
+
+    /** a(p) ← a(p + m); what comes in from outside takes the current frame [f]. */
+    private fun moveHistory(a: FloatArray, f: FloatArray, w: Int, h: Int, mx: Int, my: Int) {
+        if (moveBuf.size != a.size) moveBuf = FloatArray(a.size)
+        a.copyInto(moveBuf)
+        val x0 = maxOf(0, -mx)
+        val x1 = minOf(w, w - mx)
+        for (y in 0 until h) {
+            val row = y * w
+            val ys = y + my
+            if (ys < 0 || ys >= h || x0 >= x1) { f.copyInto(a, row, row, row + w); continue }
+            if (x0 > 0) f.copyInto(a, row, row, row + x0)
+            moveBuf.copyInto(a, row + x0, ys * w + x0 + mx, ys * w + x1 + mx)
+            if (x1 < w) f.copyInto(a, row + x1, row + x1, row + w)
+        }
     }
 }

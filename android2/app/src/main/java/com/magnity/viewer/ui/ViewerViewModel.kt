@@ -49,6 +49,7 @@ import com.magnity.viewer.pipeline.SrDevice
 import com.magnity.viewer.pipeline.Palettes
 import com.magnity.viewer.pipeline.SrTier
 import com.magnity.viewer.pipeline.TemporalDenoise
+import com.magnity.viewer.pipeline.TnrMotion
 import com.magnity.viewer.usb.Gain
 import com.magnity.viewer.usb.Hik4117Source
 import com.magnity.viewer.usb.MagDeviceWrapper
@@ -1572,7 +1573,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         }
         t = lap(ST_IN, t)
 
-        oriented = temporal(oriented)
+        oriented = temporal(oriented, ow, oh)
         // the camera's own shutter (auto-FFC) or a jump of the whole scene: a multi-frame
         // upscaler must not mix the frames before it in either
         if (temporalDenoise && temporalFilter.lastSceneCut) srHistoryReset = true
@@ -2091,7 +2092,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
      *  an import takes effect without closing a net that is mid-inference. */
     @Volatile internal var ncnnReload = false
 
-    internal val temporalFilter = TemporalDenoise()
+    internal val temporalFilter = TemporalDenoise().apply { motion = TnrMotion }
     private val detailFilter = DetailEnhance()
 
     // auto range glide state (processing thread); snapped on each new stream
@@ -2106,11 +2107,12 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Motion-adaptive temporal IIR on the display field (history resets on orientation
-     *  change). The returned array is the filter's buffer — read-only. */
-    private fun temporal(field: FloatArray): FloatArray {
+     *  change; moved with the camera, [TnrMotion]). The returned array is the filter's buffer —
+     *  read-only. */
+    private fun temporal(field: FloatArray, w: Int, h: Int): FloatArray {
         if (!temporalDenoise) { temporalFilter.reset(); return field }
         temporalFilter.strength = temporalStrength
-        return temporalFilter.apply(field, rotation * 2 + (if (mirror) 1 else 0))
+        return temporalFilter.apply(field, rotation * 2 + (if (mirror) 1 else 0), w, h)
     }
 
     // ---- per-stage timing (both pipeline threads, each its own stages) -----------------------------------
