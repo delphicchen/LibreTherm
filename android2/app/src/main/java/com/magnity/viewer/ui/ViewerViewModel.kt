@@ -1908,7 +1908,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         srVulkan = u.vulkan && !u.npu
         srLabel = "SR ${srBackend(u)} · ${u.tier.name.lowercase()}" +
             (if (u.npu || u.fromFiles || u.tier != SrTier.FULL) "" else if (u.deep) " v7" else " v6") + " · " +
-            (if (u.frames > 1) "${u.frames}-frame ${if (u.aligned) "aligned " else ""}" else "${u.inChannels}-ch ") +
+            (if (u.frames > 1) "${u.frames}-frame ${if (u.iirLead) "aligned+IIR " else if (u.aligned) "aligned " else ""}" else "${u.inChannels}-ch ") +
             (if (u.fromFiles) "imported" else "built-in")
         srFrame = true
     }
