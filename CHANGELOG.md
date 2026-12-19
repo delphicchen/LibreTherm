@@ -78,6 +78,11 @@ Full notes and the APK for each version are in
 - First **LibreTherm Desktop** for Windows and Linux: plays `.mgt` recordings and shows / records
   Tiny1C / Tiny1B / Tiny2C live — see [Desktop app](#️-desktop-app-windows--linux--preview).
 
+## 2.17.27 — 2026-12-20
+- **Less noise and ghosting while the camera moves**: temporal denoise now shifts its history with
+  the camera, so a pan is averaged instead of smeared — less sand when you start moving, almost no
+  trail.
+
 ## 2.17.26 — 2026-12-20
 - **Less "sandy" noise when held still**: temporal denoise gets stronger once the picture stops
   moving (flicker 37 → 24 mK on a low-contrast scene) and drops back the moment it moves, so pans
