@@ -1,6 +1,7 @@
 // A fixed set of worker threads that run the row bands of one image job at a time: the
-// display frame interpolation's warp (frame_interp.cpp) and, on the desktop, the SR range
-// guard + palette (sr_core.h, desktop/native/sr). Shared by the phone and the desktop app.
+// display frame interpolation's warp (frame_interp.cpp) and the SR range
+// guard + palette (sr_core.h: ncnn_upscaler.cpp, desktop/native/sr). Shared by the phone and
+// the desktop app.
 #pragma once
 
 #include <condition_variable>

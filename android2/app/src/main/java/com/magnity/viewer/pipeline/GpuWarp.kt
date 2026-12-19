@@ -23,8 +23,11 @@ import java.nio.ByteOrder
  */
 @RequiresApi(33)
 class GpuWarp {
-    /** One in-between frame: the two real display frames and the flow between them. */
-    class Frame(val prev: Bitmap, val cur: Bitmap, val flow: Bitmap)
+    /** One in-between frame: the two real display frames and the flow between them. Wide
+     *  search: [prev] / [cur] are the thermal pictures, drawn into [inset] (normalised to
+     *  [base], the visible frame of the moment in between) at opacity [alpha]. */
+    class Frame(val prev: Bitmap, val cur: Bitmap, val flow: Bitmap,
+                val base: Bitmap? = null, val inset: android.graphics.RectF? = null, val alpha: Float = 1f)
 
     private val uiShader = RuntimeShader(SHADER)        // compiles here: throws if it cannot
     private val flows = arrayOfNulls<Bitmap>(3)          // in turn: never the one on screen

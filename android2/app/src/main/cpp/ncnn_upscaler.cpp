@@ -32,10 +32,13 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
+#include <mutex>
 #include <string>
 #include <vector>
 
 #include "net.h"
+#include "row_pool.h"
 #include "sr_core.h"
 #include "v8_align.h"
 
@@ -61,6 +64,28 @@ struct Session {
 
 using namespace srcore;
 
+/** The SR's worker threads: the range guard + palette's row bands and v8's history frames.
+ *  One pool for every session, so one run at a time ([g_pool_mu]). */
+constexpr int POST_BANDS = 4;
+std::mutex g_pool_mu;
+
+RowPool& srPool() {
+    static RowPool* pool = new RowPool(POST_BANDS - 1);   // lives for the process, as frame_interp's
+    return *pool;
+}
+
+/** The range guard + palette over [POST_BANDS] row bands at once, as the desktop does
+ *  (desktop/native/sr/ltsr_jni.cpp): ~3 ms of a 160×120 frame on one core. */
+void postBands(Session* s, const float* o0, const float* o1, const float* o2, int w, int h,
+               const jint* lut, jint* argb) {
+    guardTaps(s, w);
+    const int oh = h * 4;
+    std::lock_guard<std::mutex> lk(g_pool_mu);
+    srPool().run(POST_BANDS, [&](int i) {
+        guardPaletteRows(s, o0, o1, o2, w, h, lut, argb, oh * i / POST_BANDS, oh * (i + 1) / POST_BANDS);
+    });
+}
+
 /** aligned: 0 = frames as they come (v6/v7), 1 = v8 — F = (inCh + 2) / 3 raw frames, then
  *  2(F−1) shift planes; 2 = v8c — the IIR-denoised current frame first (also the skip), then
  *  F = (inCh + 1) / 3 raw frames and the planes. The fields come in that order. */
@@ -77,7 +102,9 @@ void prepAligned(Session* s, const float* field, int np, int F, int w, int h, fl
         if (c < np) normalise(field + c * n, (int)n, lo, inv, s->planar.data() + c * n, 1);
         else std::copy(s->planar.begin(), s->planar.begin() + n, s->planar.begin() + c * n);
     }
-    v8align::alignBurst(s->planar.data(), F, w, h, s->v8, s->frac.data());
+    std::lock_guard<std::mutex> lk(g_pool_mu);      // the history frames on the pool, one each
+    v8align::alignBurst(s->planar.data(), F, w, h, s->v8, s->frac.data(),
+                        [](int parts, const std::function<void(int)>& fn) { srPool().run(parts, fn); });
 }
 
 }  // namespace
@@ -255,7 +282,7 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativeRun(
     const float* o0 = out.channel(0);
     const float* o1 = oc >= 3 ? static_cast<const float*>(out.channel(1)) : nullptr;
     const float* o2 = oc >= 3 ? static_cast<const float*>(out.channel(2)) : nullptr;
-    guardPalette(s, o0, o1, o2, w, h, lut, argb.data());
+    postBands(s, o0, o1, o2, w, h, lut, argb.data());
     env->ReleaseIntArrayElements(jlut, lut, JNI_ABORT);
     env->SetIntArrayRegion(jout, 0, ow * oh, argb.data());
     const auto t3 = clock::now();
@@ -334,7 +361,7 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativePost(
     jfloat* net = env->GetFloatArrayElements(jnet, nullptr);
     jint* lut = env->GetIntArrayElements(jlut, nullptr);
     s->argb.resize((size_t)ow * oh);
-    guardPalette(s, net, nullptr, nullptr, w, h, lut, s->argb.data());
+    postBands(s, net, nullptr, nullptr, w, h, lut, s->argb.data());
     env->ReleaseIntArrayElements(jlut, lut, JNI_ABORT);
     env->ReleaseFloatArrayElements(jnet, net, JNI_ABORT);
     env->SetIntArrayRegion(jout, 0, ow * oh, s->argb.data());

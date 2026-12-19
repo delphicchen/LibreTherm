@@ -291,18 +291,61 @@ object Fusion {
             }
         }
 
-        // grayscale visible base — every pixel the phone camera captured — with the
-        // thermal inset blended in where its footprint lies; rows spread over cores
-        java.util.stream.IntStream.range(0, uh).parallel().forEach { y ->
-            val row = y * uw
+        // per-row tables likewise: the two sensor-index row parts, their weight, and the
+        // thermal row (its start, −1 outside the footprint)
+        val rowR0 = IntArray(uh); val rowR1 = IntArray(uh); val rowFy = FloatArray(uh); val rowT = IntArray(uh)
+        for (y in 0 until uh) {
             val v = (winT + (y + 0.5f) / uh * winS) * uh - 0.5f
             val v0 = v.toInt().coerceIn(0, uh - 1)
-            val r0 = rowPart(v0, rotation, lw, lh)
-            val r1 = rowPart((v0 + 1).coerceAtMost(uh - 1), rotation, lw, lh)
-            val fy = (v - v0).coerceIn(0f, 1f)
+            rowR0[y] = rowPart(v0, rotation, lw, lh)
+            rowR1[y] = rowPart((v0 + 1).coerceAtMost(uh - 1), rotation, lw, lh)
+            rowFy[y] = (v - v0).coerceIn(0f, 1f)
             val tyi = if (y < ys || y >= ye) -1
                       else ((((winT + (y + 0.5f) / uh * winS) - 0.5f - dy) * z + 0.5f) * th).toInt()
-            val trow = if (tyi in 0 until th) tyi * tw else -1
+            rowT[y] = if (tyi in 0 until th) tyi * tw else -1
+        }
+
+        // the pixels: native (FusionNative) once its first frame matched this Kotlin loop
+        val nat = FusionNative.state
+        if (nat >= 0 && FusionNative.wideRows(thermal, tw, luma, out, uw, uh, col0, col1, colF, tCol,
+                                              rowR0, rowR1, rowFy, rowT, s, alpha)) {
+            if (nat == 0) {
+                val ref = IntArray(uw * uh)
+                wideRows(thermal, tw, luma, ref, uw, uh, col0, col1, colF, tCol, rowR0, rowR1, rowFy, rowT, s, alpha)
+                FusionNative.verdict(ref.contentEquals(out))
+                if (!ref.contentEquals(out)) System.arraycopy(ref, 0, out, 0, ref.size)
+            }
+        } else {
+            wideRows(thermal, tw, luma, out, uw, uh, col0, col1, colF, tCol, rowR0, rowR1, rowFy, rowT, s, alpha)
+        }
+
+        // thin outline so the inset is findable at a glance
+        val frame = 0xFFE0E0E0.toInt()
+        if (ys < ye && xs < xe) {
+            for (x in xs until xe) {
+                if (y0 in 0 until uh) out[y0 * uw + x] = frame
+                if (y1 - 1 in 0 until uh) out[(y1 - 1) * uw + x] = frame
+            }
+            for (y in ys until ye) {
+                if (x0 in 0 until uw) out[y * uw + x0] = frame
+                if (x1 - 1 in 0 until uw) out[y * uw + x1 - 1] = frame
+            }
+        }
+        return WideResult(out, uw, uh, rectL, rectT, rectW, rectH)
+    }
+
+    /**
+     * [composeWide]'s pixels from its tables: the grayscale visible base — every pixel the
+     * phone camera captured — with the thermal inset blended in where its footprint lies;
+     * rows spread over cores. cpp/fusion_wide.cpp is the same loop, operation for operation.
+     */
+    private fun wideRows(thermal: IntArray, tw: Int, luma: ByteArray, out: IntArray, uw: Int, uh: Int,
+                         col0: IntArray, col1: IntArray, colF: FloatArray, tCol: IntArray,
+                         rowR0: IntArray, rowR1: IntArray, rowFy: FloatArray, rowT: IntArray,
+                         s: Float, alpha: ByteArray?) {
+        java.util.stream.IntStream.range(0, uh).parallel().forEach { y ->
+            val row = y * uw
+            val r0 = rowR0[y]; val r1 = rowR1[y]; val fy = rowFy[y]; val trow = rowT[y]
             for (x in 0 until uw) {
                 val c0 = col0[x]; val c1 = col1[x]; val fx = colF[x]
                 val top = (luma[r0 + c0].toInt() and 0xFF) * (1f - fx) + (luma[r0 + c1].toInt() and 0xFF) * fx
@@ -322,20 +365,6 @@ object Fusion {
                 }
             }
         }
-
-        // thin outline so the inset is findable at a glance
-        val frame = 0xFFE0E0E0.toInt()
-        if (ys < ye && xs < xe) {
-            for (x in xs until xe) {
-                if (y0 in 0 until uh) out[y0 * uw + x] = frame
-                if (y1 - 1 in 0 until uh) out[(y1 - 1) * uw + x] = frame
-            }
-            for (y in ys until ye) {
-                if (x0 in 0 until uw) out[y * uw + x0] = frame
-                if (x1 - 1 in 0 until uw) out[y * uw + x1 - 1] = frame
-            }
-        }
-        return WideResult(out, uw, uh, rectL, rectT, rectW, rectH)
     }
 
     /**

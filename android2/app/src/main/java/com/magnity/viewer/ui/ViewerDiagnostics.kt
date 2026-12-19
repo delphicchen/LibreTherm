@@ -32,6 +32,9 @@ internal fun ViewerViewModel.debugText(): String {
     sb.append("USB ${connectedUsb ?: "—"} · FPA ${lastFrame?.fpa}\n$status\n")
     STAGES.indices.forEach { i ->
         sb.append("%s %.1f".format(STAGES[i], stageMs[i]))
+        // wide search's pixel loop: native once its first frame matched Kotlin's (FusionNative)
+        if (i == 4 && fusionOn && fusionMode == com.magnity.viewer.pipeline.Fusion.Mode.SEARCH)
+            sb.append(when (com.magnity.viewer.pipeline.FusionNative.state) { 1 -> " native"; -1 -> " Kotlin"; else -> "" })
         sb.append(if (i == 3) "\n" else if (i < STAGES.size - 1) " · " else "")
     }
     if (srFrame) {

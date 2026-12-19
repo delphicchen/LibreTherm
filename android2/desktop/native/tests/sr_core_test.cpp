@@ -5,8 +5,11 @@
 // Run: sh run.sh   (host g++; no ncnn, no JNI)
 #include "../../../app/src/main/cpp/sr_core.h"
 
+#include <chrono>
+#include <cinttypes>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <random>
 #include <vector>
 
@@ -99,10 +102,46 @@ static void bandsGiveTheSameImage() {
     CHECK(whole == banded, "row bands differ from the single pass");
 }
 
-int main() {
+// The guard's output over odd and real sizes, 1- and 3-channel, with values past both ends of
+// the range (±inf too): printed as hashes, which run.sh compares with the same file built
+// with SR_CORE_SCALAR (the per-pixel code), bit for bit.
+static void guardHashes(bool bench) {
+    for (int w : {1, 2, 3, 5, 37, 160, 256}) {
+        const int h = std::max(1, w * 3 / 4), ow = w * 4, oh = h * 4;
+        auto x = field(w, h, 6 + w);
+        S s;
+        srcore::neighbourRange(x.data(), w, h, s.gmin, s.gmax);
+        std::vector<int> lut(256);
+        for (int i = 0; i < 256; i++) lut[i] = i * 65793;
+        std::vector<float> o0(ow * oh), o1(ow * oh), o2(ow * oh);
+        std::mt19937 r(7 + w);
+        std::uniform_real_distribution<float> u(-0.3f, 1.3f);
+        for (auto* v : {&o0, &o1, &o2}) for (auto& f : *v) f = u(r);
+        o0[0] = INFINITY; o0[ow * oh / 2] = -INFINITY; o0[ow * oh - 1] = INFINITY;
+        for (int rgb = 0; rgb < 2; rgb++) {
+            std::vector<int> out(ow * oh);
+            const float* p1 = rgb ? o1.data() : nullptr;
+            const float* p2 = rgb ? o2.data() : nullptr;
+            srcore::guardPalette(&s, o0.data(), p1, p2, w, h, lut.data(), out.data());
+            uint64_t hash = 1469598103934665603ull;
+            for (int v : out) hash = (hash ^ (uint32_t)v) * 1099511628211ull;
+            std::printf("guard %dx%d %s %016" PRIx64 "\n", w, h, rgb ? "rgb" : "mono", hash);
+            if (bench && (w == 160 || w == 256)) {
+                const int n = 200;
+                const auto t0 = std::chrono::steady_clock::now();
+                for (int i = 0; i < n; i++) srcore::guardPalette(&s, o0.data(), p1, p2, w, h, lut.data(), out.data());
+                const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / n;
+                std::fprintf(stderr, "bench guard %dx%d %s: %.3f ms (one thread)\n", w, h, rgb ? "rgb" : "mono", ms);
+            }
+        }
+    }
+}
+
+int main(int argc, char** argv) {
     neighbourRangeMatchesBruteForce();
     guardKeepsInventedHeatOut();
     bandsGiveTheSameImage();
+    guardHashes(argc > 1 && std::string(argv[1]) == "bench");
     std::printf(failures ? "%d FAILED\n" : "sr_core: all passed\n", failures);
     return failures ? 1 : 0;
 }
