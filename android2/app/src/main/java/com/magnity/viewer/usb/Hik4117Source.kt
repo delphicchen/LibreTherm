@@ -205,6 +205,12 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         private const val RESUME_WAIT_MS = 6_000L
         /** No stream temperature frame for this long: 2046 snapshots fill in until it is back. */
         private const val STALL_NS = 1_000_000_000L
+        /** No stream temperature frame for this long: commit the stream again ([maybeRecover])… */
+        private const val RECOVER_AFTER_NS = 2_000_000_000L
+        /** …at most this often… */
+        private const val RECOVER_EVERY_NS = 4_000_000_000L
+        /** …and keep 2046 off the control pipe for this long after it. */
+        private const val RECOVER_QUIET_NS = 1_500_000_000L
         /** Fast bulk failures in a row before the reader rests (an unplugged device). */
         private const val FAST_FAILS_REST = 20
         /** Temperature frames per second a stream must give to replace 2046. */
@@ -260,7 +266,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
     /** 2038 as it was before [goLive], put back on [stop]. */
     private var liveOrig: ByteArray? = null
     /** The stream [goLive] switched to: a test that finds nothing goes back to it. */
-    private var liveNow: Live? = null
+    @Volatile private var liveNow: Live? = null
     /** Temperature frames taken from the stream ([frmiTemps]). */
     @Volatile private var streamTemps = 0L
     @Volatile private var streamFps = 0f
@@ -293,6 +299,11 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
     @Volatile private var timeoutErrors = 0L       // the full 500 ms timeout
     /** The stream's last temperature frame (nanoTime), its gaps while live, and 2046 fill-ins. */
     @Volatile private var lastStreamNs = 0L
+    @Volatile private var recovers = 0            // stream recommits after a stall
+    @Volatile private var recoversBack = 0        // …after which the stream came back
+    @Volatile private var recoverPending = false
+    @Volatile private var lastRecoverNs = 0L
+    @Volatile private var quietUntilNs = 0L        // 2046 holds off until then
     @Volatile private var stalls = 0
     @Volatile private var longestGapMs = 0L
     @Volatile private var fillIns = 0L
@@ -342,6 +353,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         legacy2046 = 0; legacy2046Fixed = false; resyncs = 0
         streamLive = false; liveLabel = ""; liveOrig = null; liveNow = null; streamTemps = 0; streamFps = 0f
         fastErrors = 0; timeoutErrors = 0; lastStreamNs = 0; stalls = 0; longestGapMs = 0; fillIns = 0
+        recovers = 0; recoversBack = 0; recoverPending = false; lastRecoverNs = 0; quietUntilNs = 0
 
         say("HIK 4117 diagnostic · ${ThermalSources.idText(device)} · " +
             listOfNotNull(runCatching { device.manufacturerName }.getOrNull(),
@@ -459,6 +471,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         if (streamLive) {
             append("\nlive stream $liveLabel · %.1f temps/s · %d".format(streamFps, streamTemps))
             append("\n  gaps > 1 s: $stalls · longest %.1f s · 2046 fill-ins $fillIns".format(longestGapMs / 1000f))
+            if (recovers > 0) append(" · recover $recovers (back $recoversBack)")
             if (lastStreamNs != 0L && streamStalled())
                 append(" · STALLED %.1f s".format((System.nanoTime() - lastStreamNs) / 1e9f))
         }
@@ -867,7 +880,9 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
     private fun snapLoop() {
         var fails = 0
         while (snapping.get()) {
-            if (testing || (streamLive && !streamStalled())) { Thread.sleep(50); continue }
+            if (testing || (streamLive && !streamStalled()) || System.nanoTime() < quietUntilNs) {
+                Thread.sleep(50); continue
+            }
             val t0 = System.nanoTime()
             try {
                 val m = capture2046()
@@ -1189,6 +1204,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         var buf = ByteArray(bufSize)
         var fastRun = 0
         while (running.get()) {
+            maybeRecover(c)
             if (buf.size != bufSize) buf = ByteArray(bufSize)
             val t0 = System.nanoTime()
             val n = c.bulkTransfer(ep, buf, buf.size, 500)
@@ -1212,6 +1228,28 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
             if (n == buf.size) fullReads++
             onPayload(buf, n)
         }
+    }
+
+    /**
+     * The live stream has stopped (issues #78/#79: gaps of seconds to minutes with every bulk
+     * read failing at once, while the vendor's app keeps 30 fps on the same phone): commit the
+     * stream again and reset the streaming interface — what tb4117-uvc-android's watchdog does
+     * — rather than living on 2046 snapshots. 2046 stays off the control pipe meanwhile.
+     */
+    private fun maybeRecover(c: UsbDeviceConnection) {
+        val l = liveNow ?: return
+        val now = System.nanoTime()
+        if (!streamLive || testing || lastStreamNs == 0L || now - lastStreamNs < RECOVER_AFTER_NS ||
+            now - lastRecoverNs < RECOVER_EVERY_NS) return
+        lastRecoverNs = now
+        quietUntilNs = now + RECOVER_QUIET_NS
+        recovers++
+        recoverPending = true
+        val pr = commit(l.pick)
+        val vs = vsIf
+        val reset = vs != null && c.setInterface(vs)
+        if (recovers <= 3) say("stream stalled %.1f s → recommit %s, interface %s".format(
+            (now - lastStreamNs) / 1e9f, if (pr != null) "ok" else "failed", if (reset) "reset" else "not reset"))
     }
 
     /**
@@ -1259,6 +1297,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
                 if (gap * 1_000_000L > STALL_NS) stalls++
             }
             lastStreamNs = now
+            if (recoverPending) { recoverPending = false; recoversBack++ }
             tempLock.withLock { latestTemp = m }
             frameCount++; streamTemps++
             frameSignal.post()
