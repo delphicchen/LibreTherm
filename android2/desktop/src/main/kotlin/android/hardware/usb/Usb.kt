@@ -102,7 +102,44 @@ class UsbDeviceConnection internal constructor(private val dev: UsbDevice) {
     fun bulkTransfer(endpoint: UsbEndpoint, buffer: ByteArray, offset: Int, length: Int, timeout: Int): Int =
         if (h == 0L) -1 else LibUsb.bulk(h, endpoint.address, buffer, offset, length, timeout)
 
+    internal val queued = java.util.concurrent.LinkedBlockingDeque<UsbRequest>()
+    private var scratch = ByteArray(0)
+
+    /** The oldest queued [UsbRequest], read now as one blocking bulk read (no read-ahead on
+     *  the PC); a timeout leaves it queued, as on Android. */
+    fun requestWait(timeout: Long): UsbRequest? {
+        val r = queued.pollFirst() ?: run { Thread.sleep(minOf(timeout, 20L)); throw java.util.concurrent.TimeoutException() }
+        val b = r.buf ?: return r
+        val ep = r.ep ?: return r
+        if (scratch.size < b.remaining()) scratch = ByteArray(b.remaining())
+        val t0 = System.nanoTime()
+        val n = bulkTransfer(ep, scratch, b.remaining(), timeout.toInt())
+        if (n > 0) b.put(scratch, 0, n)
+        else if (n < 0 && System.nanoTime() - t0 >= timeout * 900_000L) {
+            queued.addFirst(r); throw java.util.concurrent.TimeoutException()
+        }
+        return r
+    }
+
     @Synchronized fun close() { if (h != 0L) { LibUsb.close(h); h = 0L } }
+}
+
+/** Android's asynchronous request; on the PC [UsbDeviceConnection.requestWait] runs them in turn. */
+class UsbRequest {
+    var clientData: Any? = null
+    internal var conn: UsbDeviceConnection? = null
+    internal var ep: UsbEndpoint? = null
+    internal var buf: java.nio.ByteBuffer? = null
+
+    fun initialize(connection: UsbDeviceConnection, endpoint: UsbEndpoint): Boolean {
+        conn = connection; ep = endpoint; return true
+    }
+    fun queue(buffer: java.nio.ByteBuffer?): Boolean {
+        val c = conn ?: return false
+        buf = buffer; c.queued.addLast(this); return true
+    }
+    fun cancel(): Boolean = conn?.queued?.remove(this) ?: false
+    fun close() { cancel(); conn = null }
 }
 
 /** Permission is the OS's business on the PC (udev rule, WinUSB): opening tells. */

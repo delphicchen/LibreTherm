@@ -18,6 +18,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.thread
 import kotlin.concurrent.withLock
 
 /**
@@ -144,6 +145,70 @@ class Tiny2cSource(val device: UsbDevice) : ThermalSource {
             throw RuntimeException("AC020 startVideoStream failed: $r")
         }
         Log.i(TAG, "stream started")
+        autoAtStart = readAuto()
+        ffcReads = "start " + autoText()
+        lastFfcNs = System.nanoTime()
+        ffcTimer = thread(name = "tiny2c-ffc", isDaemon = true) {
+            while (running.get()) {
+                try { Thread.sleep(1000) } catch (e: InterruptedException) { break }
+                val every = appFfcEvery
+                if (every > 0 && running.get() &&
+                    System.nanoTime() - lastFfcNs >= every * 1_000_000_000L) triggerFfc()
+            }
+        }
+    }
+
+    // ---- FFC interval (issue #81) ------------------------------------------------------
+    // The SDK's auto-FFC intervals carry no unit, so a chosen interval is run as an app timer
+    // of manual FFCs with the module's own auto FFC off; 原厂 puts back its state at start.
+    // Its intervals go into the Debug line, to learn their unit.
+
+    /** The chosen interval in s, run by [ffcTimer]; 0 = none. */
+    @Volatile private var appFfcEvery = 0
+    @Volatile private var lastFfcNs = 0L
+    @Volatile private var autoAtStart: Int? = null
+    @Volatile private var ffcReads = ""
+    private var ffcTimer: Thread? = null
+
+    override val hasFfcSchedule: Boolean get() = cmd != null
+
+    private fun readAuto(): Int? = try {
+        val v = IntArray(1)
+        if (cmd?.basicAutoFFCStatusGet(v) == IrcmdError.IRCMD_SUCCESS) v[0] else null
+    } catch (t: Throwable) { null }
+
+    /** "auto on · min 30 max 300 (range 1..655)" as the module answers. */
+    private fun autoText(): String = try {
+        val c = cmd
+        fun cur(p: CommonParams.AutoFFCParam): String {
+            val v = IntArray(1)
+            return if (c?.basicAutoFFCCurrentParamsGet(p, v) == IrcmdError.IRCMD_SUCCESS) "${v[0]}" else "?"
+        }
+        fun attr(p: CommonParams.AutoFFCParam): String {
+            val v = IntArray(8)
+            return if (c?.basicAutoFFCParamsAttributeGet(p, v) == IrcmdError.IRCMD_SUCCESS)
+                v.take(4).joinToString(",") else "?"
+        }
+        val st = readAuto()
+        "auto ${when (st) { null -> "?"; 0 -> "off"; else -> "on($st)" }} · " +
+            "min ${cur(CommonParams.AutoFFCParam.BASIC_AUTO_MIN_INTERVAL)} [${attr(CommonParams.AutoFFCParam.BASIC_AUTO_MIN_INTERVAL)}] " +
+            "max ${cur(CommonParams.AutoFFCParam.BASIC_AUTO_MAX_INTERVAL)} [${attr(CommonParams.AutoFFCParam.BASIC_AUTO_MAX_INTERVAL)}]"
+    } catch (t: Throwable) { "auto ? ${t.javaClass.simpleName}" }
+
+    override fun setFfcInterval(seconds: Int): Boolean {
+        val c = cmd ?: return false
+        appFfcEvery = if (seconds > 0) seconds.coerceIn(5, 655) else 0
+        lastFfcNs = System.nanoTime()
+        val on = if (seconds < 0) (autoAtStart ?: 1) != 0 else false
+        val ok = try {
+            c.basicAutoFFCStatusSet(if (on) CommonParams.AutoFFCStatus.AUTO_FFC_ENABLE
+                                    else CommonParams.AutoFFCStatus.AUTO_FFC_DISABLED) == IrcmdError.IRCMD_SUCCESS
+        } catch (t: Throwable) {
+            Log.e(TAG, "basicAutoFFCStatusSet failed", t); false
+        }
+        ffcReads = "set $seconds → ${autoText()} · app timer " + (if (appFfcEvery > 0) "$appFfcEvery s" else "off")
+        // the app timer runs even if the module refused to stop its own
+        return ok || appFfcEvery > 0
     }
 
     // what the SDK actually hands over, for [diag]: every callback (short ones included),
@@ -188,7 +253,8 @@ class Tiny2cSource(val device: UsbDevice) : ThermalSource {
     override fun diag(): String =
         "AC020 cb=$callbacks short=$shortFrames len=$lastLength (want ${TEMP_OFFSET + W * H * 2})\n" +
             "raw $rawLo..$rawHi (%.1f..%.1f °C) · Y $yLo..$yHi"
-                .format(rawLo / 64f - 273.15f, rawHi / 64f - 273.15f)
+                .format(rawLo / 64f - 273.15f, rawHi / 64f - 273.15f) +
+            (if (ffcReads.isNotEmpty()) "\nFFC $ffcReads" else "")
 
     override fun sensorTemp(): Int? = null
 
@@ -227,6 +293,7 @@ class Tiny2cSource(val device: UsbDevice) : ThermalSource {
     }
 
     override fun triggerFfc(): Boolean = try {
+        lastFfcNs = System.nanoTime()
         cmd?.basicFFCUpdate() == IrcmdError.IRCMD_SUCCESS
     } catch (e: Throwable) {
         Log.e(TAG, "basicFFCUpdate failed", e); false
@@ -234,6 +301,8 @@ class Tiny2cSource(val device: UsbDevice) : ThermalSource {
 
     override fun stop() {
         running.set(false)
+        ffcTimer?.interrupt()
+        ffcTimer = null
         engine?.let { eng ->
             runCatching {
                 eng.setIrFrameCallback(null)

@@ -8,10 +8,12 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.hardware.usb.UsbRequest
 import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Calendar
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
@@ -213,6 +215,10 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         private const val RECOVER_QUIET_NS = 1_500_000_000L
         /** Fast bulk failures in a row before the reader rests (an unplugged device). */
         private const val FAST_FAILS_REST = 20
+        /** Bulk reads kept queued (issue #80): the camera always has somewhere to send. */
+        private const val BULK_QUEUE = 4
+        /** A rate shown in Debug reads 0 once its frames have stopped this long. */
+        private const val RATE_STALE_NS = 1_500_000_000L
         /** Temperature frames per second a stream must give to replace 2046. */
         private const val LIVE_MIN_FPS = 2f
 
@@ -312,6 +318,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
     @Volatile private var lastFrameKind = "—"
     @Volatile private var lastFrameHead = ByteArray(0)
     @Volatile private var videoFps = 0f
+    @Volatile private var lastVideoNs = 0L
     private var frame = ByteArray(1 shl 16)
     private var frameLen = 0
     private var frameFid = -1
@@ -347,7 +354,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         synchronized(report) { report.setLength(0) }
         formats.clear(); xuUnits.clear(); vcIf = null; vsIf = null; epIn = null
         payloads = 0; bytesIn = 0; badHeaders = 0; fullReads = 0; bulkErrors = 0
-        videoFrames = 0; lastFrameLen = 0; lastFrameKind = "—"; videoFps = 0f
+        videoFrames = 0; lastFrameLen = 0; lastFrameKind = "—"; videoFps = 0f; lastVideoNs = 0L
         frameCount = 0; snapErrors = 0; snapError = null; snapMs = 0f
         tempsDead = false; lastJpeg = null; jpegSeq = 0; way = LEGACY_WAYS[0]
         legacy2046 = 0; legacy2046Fixed = false; resyncs = 0
@@ -462,14 +469,18 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
     override fun videoFrame(): android.graphics.Bitmap? =
         lastJpeg?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
 
+    /** [rate] while its frames still come, else 0 (it is only updated when one arrives). */
+    private fun fresh(rate: Float, lastNs: Long): Float =
+        if (lastNs == 0L || System.nanoTime() - lastNs > RATE_STALE_NS) 0f else rate
+
     override fun diag(): String = buildString {
         append("HIK $speed · video %.1f fps · %s · %d B"
-            .format(videoFps, lastFrameKind.substringBefore(" · "), lastFrameLen))
+            .format(fresh(videoFps, lastVideoNs), lastFrameKind.substringBefore(" · "), lastFrameLen))
         append("\n2046 %.0f ms/frame · ok=%d err=%d".format(snapMs, frameCount, snapErrors))
         snapError?.let { append(" · ").append(it.take(60)) }
         if (matrixInfo.isNotEmpty()) append("\nmatrix $matrixInfo")
         if (streamLive) {
-            append("\nlive stream $liveLabel · %.1f temps/s · %d".format(streamFps, streamTemps))
+            append("\nlive stream $liveLabel · %.1f temps/s · %d".format(fresh(streamFps, lastStreamNs), streamTemps))
             append("\n  gaps > 1 s: $stalls · longest %.1f s · 2046 fill-ins $fillIns".format(longestGapMs / 1000f))
             if (recovers > 0) append(" · recover $recovers (back $recoversBack)")
             if (lastStreamNs != 0L && streamStalled())
@@ -1189,7 +1200,8 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         if (ctl(REQ_IN, GET_CUR, VS_PROBE, vs, cur) < 0) return@withLock null
         if (ctl(REQ_OUT, SET_CUR, VS_COMMIT, vs, cur) < 0) return@withLock null
         // one bulk read must hold a whole payload, or the next read starts mid-payload
-        bufSize = (le32(cur, 22) + 512).coerceIn(1 shl 16, 1 shl 20)
+        // (whole 512-byte packets: a payload filling the read exactly would run into the next)
+        bufSize = ((le32(cur, 22) + 1023) / 512 * 512).coerceIn(1 shl 16, 1 shl 20)
         maxFrame = le32(cur, 18)
         cur
     }
@@ -1198,9 +1210,80 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         "fmt=${p[2].toInt() and 0xff} frame=${p[3].toInt() and 0xff} interval=${le32(p, 4)} " +
             "maxFrame=${le32(p, 18)} maxPayload=${le32(p, 22)}"
 
+    /**
+     * Reads the stream with [BULK_QUEUE] requests always queued (issue #80: one blocking read
+     * at a time left the camera nowhere to send while a payload was parsed or the thread
+     * paused, and its stream then stopped for seconds to minutes, while the vendor's app,
+     * reading ahead, kept 30 fps). Payloads still come back in order, one per request.
+     */
     private fun readLoop() {
         val c = conn ?: return
         val ep = epIn ?: return
+        val reqs = ArrayList<UsbRequest>()
+        val idle = ArrayList<UsbRequest>()
+        var arr = ByteArray(bufSize)
+        fun queue(r: UsbRequest): Boolean {
+            var b = r.clientData as ByteBuffer
+            if (b.capacity() != bufSize) { b = ByteBuffer.allocateDirect(bufSize); r.clientData = b }
+            b.clear()
+            return r.queue(b)
+        }
+        try {
+            repeat(BULK_QUEUE) {
+                val r = UsbRequest()
+                if (r.initialize(c, ep)) {
+                    r.clientData = ByteBuffer.allocateDirect(bufSize)
+                    reqs += r
+                    if (!queue(r)) idle += r
+                } else r.close()
+            }
+            if (reqs.isEmpty()) { say("bulk: no request queue — one read at a time"); readLoopSync(c, ep); return }
+            var fastRun = 0
+            while (running.get()) {
+                maybeRecover(c)
+                if (idle.isNotEmpty()) idle.removeAll { queue(it) }
+                if (idle.size == reqs.size) { Thread.sleep(20); continue }
+                val r = try { c.requestWait(500) } catch (_: TimeoutException) {
+                    bulkErrors++; timeoutErrors++; fastRun = 0; continue
+                }
+                if (r == null || r.clientData !is ByteBuffer) {
+                    bulkErrors++; fastErrors++
+                    if (++fastRun >= FAST_FAILS_REST) Thread.sleep(20)
+                    continue
+                }
+                val b = r.clientData as ByteBuffer
+                val n = b.position()
+                if (n > 0) {
+                    if (arr.size < n) arr = ByteArray(maxOf(n, bufSize))
+                    b.flip(); b.get(arr, 0, n)
+                }
+                if (!queue(r)) idle += r           // back in the queue before parsing
+                if (n <= 0) {
+                    // a failed request comes back empty at once: rest only when they keep coming
+                    // (an unplugged device), so a single failure mid-stream loses no time
+                    bulkErrors++; fastErrors++
+                    if (++fastRun >= FAST_FAILS_REST) Thread.sleep(20)
+                    continue
+                }
+                fastRun = 0
+                payloads++; bytesIn += n
+                if (n == b.capacity()) fullReads++
+                onPayload(arr, n)
+            }
+        } finally {
+            for (r in reqs) r.cancel()
+            // collect the cancelled requests before freeing them
+            var left = reqs.size - idle.size
+            while (left > 0) {
+                val r = try { c.requestWait(100) } catch (_: TimeoutException) { null } ?: break
+                if (r in reqs) left--
+            }
+            for (r in reqs) r.close()
+        }
+    }
+
+    /** One blocking read at a time: only when no request could be set up. */
+    private fun readLoopSync(c: UsbDeviceConnection, ep: UsbEndpoint) {
         var buf = ByteArray(bufSize)
         var fastRun = 0
         while (running.get()) {
@@ -1213,8 +1296,6 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
                 val ns = System.nanoTime() - t0
                 if (ns < 5_000_000L) {
                     fastErrors++
-                    // an unplugged device fails at once, again and again: only then rest; a
-                    // single failure mid-stream is read past at once (a pause loses frames)
                     if (++fastRun >= FAST_FAILS_REST) Thread.sleep(20)
                 } else {
                     if (ns >= 450_000_000L) timeoutErrors++
@@ -1290,6 +1371,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         if (lastFrameKind == "JPEG") { lastJpeg = frame.copyOf(n); jpegSeq++; frameSignal.post() }
         videoFrames++
         val now = System.nanoTime()
+        lastVideoNs = now
         if (lastFrameKind.startsWith("FRMI")) frmiTemps(frame, n, findFrmi(frame, n))?.let { m ->
             if (streamLive && !testing && lastStreamNs != 0L) {
                 val gap = (now - lastStreamNs) / 1_000_000L
