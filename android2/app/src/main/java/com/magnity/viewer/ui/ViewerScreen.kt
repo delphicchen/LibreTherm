@@ -1855,14 +1855,16 @@ private fun WizardCapture(vm: ViewerViewModel, step: Int, n: Int) {
         onDismiss = { dlg = false })
 }
 
-/** FFC now. On a Tiny1C / 1B a split button: the right part shows the module's auto-FFC
- *  interval and opens its menu, like the SR button (issue #53; was in the drawer). */
+/** FFC now. On a Tiny1C / 1B / 2C a split button: the right part shows the module's auto-FFC
+ *  interval and opens its menu, like the SR button (issue #53; was in the drawer; 2C #83). */
+private val FFC_MENU_KINDS = setOf("tiny1c", "tiny1b", "tiny2c")
+
 @Composable
 private fun FfcButton(vm: ViewerViewModel) {
     // busy shows as disabled (dimmed), not as "…": a wider label pushed the row (issue #57)
     val label = stringResource(R.string.ffc)
     val enabled = vm.connected && !vm.ffcBusy
-    if (vm.cameraKind != "tiny1c" && vm.cameraKind != "tiny1b") {
+    if (vm.cameraKind !in FFC_MENU_KINDS) {
         Button(onClick = { vm.doFfc() }, enabled = enabled,
                modifier = Modifier.height(ACTION_H), contentPadding = PaddingValues(horizontal = 14.dp)) {
             Text(label, maxLines = 1, softWrap = false)
