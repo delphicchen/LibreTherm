@@ -33,7 +33,7 @@ data class Look(
     /** The device for [sr]: ThermalSr.AUTO, ThermalSr.CPU or a Vulkan GPU's index. */
     val srGpu: Int = ThermalSr.AUTO,
     /** Which model: ThermalSr.AUTO_MODEL — the sharpest that keeps up ([Renderer.srBudgetMs]) —
-     *  or one of ThermalSr.MODELS (v7 sharpest … v6l lightest). */
+     *  or one of ThermalSr.MODELS (v8 sharpest … v6l lightest). */
     val srModel: String = ThermalSr.AUTO_MODEL,
     /** Read at [emissivity] (and [reflected] °C surroundings) instead of the file's or the
      *  camera's own ε — converted here, nothing is sent to the camera (Emissivity). */
@@ -83,8 +83,9 @@ class Renderer {
     private var filteredFrom: Any? = null
 
     /** Thermal SR: the session (made on first use, again when the device changes), why it
-     *  can't run, and the fields before this one for a multi-frame model, newest first —
-     *  dropped on a seek, a new source or a scene cut, as the phone does. */
+     *  can't run, and the fields before this one for a multi-frame model, newest first: as drawn
+     *  (v6), and unfiltered (v8) — dropped on a new source or a scene cut and rebuilt after a
+     *  seek, as the phone does. */
     private var sr: ThermalSr.Session? = null
     /** AUTO quality's time per frame for SR, ms: 75 % of the source's frame period (Player);
      *  the model AUTO picked for it and the budget it was picked at. */
@@ -95,6 +96,8 @@ class Renderer {
     private var srFailed: String? = null
     private var srFailedFor = ""
     private val srHistory = ArrayDeque<FloatArray>()
+    private val rawHistory = ArrayDeque<FloatArray>()
+    private var srHistoryDde = false           // [srHistory] holds DDE's fields
     private var srLast = -2
     private var srFrom: Any? = null
 
@@ -126,10 +129,15 @@ class Renderer {
         val idx = index.coerceIn(0, f.frameCount - 1)
         val fr = f.frame(idx)
         val turned = orientationChanged(look)
-        if (look.denoise && (idx != filteredUpTo + 1 || f !== filteredFrom || turned)) {
-            denoise.reset(); dde.reset()
-            for (j in maxOf(0, idx - WARM_FRAMES) until idx)
-                denoise.apply(orient(withEmissivity(f.frame(j).temps, f.emissivity, look), f.width, f.height, look), 0)
+        val filterGap = look.denoise && (idx != filteredUpTo + 1 || f !== filteredFrom)
+        if (filterGap || turned || idx != srLast + 1 || f !== srFrom) {
+            denoise.reset(); dde.reset(); clearHistory()
+            for (j in maxOf(0, idx - (if (look.denoise) WARM_FRAMES else SR_HISTORY)) until idx) {
+                val t = orient(withEmissivity(f.frame(j).temps, f.emissivity, look), f.width, f.height, look)
+                val shown = filter(t, look)
+                pushHistory(t, if (look.dde) null else shown, look)
+            }
+            srFrom = f; srLast = idx - 1
         }
         filteredUpTo = if (look.denoise) idx else -2
         filteredFrom = f
@@ -157,9 +165,26 @@ class Renderer {
         if (key == orientedAs) return false
         val first = orientedAs < 0
         orientedAs = key
-        srHistory.clear()
+        clearHistory()
         rangeGlide.snap()
         return !first
+    }
+
+    private fun clearHistory() { srHistory.clear(); rawHistory.clear() }
+
+    /** [t] through the denoiser (its own copy); a scene cut drops the SR history. */
+    private fun filter(t: FloatArray, look: Look): FloatArray =
+        if (look.denoise) denoise.apply(t, 0).copyOf().also { if (denoise.lastSceneCut) clearHistory() } else t
+
+    /** A frame joins the SR history: [raw], and [disp] as drawn (null: not known). DDE on / off
+     *  changes what the drawn fields are, so they never mix. */
+    private fun pushHistory(raw: FloatArray, disp: FloatArray?, look: Look) {
+        if (srHistoryDde != look.dde) { srHistory.clear(); srHistoryDde = look.dde }
+        rawHistory.addFirst(raw.copyOf())
+        while (rawHistory.size > SR_HISTORY) rawHistory.removeLast()
+        if (disp == null) return
+        srHistory.addFirst(disp.copyOf())
+        while (srHistory.size > SR_HISTORY) srHistory.removeLast()
     }
 
     /** The SR session for [look]'s device, or null with the reason left in [srFailed]. */
@@ -237,7 +262,10 @@ class Renderer {
             if (v < mn) { mn = v; mnI = p }
             if (v > mx) { mx = v; mxI = p }
         }
-        val shown = if (look.denoise) denoise.apply(t, 0).copyOf() else t
+        // a slow SR skips a camera's frames: a few missing ones are no new scene
+        if (from !== srFrom || idx - srLast !in 1..LIVE_GAP) clearHistory()
+        srFrom = from; srLast = idx
+        val shown = filter(t, look)
         val (lo, hi) = if (look.auto) {
             val (tLo, tHi) = ImageOps.autoRange(shown, MIN_SPAN)
             if (glide) {
@@ -256,17 +284,22 @@ class Renderer {
         } else look.gamma
         val lut0 = Palettes.lut(look.palette, gamma)
         var srNote = ""
+        val rawBefore = rawHistory.toList()
+        val drawnBefore = if (srHistoryDde == look.dde) srHistory.toList() else emptyList()
+        pushHistory(t, disp, look)
         if (look.sr) {
-            if (from !== srFrom || idx != srLast + 1 || (look.denoise && denoise.lastSceneCut)) srHistory.clear()
-            srFrom = from; srLast = idx
             val session = srSession(look)
             if (session != null) {
                 val c0 = System.nanoTime()
-                val out = runCatching { session.run(disp, srHistory, w, h, lo, hi, lut0) }
+                // v8 takes the unfiltered fields (and the denoised one in front); with DDE the
+                // drawn field alone, standing in for the others, as on the phone
+                val v8 = session.model.aligned
+                val out = runCatching {
+                    if (v8 && !look.dde) session.run(t, rawBefore, w, h, lo, hi, lut0, lead = shown)
+                    else session.run(disp, if (v8) emptyList() else drawnBefore, w, h, lo, hi, lut0)
+                }
                 out.onSuccess { argb ->
                     checkLive(look, session, (System.nanoTime() - c0) / 1e6f, w, h)
-                    srHistory.addFirst(disp.copyOf())
-                    while (srHistory.size > 2) srHistory.removeLast()
                     return Rendered(idx, tMs, t, w, h, argb.copyOf(), w * 4, h * 4, lo, hi, mn, mx, mnI, mxI,
                                     "SR ${session.model.name} · ${session.device}" +
                                         (if (session.threads > 0) " ${session.threads}T" else "") +
@@ -309,6 +342,10 @@ class Renderer {
         const val MIN_SPAN = 1.0f
         /** Frames fed to the denoiser before a frame reached by a seek. */
         const val WARM_FRAMES = 8
+        /** Fields before the current one that a multi-frame model reads. */
+        const val SR_HISTORY = 2
+        /** Camera frames from one drawn to the next that still count as one sequence. */
+        const val LIVE_GAP = 4
         /** [liveCheck]: frames skipped on a device before timing (shader set-up, caches), frames
          *  timed, and how far past its idle timing the live median may run before the other
          *  device gets a turn. */

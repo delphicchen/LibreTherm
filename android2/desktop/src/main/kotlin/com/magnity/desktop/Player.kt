@@ -163,7 +163,7 @@ class Player(private val scope: CoroutineScope) {
                 delay(1000)
                 displayFps = shownCount.getAndSet(0).toFloat()
                 prof.report(displayFps)
-                // a camera's first seconds (a few frames while it starts) would ask for v7
+                // a camera's first seconds (a few frames while it starts) would ask for v8
                 val fps = if (live != null) liveFps else if (file != null) fps() * speed else 0f
                 if (fps >= 5f) renderer.srBudgetMs = 750f / fps
             }

@@ -11,7 +11,7 @@ plugins {
 }
 
 group = "io.github.delphicchen.openthermal"
-version = "0.3.7"
+version = "0.3.8"
 
 /** The phone app's sources: only the platform-free pipeline files below are compiled here. */
 val phoneSrc = "../app/src/main/java"
@@ -106,7 +106,8 @@ compose.desktop {
 val nativeOut = layout.buildDirectory.dir("native-res/native")
 fun nativeTask(os: String, jdk: () -> String?) = tasks.register<Exec>("native${os.replaceFirstChar { it.uppercase() }}") {
     inputs.files(fileTree("native") { exclude("*/third_party/**", "*/build*/**") })
-    inputs.files("../app/src/main/cpp/sr_core.h", "../app/src/main/cpp/row_pool.h", "../app/src/main/cpp/frame_interp.cpp")
+    inputs.files("../app/src/main/cpp/sr_core.h", "../app/src/main/cpp/v8_align.h", "../app/src/main/cpp/row_pool.h",
+                 "../app/src/main/cpp/frame_interp.cpp")
     outputs.dir(nativeOut.map { it.dir("$os-x64") })
     doFirst { require(jdk() != null) { "pass -PjdkLinux=… -PjdkWindows=… (their include/ has jni.h)" } }
     executable = "sh"
@@ -117,17 +118,17 @@ fun nativeTask(os: String, jdk: () -> String?) = tasks.register<Exec>("native${o
 val nativeLinux = nativeTask("linux") { jdkLinux }
 val nativeWindows = nativeTask("windows") { jdkWindows }
 sourceSets["main"].resources.srcDir(layout.buildDirectory.dir("native-res"))
-/** Thermal SR, into the jar under /sr/ (ThermalSr), all the phone APK's own models: v7, its full
- *  model for 160×120; v6, its full model for the Tinys' 256×192 (the graph takes any size), and
+/** Thermal SR, into the jar under /sr/ (ThermalSr), all the phone APK's own models: v8, its full
+ *  model for 160×120; v8t, its full model for the Tinys' 256×192 (the graphs take any size), and
  *  v6's medium / lite versions. */
-val srModels = tasks.register<Copy>("srModels") {
+val srModels = tasks.register<Sync>("srModels") {
     from("../app/src/main/assets/model") {
         include("thermal_160x120_fp16.param", "thermal_160x120_fp16.bin")
-        rename("thermal_(.*)", "thermal_v7_$1")
+        rename("thermal_(.*)", "thermal_v8_$1")
     }
     from("../app/src/main/assets/model") {
         include("thermal_256x192_fp16.param", "thermal_256x192_fp16.bin")
-        rename("thermal_256x192_(.*)", "thermal_160x120_$1")
+        rename("thermal_(.*)", "thermal_v8t_$1")
     }
     from("../app/src/main/assets/model-medium") {
         include("thermal_160x120_fp16.param", "thermal_160x120_fp16.bin")

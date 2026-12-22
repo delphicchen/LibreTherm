@@ -5,9 +5,9 @@ import java.io.File
 /**
  * The phone's Thermal SR model on the PC (native/sr/ltsr_jni.cpp: ncnn, the phone's range
  * guard): on a Vulkan GPU — Intel, AMD or NVIDIA — or on the CPU. In the jar under /sr/, all
- * from the phone APK (app/src/main/assets/model*): v7, its full model for 160×120
- * (sr_train/PLAN_V7.md), and v6 with its medium and lite versions; v7 is sharper and about
- * 2.4 times v6's work — for a discrete GPU.
+ * from the phone APK (app/src/main/assets/model*): v8c (sr_train/PLAN_V8.md), its
+ * full model for 160×120 (v8) and the one for 256×192 (v8t: 40 % of the work), and v6's medium
+ * and lite versions. v8c takes the denoised field and three raw ones, aligned natively.
  */
 object ThermalSr {
     class Gpu(val index: Int, val name: String, val kind: String)
@@ -34,7 +34,7 @@ object ThermalSr {
     const val AUTO_MODEL = "auto"
 
     /** The models from the lightest to the sharpest, for [autoModel]. */
-    val LIGHT_FIRST = listOf("v6l", "v6m", "v6", "v7")
+    val LIGHT_FIRST = listOf("v6l", "v6m", "v8t", "v8")
 
     /** Set while [autoModel] or [cpuThreads] is timing the models (shown in the status bar). */
     @Volatile var timing = false; private set
@@ -102,7 +102,7 @@ object ThermalSr {
 
     /** [timedAuto]'s remembered result for [name] on this machine's set of devices. */
     private fun autoKey(name: String) =
-        "auto|$name|" + gpus.joinToString("|") { it.name } + "|${Runtime.getRuntime().availableProcessors()}"
+        "auto2|$name|" + gpus.joinToString("|") { it.name } + "|${Runtime.getRuntime().availableProcessors()}"
 
     /** [Renderer]'s check on live frames found [name]'s better AUTO device and time ([t]):
      *  it replaces the idle timing, here and in the remembered one. */
@@ -137,19 +137,30 @@ object ThermalSr {
         return pick
     }
 
-    class Model(val name: String, val param: File, val bin: File, val frames: Int, val inCh: Int)
+    /** [frames]: fields it takes, current first; [aligned]: v8 / v8c, which wants them raw;
+     *  [iirLead]: v8c, which also takes the denoised current one. */
+    class Model(val name: String, val param: File, val bin: File, val frames: Int, val inCh: Int,
+                val aligned: Boolean = false, val iirLead: Boolean = false)
 
     /** [Look.srModel]'s values and their files' base names, sharpest (and slowest) first: the
-     *  phone's NPU model, then the phone's v6 and its medium (48) and lite (32) versions. */
-    val MODELS = linkedMapOf("v7" to "thermal_v7_160x120_fp16", "v6" to "thermal_160x120_fp16",
+     *  phone's v8c for 160×120 (64 / 24) and for 256×192 (64 / 10), then v6's medium (48) and
+     *  lite (32) versions. */
+    val MODELS = linkedMapOf("v8" to "thermal_v8_160x120_fp16", "v8t" to "thermal_v8t_256x192_fp16",
                              "v6m" to "thermal_v6medium_160x120_fp16", "v6l" to "thermal_v6lite_160x120_fp16")
 
     private val models = HashMap<String, Result<Model>>()
 
-    /** A bundled model ([MODELS]; v6 for an unknown name), on disk for ncnn. */
+    /** What [Look.srModel] was called before v8c (settings from 0.3.7 and older). */
+    fun currentName(name: String) = when (name) { "v7" -> "v8"; "v6" -> "v8t"; else -> name }
+
+    /** A bundled model ([MODELS]; v8t for an unknown name), on disk for ncnn — or, to try
+     *  another one (LIBRETHERM_SR_MODEL), the path of its files without .param / .bin. */
     @Synchronized
     fun model(name: String): Result<Model> {
-        val key = if (name in MODELS) name else "v6"
+        if (name !in MODELS && File("$name.param").isFile) return models.getOrPut(name) {
+            runCatching { describe(File(name).name, File("$name.param"), File("$name.bin")) }
+        }
+        val key = if (name in MODELS) name else "v8t"
         return models.getOrPut(key) { load(key, MODELS.getValue(key)) }
     }
 
@@ -165,9 +176,16 @@ object ThermalSr {
             }
             val param = res("$base.param")
             val bin = res("$base.bin")
-            val frames = paramFrames(param.readText())
-            Model(name, param, bin, frames, if (frames > 1) frames else 3)
+            describe(name, param, bin)
         }
+
+    private fun describe(name: String, param: File, bin: File): Model {
+        val text = param.readText()
+        val frames = paramFrames(text)
+        val input = paramInput(text)
+        return Model(name, param, bin, frames, if (frames > 1) paramChannels(text) else 3,
+                     input.startsWith("aligned"), input == "aligned_iir")
+    }
 
     /** One model on one device; [run] from one thread. */
     class Session(val model: Model, choice: Int, threads: Int = -1) : AutoCloseable {
@@ -187,18 +205,22 @@ object ThermalSr {
         init { if (h == 0L) throw IllegalStateException(nativeLastError()) }
 
         /** [field] (°C) and the fields before it, newest first → palette-mapped ARGB at ×4,
-         *  this session's buffer, valid until the next call. */
-        fun run(field: FloatArray, history: List<FloatArray>, w: Int, hh: Int, lo: Float, hi: Float, lut: IntArray): IntArray {
+         *  this session's buffer, valid until the next call. [lead]: a v8c model's denoised
+         *  current field (default: [field]). */
+        fun run(field: FloatArray, history: List<FloatArray>, w: Int, hh: Int, lo: Float, hi: Float, lut: IntArray,
+                lead: FloatArray? = null): IntArray {
             val n = w * hh
             if (out.size != n * 16) out = IntArray(n * 16)
             val past = history.filter { it.size == n }.take(model.frames - 1)
-            val input = if (past.isEmpty()) field else {
-                if (stack.size != model.frames * n) stack = FloatArray(model.frames * n)
-                field.copyInto(stack, 0, 0, n)
-                past.forEachIndexed { i, f -> f.copyInto(stack, (i + 1) * n, 0, n) }
+            val ld = if (model.iirLead) 1 else 0
+            val input = if (past.isEmpty() && ld == 0) field else {
+                if (stack.size != (model.frames + ld) * n) stack = FloatArray((model.frames + ld) * n)
+                if (ld == 1) (lead?.takeIf { it.size == n } ?: field).copyInto(stack, 0, 0, n)
+                field.copyInto(stack, ld * n, 0, n)
+                past.forEachIndexed { i, f -> f.copyInto(stack, (ld + i + 1) * n, 0, n) }
                 stack
             }
-            check(nativeRun(h, input, 1 + past.size, w, hh, lo, hi, lut, model.inCh, out)) { nativeLastError() }
+            check(nativeRun(h, input, ld + 1 + past.size, w, hh, lo, hi, lut, model.inCh, out)) { nativeLastError() }
             return out
         }
 
@@ -214,13 +236,13 @@ object ThermalSr {
     /** [AUTO]'s device for [model] ([timedAuto]); the CPU when it can't be timed. */
     fun autoChoice(model: Model): Int = timedAuto(model.name)?.device ?: CPU
 
-    /** `--sr-bench [runs] [w h]`: each model's net time on the CPU (and each GPU), median and
+    /** `--sr-bench [runs] [w h]`: each model's time (fill, net, palette) on the CPU (and each GPU), median and
      *  90th percentile of [runs] after three warm-ups, with the history a live view has. */
     fun bench(args: List<String>) {
         val runs = args.getOrNull(0)?.toIntOrNull() ?: 20
         val w = args.getOrNull(1)?.toIntOrNull() ?: 160; val h = args.getOrNull(2)?.toIntOrNull() ?: 120
         val f = FloatArray(w * h) { i -> 20f + (i * 7919 % 97) / 10f }
-        val hist = listOf(f.copyOf(), f.copyOf())
+        val hist = benchHistory(f)
         val lut = IntArray(256) { it }
         println("SR bench ${w}×$h, $runs runs, CPU threads $cpuThreads")
         for (dev in listOf(CPU) + gpus.map { it.index }) for (name in MODELS.keys) {
@@ -229,7 +251,7 @@ object ThermalSr {
             runCatching {
                 Session(m, dev).use { s ->
                     repeat(3) { s.run(f, hist, w, h, 20f, 30f, lut) }
-                    val t = FloatArray(runs) { s.run(f, hist, w, h, 20f, 30f, lut); s.netMs() }.sorted()
+                    val t = FloatArray(runs) { s.run(f, hist, w, h, 20f, 30f, lut); s.timings().sum() }.sorted()
                     println("%-4s %-34s median %6.1f ms  p90 %6.1f ms".format(name, s.device, t[runs / 2], t[(runs * 9) / 10]))
                 }
             }.onFailure { println("$name on $dev: ${it.message}") }
@@ -241,24 +263,38 @@ object ThermalSr {
     private fun timeRuns(model: Model, gpu: Int, threads: Int = -1): Float = Session(model, gpu, threads).use { s ->
         val w = 160; val h = 120
         val f = FloatArray(w * h) { i -> 20f + (i * 7919 % 97) / 10f }
-        val hist = listOf(f.copyOf(), f.copyOf())
+        val hist = benchHistory(f)
         val lut = IntArray(256) { it }
         repeat(2) { s.run(f, hist, w, h, 20f, 30f, lut) }
-        FloatArray(5) { s.run(f, hist, w, h, 20f, 30f, lut); s.netMs() }.sorted()[2]
+        FloatArray(5) { s.run(f, hist, w, h, 20f, 30f, lut); s.timings().sum() }.sorted()[2]
     }
 
+    /** Two fields before [f], a pixel on each: v8 skips the alignment of an identical one. */
+    private fun benchHistory(f: FloatArray) = List(2) { k -> FloatArray(f.size) { i -> f[(i + k + 1) % f.size] } }
+
     /** Frames a model takes: its first Convolution's input channels when the input blob is
-     *  `frames` (v6), else 1 — the phone's ncnnParamFrames. */
+     *  `frames` (v6), less the shift planes of a v8 one's, else 1 — the phone's ncnnParamFrames. */
     internal fun paramFrames(param: String): Int {
-        val input = param.lineSequence().firstOrNull { it.startsWith("Input") } ?: return 1
-        if (input.trim().split(Regex("\\s+")).lastOrNull() != "frames") return 1
+        val c = paramChannels(param)
+        // v8: F frames + 2(F−1) shift planes; v8c: + the denoised frame in front
+        return when (paramInput(param)) {
+            "frames" -> c; "aligned" -> (c + 2) / 3; "aligned_iir" -> (c + 1) / 3; else -> 1
+        }.coerceIn(1, 8)
+    }
+
+    /** The input blob's name. */
+    internal fun paramInput(param: String): String =
+        param.lineSequence().firstOrNull { it.startsWith("Input") }?.trim()?.split(Regex("\\s+"))?.lastOrNull() ?: ""
+
+    /** The first Convolution's input channels; 1 when unreadable. */
+    internal fun paramChannels(param: String): Int {
         val conv = param.lineSequence().firstOrNull { it.startsWith("Convolution") } ?: return 1
         val kv = conv.split(Regex("\\s+")).mapNotNull { t -> t.split('=').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
         val outCh = kv["0"]?.toIntOrNull()?.takeIf { it > 0 } ?: return 1
         val kw = kv["1"]?.toIntOrNull()?.takeIf { it > 0 } ?: 1
         val kh = kv["11"]?.toIntOrNull()?.takeIf { it > 0 } ?: kw
         val weights = kv["6"]?.toIntOrNull() ?: return 1
-        return (weights / (outCh * kw * kh)).coerceIn(1, 8)
+        return (weights / (outCh * kw * kh)).coerceAtLeast(1)
     }
 
     private external fun nativeGpus(): Array<String>

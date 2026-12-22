@@ -23,6 +23,8 @@
 #include <cstring>
 #include <vector>
 
+#include "sr_core.h"
+
 #if defined(__GNUC__) && !defined(V8_ALIGN_SCALAR)
 #define V8_ALIGN_VEC 1
 #endif
@@ -328,6 +330,27 @@ inline void alignBurst(float* planes, int F, int w, int h, Scratch& s, float* fr
             }
         }
     });
+}
+
+/** A model's input kind: 0 = frames as they come (v6/v7), 1 = v8 — F = (inCh + 2) / 3 raw
+ *  frames, then 2(F−1) shift planes; 2 = v8c — the IIR-denoised current frame first (also the
+ *  skip), then F = (inCh + 1) / 3 raw frames and the planes. The fields come in that order. */
+inline int leadOf(int mode) { return mode == 2 ? 1 : 0; }
+inline int alignedFrames(int ic, int mode) { return (ic + 2 - leadOf(mode)) / 3; }
+
+/** [np] fields normalised into s->planar (missing frames: the current one), each history frame
+ *  moved onto the current one, the remainders into s->frac. [S]: the caller's session, with
+ *  v8 (Scratch), planar and frac; the phone's (ncnn_upscaler.cpp) or the desktop's (ltsr_jni.cpp). */
+template <class S, class Par = Serial>
+void prepAligned(S* s, const float* field, int np, int F, int w, int h, float lo, float inv, Par&& par = Par()) {
+    const size_t n = (size_t)w * h;
+    s->planar.resize((size_t)F * n);
+    s->frac.assign((size_t)2 * (F - 1), 0.f);
+    for (int c = 0; c < F; c++) {
+        if (c < np) srcore::normalise(field + c * n, (int)n, lo, inv, s->planar.data() + c * n, 1);
+        else std::copy(s->planar.begin(), s->planar.begin() + n, s->planar.begin() + c * n);
+    }
+    alignBurst(s->planar.data(), F, w, h, s->v8, s->frac.data(), par);
 }
 
 }  // namespace v8align

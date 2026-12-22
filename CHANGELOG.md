@@ -5,6 +5,12 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## Desktop 0.3.8 — 2026-12-22 (preview)
+- **Thermal SR v8c**, the phone's current model, replaces v7 and v6 full: edges about 3–5 % sharper
+  on a real MAG160 recording, with slightly more flicker. **v8c light** takes about as long as v6 did.
+- Slower computers keep v6 medium / lite; **Auto** times the models again, once.
+- Paused or after a jump, a recording's picture now uses the frames before it too.
+
 ## Desktop 0.3.7 — 2026-12-14 (preview)
 - **AUTO picks the faster processor on the live picture**: Thermal SR's processor was chosen
   from one timing at start, which an integrated GPU can win and then lose to the CPU on the live

@@ -66,6 +66,10 @@ fun main(args: Array<String>) {
         PipelineBench.run(args.drop(1))
         return
     }
+    if (args.firstOrNull() == "--sr-compare") {
+        PipelineBench.compare(args.drop(1))
+        return
+    }
     if (args.firstOrNull() == "--export-test") {
         Snapshot.exportTest(args.drop(1))
         return

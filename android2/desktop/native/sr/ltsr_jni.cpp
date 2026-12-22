@@ -1,6 +1,7 @@
 // ltsr: the phone's thermal SR (ncnn_upscaler.cpp) for the desktop app (ThermalSr.kt).
 // Same contract: the scalar field in (the current one, then the ones before it for a
-// multi-frame model), palette-mapped ARGB at 4x out, through the shared range guard
+// multi-frame model; a v8c one takes the denoised current field in front, and its history is
+// aligned here: v8_align.h), palette-mapped ARGB at 4x out, through the shared range guard
 // (sr_core.h). ncnn runs on a Vulkan GPU — Intel, AMD, NVIDIA, whichever the user picks,
 // the discrete one by default — or on the CPU when there is none.
 #include <jni.h>
@@ -8,6 +9,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -16,6 +18,7 @@
 #include "net.h"
 #include "row_pool.h"
 #include "sr_core.h"
+#include "v8_align.h"
 
 using namespace srcore;
 
@@ -28,7 +31,10 @@ void set_error(const std::string& e) { std::lock_guard lk(g_err_mu); g_err = e; 
 struct Session {
     ncnn::Net net;
     int gpu = -1;                   // -1: the CPU
-    std::string input = "data";     // data, or frames (v6)
+    std::string input = "data";     // data, frames (v6), aligned (v8) or aligned_iir (v8c)
+    int mode = 0;                   // v8align::leadOf's input kind, from [input]
+    v8align::Scratch v8;            // v8: the shift estimate's buffers
+    std::vector<float> planar, frac;  // v8: the aligned frames, their sub-pixel remainders
     float prepMs = 0.f, netMs = 0.f, postMs = 0.f;
     std::vector<int32_t> argb;
     std::vector<float> gmin, gmax;  // range guard (sr_core.h)
@@ -42,14 +48,18 @@ struct Session {
 constexpr int POST_BANDS = 4;
 std::mutex g_post_mu;
 
+RowPool& srPool() {
+    static RowPool* pool = new RowPool(POST_BANDS - 1);   // lives for the process, as frame_interp's
+    return *pool;
+}
+
 template <class Px>
 void postBands(Session* s, const float* o0, const float* o1, const float* o2, int w, int h,
                const Px* lut, Px* argb) {
-    static RowPool* pool = new RowPool(POST_BANDS - 1);   // lives for the process, as frame_interp's
     guardTaps(s, w);
     const int oh = h * 4;
     std::lock_guard lk(g_post_mu);
-    pool->run(POST_BANDS, [&](int i) {
+    srPool().run(POST_BANDS, [&](int i) {
         guardPaletteRows(s, o0, o1, o2, w, h, lut, argb, oh * i / POST_BANDS, oh * (i + 1) / POST_BANDS);
     });
 }
@@ -117,6 +127,7 @@ JNIEXPORT jlong JNICALL Java_com_magnity_desktop_ThermalSr_nativeInit(
     }
     s->gpu = vk ? (int)gpu : -1;
     if (!s->net.input_names().empty()) s->input = s->net.input_names()[0];
+    s->mode = s->input == "aligned_iir" ? 2 : s->input == "aligned" ? 1 : 0;
     return reinterpret_cast<jlong>(s);
 }
 
@@ -133,7 +144,8 @@ JNIEXPORT void JNICALL Java_com_magnity_desktop_ThermalSr_nativeTimings(JNIEnv* 
 }
 
 /**
- * field   planes × w*h scalars (°C): the current field, then the ones before it
+ * field   planes × w*h scalars (°C): the current field, then the ones before it; a v8c model
+ *         has the denoised current field in front of them
  * lo/hi   the display range; the network sees (v - lo) / (hi - lo) clamped to 0..1
  * lut     256 ARGB entries
  * inCh    the network's input channels (from the .param); a channel past [planes] gets plane 0
@@ -150,16 +162,32 @@ JNIEXPORT jboolean JNICALL Java_com_magnity_desktop_ThermalSr_nativeRun(
     auto ms = [](clock::time_point a, clock::time_point b) { return std::chrono::duration<float, std::milli>(b - a).count(); };
     const auto t0 = clock::now();
     const int ic = std::max(1, (int)inCh);
-    const int np = std::max(1, std::min((int)planes, ic));
+    const int L = v8align::leadOf(s->mode);
+    const int F = s->mode ? v8align::alignedFrames(ic, s->mode) : ic;
+    const int np = std::max(1 + L, std::min((int)planes, F + L));
     if (env->GetArrayLength(jfield) < (jsize)(np * n)) { set_error("field array too small"); return JNI_FALSE; }
 
     ncnn::Mat in(w, hh, ic);
     const float inv = 1.0f / std::max(hi - lo, 1e-6f);
     jfloat* field = env->GetFloatArrayElements(jfield, nullptr);
-    for (int c = 0; c < np; c++) normalise(field + (size_t)c * n, n, lo, inv, in.channel(c), 1);
+    if (s->mode) {
+        if (L) normalise(field, n, lo, inv, in.channel(0), 1);
+        std::lock_guard lk(g_post_mu);              // the history frames on the pool, one each
+        v8align::prepAligned(s, field + (size_t)L * n, np - L, F, w, hh, lo, inv,
+                             [](int parts, const std::function<void(int)>& fn) { srPool().run(parts, fn); });
+    } else {
+        for (int c = 0; c < np; c++) normalise(field + (size_t)c * n, n, lo, inv, in.channel(c), 1);
+    }
     env->ReleaseFloatArrayElements(jfield, field, JNI_ABORT);
     const float* c0 = in.channel(0);
-    for (int c = np; c < ic; c++) std::copy(c0, c0 + n, static_cast<float*>(in.channel(c)));
+    if (s->mode) {
+        for (int c = 0; c < F; c++)
+            std::copy(s->planar.begin() + (size_t)c * n, s->planar.begin() + (size_t)(c + 1) * n,
+                      static_cast<float*>(in.channel(L + c)));
+        for (int c = L + F; c < ic; c++) in.channel(c).fill(s->frac[c - L - F]);
+    } else {
+        for (int c = np; c < ic; c++) std::copy(c0, c0 + n, static_cast<float*>(in.channel(c)));
+    }
     neighbourRange(c0, w, hh, s->gmin, s->gmax);
 
     const auto t1 = clock::now();

@@ -220,8 +220,8 @@ object S {
     val srTiming get() = t("timing Thermal SR on this computer (once)…", "正在量這台電腦的超分速度（只量一次）…",
                            "正在测这台电脑的超分速度（只测一次）…")
     fun srModelName(name: String) = when (name) {
-        "v7" -> t("v7 — sharpest", "v7 — 最清晰", "v7 — 最清晰")
-        "v6" -> t("v6", "v6", "v6")
+        "v8" -> t("v8c — sharpest", "v8c — 最清晰", "v8c — 最清晰")
+        "v8t" -> t("v8c light", "v8c 精簡", "v8c 精简")
         "v6m" -> t("v6 medium", "v6 中型", "v6 中型")
         "v6l" -> t("v6 lite — fastest", "v6 輕量 — 最快", "v6 轻量 — 最快")
         else -> name

@@ -6,6 +6,7 @@ import com.magnity.viewer.pipeline.ImageOps
 import com.magnity.viewer.pipeline.Palettes
 import com.magnity.viewer.pipeline.TemporalDenoise
 import java.io.File
+import kotlin.math.abs
 
 /**
  * `--pipeline-bench <file.mgt> [frames]`: each stage of a frame's way to the screen, timed on a
@@ -100,6 +101,58 @@ object PipelineBench {
             }
             println("  %-24s %6.2f ms  %s".format("Renderer + toImage" + if (sr) " (SR)" else "", med(times), note))
         }
+    }
+
+    /**
+     * `--sr-compare <file.mgt> <model,model,…> <first> <frames> [outdir]`: the same frames through
+     * each SR model (ThermalSr.model's names, or a path), as the live view runs them. Prints the
+     * flicker of flat areas (mean change from frame to frame, ‰ of the range), the sharpness of
+     * edges (99th percentile of the gradient, ‰) and the time a frame; the last frame as PNG.
+     */
+    fun compare(args: List<String>) {
+        require(args.size >= 4) { "usage: --sr-compare <file.mgt> <model,model,…> <first> <frames> [outdir]" }
+        val f = MgtFile(File(args[0])); val first = args[2].toInt()
+        val n = args[3].toInt().coerceAtMost(f.frameCount - first)
+        // one range for the whole run, so that only the models differ
+        val (lo, hi) = ImageOps.autoRange(f.frame(first + n / 2).temps, 1f)
+        val gray = IntArray(256) { it }
+        for (name in args[1].split(',')) {
+            val m = ThermalSr.model(name).getOrThrow()
+            ThermalSr.Session(m, ThermalSr.autoChoice(m)).use { s ->
+                val dn = TemporalDenoise(); val raws = ArrayDeque<FloatArray>(); val drawn = ArrayDeque<FloatArray>()
+                var prev: IntArray? = null; var last = IntArray(0)
+                val flick = ArrayList<Double>(); val edge = ArrayList<Double>(); val ms = ArrayList<Long>()
+                val w = f.width; val h = f.height; val ow = w * 4
+                for (i in 0 until n) {
+                    val raw = f.frame(first + i).temps.copyOf()
+                    val den = dn.apply(raw, 0).copyOf()
+                    if (dn.lastSceneCut) { raws.clear(); drawn.clear(); prev = null }
+                    val t0 = System.nanoTime()
+                    val o = if (m.aligned) s.run(raw, raws, w, h, lo, hi, gray, lead = den) else s.run(den, drawn, w, h, lo, hi, gray)
+                    if (i >= 5) ms += System.nanoTime() - t0
+                    raws.addFirst(raw); drawn.addFirst(den)
+                    while (raws.size > 2) { raws.removeLast(); drawn.removeLast() }
+                    val grad = IntArray(o.size) { p ->
+                        if (p % ow == 0 || p < ow) 0 else abs(o[p] - o[p - 1]) + abs(o[p] - o[p - ow])
+                    }
+                    prev?.let { q ->
+                        var sum = 0L; var c = 0
+                        for (p in o.indices) if (grad[p] <= 4) { sum += abs(o[p] - q[p]); c++ }
+                        if (c > 0) flick += sum * 1000.0 / 255 / c
+                    }
+                    edge += grad.sorted()[grad.size * 99 / 100] * 1000.0 / 255
+                    last = o.copyOf(); prev = last
+                }
+                println("%-26s %-12s flicker %.2f‰  edge %.1f‰  %.1f ms".format(m.name, s.device.take(12),
+                    flick.average(), edge.average(), med(ms)))
+                args.getOrNull(4)?.let { d ->
+                    val img = java.awt.image.BufferedImage(ow, h * 4, java.awt.image.BufferedImage.TYPE_INT_RGB)
+                    img.setRGB(0, 0, ow, h * 4, IntArray(last.size) { last[it] * 0x010101 }, 0, ow)
+                    javax.imageio.ImageIO.write(img, "png", File(File(d).apply { mkdirs() }, "${m.name}.png"))
+                }
+            }
+        }
+        f.close()
     }
 
     private fun med(l: List<Long>): Float = l.sorted()[l.size / 2] / 1e6f

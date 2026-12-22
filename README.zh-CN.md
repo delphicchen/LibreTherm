@@ -107,7 +107,7 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
 | 🎞️ **播放 `.mgt` 温度文件** | 手机拍照或录像时一起保存的温度文件：播放、逐帧、拖动、0.25–4 倍速，色板、显示 γ、自动或手动范围、时域降噪、DDE 都和手机一样。 |
 | 🌡️ **任意点读温度** | 最高 / 最低 / 中心标记，光标所在点的温度，点一下固定测点；读数栏就在画面正下方——读数一律来自原始温度。 |
 | 📷 **实时画面** | InfiRay Tiny1C / Tiny1B / Tiny2C 走系统自带的摄像头驱动（不用装驱动）；MAG160 用模拟器运行原厂 SDK（SDK 文件要自备，LibreTherm 不附带）；HIK 4117 沿用手机版协议。都可以录成 `.mgt`。**Tiny 和 HIK 还没在实机上测过。** |
-| 🧠 **GPU 超分辨率** | 手机版的超分辨率模型（v6 轻量 / v6 中型 / v6 / 更清晰的 v7），通过 Vulkan 运行在 Intel / AMD / NVIDIA 显卡，或运行在 CPU；「自动」会先测这台电脑的速度，挑跟得上相机帧率的最清晰模型和最快的设备。补帧 ×2 在自己的线程上运行，显示帧率加倍。 |
+| 🧠 **GPU 超分辨率** | 手机版的超分辨率模型（v6 轻量 / v6 中型 / v8c 精简 / 完整 v8c），通过 Vulkan 运行在 Intel / AMD / NVIDIA 显卡，或运行在 CPU；「自动」会先测这台电脑的速度，挑跟得上相机帧率的最清晰模型和最快的设备。补帧 ×2 在自己的线程上运行，显示帧率加倍。 |
 | 📐 **分析工具** | 测点、最多 8 个框（平均 / 最高 / 最低）、剖面线和曲线、直方图；拍照（PNG + 单帧 `.mgt`，Ctrl+S）；导出单帧温度或整段录像读数的 CSV。 |
 | 🎯 **发射率** | 设置 ε 和反射温度，在电脑上换算（8–14 µm 波段辐射），不写入热像仪。 |
 | 🌡️ **°C 或 °F** | 在设置里选单位；导出的 CSV 和录像文件仍是摄氏。 |
@@ -116,13 +116,13 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
 
 </details>
 
-**下载**：[desktop-v0.3.7](https://github.com/delphicchen/LibreTherm/releases/tag/desktop-v0.3.7)，免安装、已内置 Java：
+**下载**：[desktop-v0.3.8](https://github.com/delphicchen/LibreTherm/releases/tag/desktop-v0.3.8)，免安装、已内置 Java：
 
-- **Windows 10 / 11（x64）**：`LibreTherm-desktop-0.3.7-windows-x64.exe`——单个文件，双击即可打开。
+- **Windows 10 / 11（x64）**：`LibreTherm-desktop-0.3.8-windows-x64.exe`——单个文件，双击即可打开。
   首次启动会解压到 `%LOCALAPPDATA%\LibreTherm`（约 85 MB，几秒钟），之后启动很快。
   目前没有代码签名，SmartScreen 可能会拦：点 **更多信息 → 仍要运行**。另有免安装 `.zip`
   （文件夹里的 `LibreTherm.exe`）。
-- **Linux（x64）**：`LibreTherm-desktop-0.3.7-linux-amd64.deb`（Debian 12 及以上 / Ubuntu 22.04 及以上：`sudo apt install ./LibreTherm-desktop-0.3.7-linux-amd64.deb`，装好后在「图形」菜单里），或解开 `LibreTherm-desktop-0.3.7-linux-x64.tar.gz`，运行 `LibreTherm/bin/LibreTherm`。
+- **Linux（x64）**：`LibreTherm-desktop-0.3.8-linux-amd64.deb`（Debian 12 及以上 / Ubuntu 22.04 及以上：`sudo apt install ./LibreTherm-desktop-0.3.8-linux-amd64.deb`，装好后在「图形」菜单里），或解开 `LibreTherm-desktop-0.3.8-linux-x64.tar.gz`，运行 `LibreTherm/bin/LibreTherm`。
 
 **接下来**：实机测试（Tiny、HIK、Windows）、可见光融合；高德 MobIR 不在电脑版规划内。细节与编译方式见 [`android2/desktop/`](android2/desktop/README.md)。
 

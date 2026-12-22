@@ -66,8 +66,10 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   The picture follows the window, in proportion or stretched (**Display**). The language is
   the system's or picked under **Settings** (English, 繁體中文, 简体中文), switched at once.
 - **Thermal SR**: the phone's models (ncnn, `native/sr/`), all taken from the APK — **v6 lite**
-  (32), **v6 medium** (48), **v6** and **v7**, the phone's full model for 160×120 since 2.17.10
-  (sr_train/PLAN_V7.md): sharper, about 2.4 times v6's work. **Auto** (model and
+  (32), **v6 medium** (48), **v8c light** (`v8t`, the phone's full model for 256×192) and **v8c**
+  (`v8`, its full model for 160×120: the sharpest, about 2.4 times the light one's work;
+  sr_train/PLAN_V8.md). v8c takes the denoised frame and three raw ones, aligned by the phone's
+  own code (`v8_align.h`); after a jump in a recording the frames before it are read back. **Auto** (model and
   device) times this computer once and remembers it: each model on a discrete GPU, or — with
   only an integrated one — on it and the CPU, keeping the faster; the CPU's thread count is
   timed too (a 4-core / 8-thread i5-8250U: 2 threads beat 7). That idle timing is checked
@@ -87,11 +89,12 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   its readouts; `--live-snapshot <camera # | mag160 | file.mgt> out.png [frames] [rec.mgt | -] [SDK]`
   does the same from a camera (listing them) or a recording replayed as one; `--camera <# |
   mag160 | file.mgt>` starts the window on one. `LIBRETHERM_SR=off | cpu | <GPU #>`,
-  `LIBRETHERM_SR_MODEL=auto | v7 | v6 | v6m | v6l`, `LIBRETHERM_SR_THREADS=<n>` and
+  `LIBRETHERM_SR_MODEL=auto | v8 | v8t | v6m | v6l` (or a model file's path without `.param`), `LIBRETHERM_SR_THREADS=<n>` and
   `LIBRETHERM_EMIS=<ε>` override those settings for a run; `--sr-bench [runs]` times every
   model on the CPU and each GPU; `--pipeline-bench in.mgt [frames]` times each step of a frame
   (denoise, auto range, DDE, palette, interpolation, SR fill / net / palette) at the recording's
-  size and at 256 × 192; `LIBRETHERM_PROFILE=1` prints the render / interpolation
+  size and at 256 × 192; `--sr-compare in.mgt v8,v8t,v6l <first> <frames> [dir]` runs the same
+  frames through several models (flicker, edge sharpness, time, a PNG each); `LIBRETHERM_PROFILE=1` prints the render / interpolation
   times each second; `LIBRETHERM_LANG=en | zh-TW | zh-CN` and `LIBRETHERM_TAB=<0…3>` are for
   screenshots.
   `--export-test in.mgt dir` runs a box, a line, a snapshot, both CSVs and one interpolated

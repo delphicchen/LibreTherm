@@ -21,7 +21,7 @@ object Settings {
             smooth = p.getBoolean("smooth", d.smooth),
             sr = p.getBoolean("sr", d.sr),
             srGpu = p.getInt("sr_gpu", d.srGpu),
-            srModel = p.get("sr_quality", d.srModel),   // "sr_model" (v6 / v7) before AUTO quality: dropped
+            srModel = ThermalSr.currentName(p.get("sr_quality", d.srModel)),   // "sr_model" (v6 / v7) before AUTO quality: dropped
             interp = p.getBoolean("interp", d.interp),
             emisCustom = p.getBoolean("emis_custom", d.emisCustom),
             emissivity = p.getFloat("emissivity", d.emissivity),
