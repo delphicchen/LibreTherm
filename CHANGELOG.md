@@ -5,6 +5,11 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## 2.17.29 — 2026-12-22
+- **New processor panel**: one row per step (time and processor), with a bar for its share of a frame:
+  green, amber when tight, red when too slow. Thermal fps, shown fps and CPU load as small tiles.
+- Lighter background, so the picture stays visible while you switch processors.
+
 ## Desktop 0.3.9 — 2026-12-22 (preview)
 - **AI SR several times faster on Intel graphics**, through OpenVINO. On an Intel UHD 620 laptop,
   160×120: v8c light 132 → 36 ms, v8c 314 → 82 ms (against its CPU).
