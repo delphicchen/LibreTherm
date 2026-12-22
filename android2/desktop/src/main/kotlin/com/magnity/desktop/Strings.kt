@@ -89,6 +89,7 @@ object S {
     fun srKind(k: String) = when (k) {
         "discrete" -> t("discrete", "獨顯", "独显")
         "integrated" -> t("integrated", "內顯", "集显")
+        "npu" -> "NPU"
         else -> k
     }
     fun srCannot(why: String) = t("Thermal SR cannot run: $why — bicubic instead", "AI 超分無法執行：$why，改用雙三次",

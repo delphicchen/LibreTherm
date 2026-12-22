@@ -11,7 +11,7 @@ plugins {
 }
 
 group = "io.github.delphicchen.openthermal"
-version = "0.3.8"
+version = "0.3.9"
 
 /** The phone app's sources: only the platform-free pipeline files below are compiled here. */
 val phoneSrc = "../app/src/main/java"
@@ -153,9 +153,23 @@ tasks.processResources { if (!testsOnly) dependsOn(nativeLinux, nativeWindows, s
 val appLegal = tasks.register<Sync>("appLegal") {
     from("packaging/legal")
     from("../THIRD_PARTY_NOTICES.md")
+    dependsOn("openVinoFetch")
+    from("native/sr/third_party/openvino/licenses") { rename { "openvino-$it" } }
     into(layout.buildDirectory.dir("app-res/common/legal"))
 }
-tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(appLegal) }
+/** OpenVINO's libraries (OpenVino.kt), one OS's in each package: Linux's among the app
+ *  resources, Windows' beside the jars. */
+val openVinoDir = file("native/sr/third_party/openvino")
+val openVinoFetch = tasks.register<Exec>("openVinoFetch") {
+    onlyIf { !File(openVinoDir, "windows/openvino_c.dll").isFile || !File(openVinoDir, "licenses/LICENSE").isFile }
+    commandLine("sh", "native/sr/fetch_openvino.sh")
+}
+val openVinoLinux = tasks.register<Sync>("openVinoLinux") {
+    dependsOn(openVinoFetch)
+    from("native/sr/third_party/openvino/linux")
+    into(layout.buildDirectory.dir("app-res/linux-x64/openvino"))
+}
+tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(appLegal, openVinoLinux) }
 
 /** Linux: the app image (createDistributable) as a tar.gz. */
 tasks.register<Tar>("linuxTarGz") {
@@ -187,7 +201,7 @@ tasks.register<Exec>("linuxDeb") {
         rm -rf "$1"; dpkg-deb -R "${'$'}deb" "$1"
         sed -i -E '/^Depends:/ s/(lib[a-z0-9.-]+)t64([,]|${'$'})/\1t64 | \1\2/g; /^Depends:/ s/, xdg-utils//' "$1/DEBIAN/control"
         sed -i '/xdg-desktop-menu/d' "$1/DEBIAN/postinst" "$1/DEBIAN/prerm"
-        sed -i -E '/^Depends:/ s/$/, libusb-1.0-0/' "$1/DEBIAN/control"
+        sed -i -E '/^Depends:/ s/$/, libusb-1.0-0/; /^Depends:/ s/(, )?ocl-icd-libopencl1( \| [a-z0-9.-]+)*//; /^Depends:/ a Recommends: ocl-icd-libopencl1, intel-opencl-icd' "$1/DEBIAN/control"
         mkdir -p "$1/usr/lib/udev/rules.d"
         printf '%s\n' '# LibreTherm: the logged-in user may open a Magnity MAG160 (USB 833c) and a HIK 4117 (2bdf:0101)' \
             'SUBSYSTEM=="usb", ATTR{idVendor}=="833c", MODE="0660", TAG+="uaccess"' \
@@ -230,12 +244,13 @@ fun CopySpec.windowsApp() {
     into("lib") {
         from(tasks.jar)
         from(windowsRuntime)
+        into("openvino") { from("native/sr/third_party/openvino/windows") }
     }
 }
 
 /** The folder layout: LibreTherm\LibreTherm.exe next to runtime\ and lib\. */
 tasks.register<Zip>("windowsDist") {
-    dependsOn(windowsJre, tasks.jar, windowsLauncher)
+    dependsOn(windowsJre, tasks.jar, windowsLauncher, openVinoFetch)
     doFirst { require(jdkLinux != null && jdkWindows != null) { "pass -PjdkLinux=… -PjdkWindows=…" } }
     into("LibreTherm") {
         windowsApp()
@@ -247,7 +262,7 @@ tasks.register<Zip>("windowsDist") {
 
 /** The single-file layout's payload: the app folder as a zip, the same bytes for the same content. */
 val windowsPayload = tasks.register<Zip>("windowsPayload") {
-    dependsOn(windowsJre, tasks.jar)
+    dependsOn(windowsJre, tasks.jar, openVinoFetch)
     windowsApp()
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true

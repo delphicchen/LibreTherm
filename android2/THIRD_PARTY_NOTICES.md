@@ -87,6 +87,10 @@ The licence texts are in the packages' `legal/` folder (`desktop/packaging/legal
   Limited, a Tencent company. Built from source with Vulkan (`desktop/native/sr/`) and linked
   statically into `libltsr.so` / `ltsr.dll`, the desktop Thermal SR; it loads the system's
   Vulkan loader at run time.
+- OpenVINO 2026.5.1 (https://github.com/openvinotoolkit/openvino) — Apache-2.0, Copyright (c)
+  Intel Corporation; with oneDNN and oneTBB (Apache-2.0) and hwloc (BSD 3-Clause). Unmodified
+  libraries from Intel's PyPI wheels (`desktop/native/sr/fetch_openvino.sh`), loaded at run time
+  for Thermal SR on Intel GPUs and NPUs. Licences: `legal/openvino-*`.
 - Dynarmic (https://github.com/azahar-emu/dynarmic) — 0BSD; with its bundled fmt (MIT), mcl
   (MIT), robin-map (MIT), xbyak (BSD 3-Clause), Zydis and Zycore (MIT), and Boost headers
   (Boost Software License 1.0). Linked into `magbridge` / `magbridge.exe`, the MAG160 helper

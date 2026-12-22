@@ -5,6 +5,12 @@
 完整說明與各版本 APK 都在
 [Releases](https://github.com/delphicchen/LibreTherm/releases)。
 
+## 電腦版 0.3.9 — 2026-12-22（預覽）
+- **Intel 內顯的 AI 超解析快好幾倍**（改用 OpenVINO）：Intel UHD 620 筆電、160×120，和它的 CPU 相比，
+  v8c 精簡 132 → 36 ms，完整 v8c 314 → 82 ms。
+- **Intel NPU**（Core Ultra）也能用，但還沒有實機測過。
+- 畫面和 CPU 版一致時，「自動」才會採用。其他顯卡照舊。
+
 ## 電腦版 0.3.8 — 2026-12-22（預覽）
 - **AI 超解析換成 v8c**（手機版目前的模型），取代 v7 和 v6 完整版：實拍 MAG160 錄影的邊緣清晰約
   3–5 %，閃爍略增。**v8c 精簡**的速度和原本的 v6 差不多。

@@ -3,7 +3,8 @@
 // multi-frame model; a v8c one takes the denoised current field in front, and its history is
 // aligned here: v8_align.h), palette-mapped ARGB at 4x out, through the shared range guard
 // (sr_core.h). ncnn runs on a Vulkan GPU — Intel, AMD, NVIDIA, whichever the user picks,
-// the discrete one by default — or on the CPU when there is none.
+// the discrete one by default — or on the CPU when there is none. Intel GPUs and NPUs also run
+// it through OpenVINO (ov_net.h), several times faster.
 #include <jni.h>
 
 #include <algorithm>
@@ -16,6 +17,7 @@
 
 #include "gpu.h"
 #include "net.h"
+#include "ov_net.h"
 #include "row_pool.h"
 #include "sr_core.h"
 #include "v8_align.h"
@@ -30,6 +32,8 @@ void set_error(const std::string& e) { std::lock_guard lk(g_err_mu); g_err = e; 
 
 struct Session {
     ncnn::Net net;
+    std::unique_ptr<ov_net::Net> ov;  // set: OpenVINO runs the model, [net] is empty
+    int ovW = 0, ovH = 0;           // the size [ov] was made for
     int gpu = -1;                   // -1: the CPU
     std::string input = "data";     // data, frames (v6), aligned (v8) or aligned_iir (v8c)
     int mode = 0;                   // v8align::leadOf's input kind, from [input]
@@ -131,6 +135,36 @@ JNIEXPORT jlong JNICALL Java_com_magnity_desktop_ThermalSr_nativeInit(
     return reinterpret_cast<jlong>(s);
 }
 
+/** Opens OpenVINO's libraries [jfiles]; null when done, else why not. */
+JNIEXPORT jstring JNICALL Java_com_magnity_desktop_OpenVino_nativeOpen(JNIEnv* env, jclass, jobjectArray jfiles) {
+    std::vector<std::string> files;
+    for (jsize i = 0; i < env->GetArrayLength(jfiles); i++)
+        files.push_back(jstr(env, (jstring)env->GetObjectArrayElement(jfiles, i)));
+    const std::string e = ov_net::open(files);
+    return e.empty() ? nullptr : env->NewStringUTF(e.c_str());
+}
+
+JNIEXPORT jobjectArray JNICALL Java_com_magnity_desktop_OpenVino_nativeDevices(JNIEnv* env, jclass) {
+    const auto d = ov_net::devices();
+    jobjectArray a = env->NewObjectArray((jsize)d.size(), env->FindClass("java/lang/String"), nullptr);
+    for (size_t i = 0; i < d.size(); i++) env->SetObjectArrayElement(a, (jsize)i, env->NewStringUTF(d[i].c_str()));
+    return a;
+}
+
+/** A session for [w]×[h] on OpenVINO's device [jdev] from the graph [jxml] and its [jweights];
+ *  [mode]: as Session::mode. 0 on failure. */
+JNIEXPORT jlong JNICALL Java_com_magnity_desktop_OpenVino_nativeInit(
+        JNIEnv* env, jclass, jstring jxml, jbyteArray jweights, jstring jdev, jstring jcache, jint w, jint h, jint mode) {
+    auto s = std::make_unique<Session>();
+    s->ov = std::make_unique<ov_net::Net>();
+    s->ovW = w; s->ovH = h; s->mode = mode;
+    s->ov->weights.resize((size_t)env->GetArrayLength(jweights));
+    env->GetByteArrayRegion(jweights, 0, (jsize)s->ov->weights.size(), reinterpret_cast<jbyte*>(s->ov->weights.data()));
+    const std::string e = s->ov->init(jstr(env, jxml), jstr(env, jdev), jstr(env, jcache));
+    if (!e.empty()) { set_error(e); return 0; }
+    return reinterpret_cast<jlong>(s.release());
+}
+
 JNIEXPORT void JNICALL Java_com_magnity_desktop_ThermalSr_nativeRelease(JNIEnv*, jclass, jlong h) {
     delete reinterpret_cast<Session*>(h);
 }
@@ -192,7 +226,15 @@ JNIEXPORT jboolean JNICALL Java_com_magnity_desktop_ThermalSr_nativeRun(
 
     const auto t1 = clock::now();
     ncnn::Mat out;
-    {
+    if (s->ov) {
+        if (w != s->ovW || hh != s->ovH) { set_error("the model was made for another size"); return JNI_FALSE; }
+        for (int c = 0; c < ic; c++) {
+            const float* p = in.channel(c);
+            std::copy(p, p + n, s->ov->input + (size_t)c * n);
+        }
+        if (!s->ov->run()) { set_error(std::string("OpenVINO: ") + ov_net::api().last_error()); return JNI_FALSE; }
+        out = ncnn::Mat(ow, oh, 1, s->ov->output);
+    } else {
         ncnn::Extractor ex = s->net.create_extractor();
         ex.set_light_mode(true);
         if (ex.input(s->input.c_str(), in) != 0) { set_error("input blob '" + s->input + "' not found"); return JNI_FALSE; }

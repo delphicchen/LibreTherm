@@ -5,6 +5,12 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## Desktop 0.3.9 — 2026-12-22 (preview)
+- **AI SR several times faster on Intel graphics**, through OpenVINO. On an Intel UHD 620 laptop,
+  160×120: v8c light 132 → 36 ms, v8c 314 → 82 ms (against its CPU).
+- **Intel NPUs** (Core Ultra) can run it too — not tested on one yet.
+- **Auto** uses it only where the picture matches the CPU's. Other graphics cards run as before.
+
 ## Desktop 0.3.8 — 2026-12-22 (preview)
 - **Thermal SR v8c**, the phone's current model, replaces v7 and v6 full: edges about 3–5 % sharper
   on a real MAG160 recording, with slightly more flicker. **v8c light** takes about as long as v6 did.

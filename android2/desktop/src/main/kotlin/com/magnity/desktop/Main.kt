@@ -67,6 +67,10 @@ fun main(args: Array<String>) {
         ThermalSr.bench(args.drop(1))
         return
     }
+    if (args.firstOrNull() == "--sr-check") {
+        ThermalSr.check()
+        return
+    }
     if (args.firstOrNull() == "--pipeline-bench") {
         PipelineBench.run(args.drop(1))
         return

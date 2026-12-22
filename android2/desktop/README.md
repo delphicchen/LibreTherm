@@ -7,7 +7,7 @@ reads temperatures anywhere in the picture, and shows and records the UVC therma
 (InfiRay Tiny1C / Tiny1B / Tiny2C) through the system's own camera driver and the MAG160
 through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
 [PLAN_MAG160_WRAPPER.md](../../PLAN_MAG160_WRAPPER.md)). Thermal SR (×4) runs on the GPU
-(Vulkan: Intel, AMD, NVIDIA) or the CPU.
+(Vulkan: Intel, AMD, NVIDIA; Intel GPUs and NPUs also through OpenVINO) or the CPU.
 
 ## Use
 
@@ -80,8 +80,17 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   can fall well behind it (that laptop's UHD 620, v6 lite: 42 ms timed, 107–113 ms live, the CPU
   65–76), so when a model runs 30 % past its timing the other device gets a turn and the faster
   one live is kept and remembered. The model is the sharpest that runs within 75 % of the
-  source's frame time (that laptop with a 15 fps MAG160: v6 lite, on its CPU). Without SR, or if it fails, the picture is smoothed ×4 instead and the panel
+  source's frame time. Without SR, or if it fails, the picture is smoothed ×4 instead and the panel
   says why.
+- **OpenVINO** (`OpenVino.kt`, `native/sr/ov_net.h`): Intel's GPUs and NPUs run the same models
+  several times faster than through Vulkan (UHD 620, 160×120, whole call: v6 lite 52 → 10 ms, v6
+  medium 94 → 18, v8c light 275 → 36, v8c 623 → 82). The graph is written from the ncnn files
+  when a session opens, for the picture's size. Its libraries (`native/sr/fetch_openvino.sh`,
+  ~60–75 MB) are an `openvino` folder in the packages, opened at run time; without it, or without
+  an Intel device, nothing changes. Auto takes such a device only if its picture is the CPU's
+  (within 16 of 255). `--sr-check` prints that comparison, `--sr-bench` the times;
+  `LIBRETHERM_OPENVINO=<folder>` points at the libraries, `=off` does without. Linux needs Intel's
+  OpenCL driver (`intel-opencl-icd`); an NPU needs its driver (Windows 11). No NPU has been tried.
 - **Frame interpolation ×2**: the phone's (`app/src/main/cpp/frame_interp.cpp`, in the SR
   library) on its own thread, so the next frame's SR runs meanwhile: an in-between picture of
   the last two frames rendered (frames SR had to skip don't matter), the real one half the time
