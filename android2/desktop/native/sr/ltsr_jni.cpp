@@ -1,21 +1,26 @@
 // ltsr: the phone's thermal SR (ncnn_upscaler.cpp) for the desktop app (ThermalSr.kt).
 // Same contract: the scalar field in (the current one, then the ones before it for a
-// multi-frame model), palette-mapped ARGB at 4x out, through the shared range guard
+// multi-frame model; a v8c one takes the denoised current field in front, and its history is
+// aligned here: v8_align.h), palette-mapped ARGB at 4x out, through the shared range guard
 // (sr_core.h). ncnn runs on a Vulkan GPU — Intel, AMD, NVIDIA, whichever the user picks,
-// the discrete one by default — or on the CPU when there is none.
+// the discrete one by default — or on the CPU when there is none. Intel GPUs and NPUs also run
+// it through OpenVINO (ov_net.h), several times faster.
 #include <jni.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <vector>
 
 #include "gpu.h"
 #include "net.h"
+#include "ov_net.h"
 #include "row_pool.h"
 #include "sr_core.h"
+#include "v8_align.h"
 
 using namespace srcore;
 
@@ -27,8 +32,13 @@ void set_error(const std::string& e) { std::lock_guard lk(g_err_mu); g_err = e; 
 
 struct Session {
     ncnn::Net net;
+    std::unique_ptr<ov_net::Net> ov;  // set: OpenVINO runs the model, [net] is empty
+    int ovW = 0, ovH = 0;           // the size [ov] was made for
     int gpu = -1;                   // -1: the CPU
-    std::string input = "data";     // data, or frames (v6)
+    std::string input = "data";     // data, frames (v6), aligned (v8) or aligned_iir (v8c)
+    int mode = 0;                   // v8align::leadOf's input kind, from [input]
+    v8align::Scratch v8;            // v8: the shift estimate's buffers
+    std::vector<float> planar, frac;  // v8: the aligned frames, their sub-pixel remainders
     float prepMs = 0.f, netMs = 0.f, postMs = 0.f;
     std::vector<int32_t> argb;
     std::vector<float> gmin, gmax;  // range guard (sr_core.h)
@@ -42,14 +52,18 @@ struct Session {
 constexpr int POST_BANDS = 4;
 std::mutex g_post_mu;
 
+RowPool& srPool() {
+    static RowPool* pool = new RowPool(POST_BANDS - 1);   // lives for the process, as frame_interp's
+    return *pool;
+}
+
 template <class Px>
 void postBands(Session* s, const float* o0, const float* o1, const float* o2, int w, int h,
                const Px* lut, Px* argb) {
-    static RowPool* pool = new RowPool(POST_BANDS - 1);   // lives for the process, as frame_interp's
     guardTaps(s, w);
     const int oh = h * 4;
     std::lock_guard lk(g_post_mu);
-    pool->run(POST_BANDS, [&](int i) {
+    srPool().run(POST_BANDS, [&](int i) {
         guardPaletteRows(s, o0, o1, o2, w, h, lut, argb, oh * i / POST_BANDS, oh * (i + 1) / POST_BANDS);
     });
 }
@@ -117,7 +131,47 @@ JNIEXPORT jlong JNICALL Java_com_magnity_desktop_ThermalSr_nativeInit(
     }
     s->gpu = vk ? (int)gpu : -1;
     if (!s->net.input_names().empty()) s->input = s->net.input_names()[0];
+    s->mode = s->input == "aligned_iir" ? 2 : s->input == "aligned" ? 1 : 0;
     return reinterpret_cast<jlong>(s);
+}
+
+/** Linux: the system's libstdc++ (OpenVINO's), before Skia's library is loaded. That one has a
+ *  copy of its own inside and exports its "unique" symbols, which the whole process then shares:
+ *  first in, they leave OpenVINO's streams without their locale (a crash at the first number). */
+JNIEXPORT void JNICALL Java_com_magnity_desktop_OpenVino_nativePrepare(JNIEnv*, jclass) {
+#ifndef _WIN32
+    dlopen("libstdc++.so.6", RTLD_NOW | RTLD_GLOBAL);
+#endif
+}
+
+/** Opens OpenVINO's libraries [jfiles]; null when done, else why not. */
+JNIEXPORT jstring JNICALL Java_com_magnity_desktop_OpenVino_nativeOpen(JNIEnv* env, jclass, jobjectArray jfiles) {
+    std::vector<std::string> files;
+    for (jsize i = 0; i < env->GetArrayLength(jfiles); i++)
+        files.push_back(jstr(env, (jstring)env->GetObjectArrayElement(jfiles, i)));
+    const std::string e = ov_net::open(files);
+    return e.empty() ? nullptr : env->NewStringUTF(e.c_str());
+}
+
+JNIEXPORT jobjectArray JNICALL Java_com_magnity_desktop_OpenVino_nativeDevices(JNIEnv* env, jclass) {
+    const auto d = ov_net::devices();
+    jobjectArray a = env->NewObjectArray((jsize)d.size(), env->FindClass("java/lang/String"), nullptr);
+    for (size_t i = 0; i < d.size(); i++) env->SetObjectArrayElement(a, (jsize)i, env->NewStringUTF(d[i].c_str()));
+    return a;
+}
+
+/** A session for [w]×[h] on OpenVINO's device [jdev] from the graph [jxml] and its [jweights];
+ *  [mode]: as Session::mode. 0 on failure. */
+JNIEXPORT jlong JNICALL Java_com_magnity_desktop_OpenVino_nativeInit(
+        JNIEnv* env, jclass, jstring jxml, jbyteArray jweights, jstring jdev, jstring jcache, jint w, jint h, jint mode) {
+    auto s = std::make_unique<Session>();
+    s->ov = std::make_unique<ov_net::Net>();
+    s->ovW = w; s->ovH = h; s->mode = mode;
+    s->ov->weights.resize((size_t)env->GetArrayLength(jweights));
+    env->GetByteArrayRegion(jweights, 0, (jsize)s->ov->weights.size(), reinterpret_cast<jbyte*>(s->ov->weights.data()));
+    const std::string e = s->ov->init(jstr(env, jxml), jstr(env, jdev), jstr(env, jcache));
+    if (!e.empty()) { set_error(e); return 0; }
+    return reinterpret_cast<jlong>(s.release());
 }
 
 JNIEXPORT void JNICALL Java_com_magnity_desktop_ThermalSr_nativeRelease(JNIEnv*, jclass, jlong h) {
@@ -133,7 +187,8 @@ JNIEXPORT void JNICALL Java_com_magnity_desktop_ThermalSr_nativeTimings(JNIEnv* 
 }
 
 /**
- * field   planes × w*h scalars (°C): the current field, then the ones before it
+ * field   planes × w*h scalars (°C): the current field, then the ones before it; a v8c model
+ *         has the denoised current field in front of them
  * lo/hi   the display range; the network sees (v - lo) / (hi - lo) clamped to 0..1
  * lut     256 ARGB entries
  * inCh    the network's input channels (from the .param); a channel past [planes] gets plane 0
@@ -150,21 +205,45 @@ JNIEXPORT jboolean JNICALL Java_com_magnity_desktop_ThermalSr_nativeRun(
     auto ms = [](clock::time_point a, clock::time_point b) { return std::chrono::duration<float, std::milli>(b - a).count(); };
     const auto t0 = clock::now();
     const int ic = std::max(1, (int)inCh);
-    const int np = std::max(1, std::min((int)planes, ic));
+    const int L = v8align::leadOf(s->mode);
+    const int F = s->mode ? v8align::alignedFrames(ic, s->mode) : ic;
+    const int np = std::max(1 + L, std::min((int)planes, F + L));
     if (env->GetArrayLength(jfield) < (jsize)(np * n)) { set_error("field array too small"); return JNI_FALSE; }
 
     ncnn::Mat in(w, hh, ic);
     const float inv = 1.0f / std::max(hi - lo, 1e-6f);
     jfloat* field = env->GetFloatArrayElements(jfield, nullptr);
-    for (int c = 0; c < np; c++) normalise(field + (size_t)c * n, n, lo, inv, in.channel(c), 1);
+    if (s->mode) {
+        if (L) normalise(field, n, lo, inv, in.channel(0), 1);
+        std::lock_guard lk(g_post_mu);              // the history frames on the pool, one each
+        v8align::prepAligned(s, field + (size_t)L * n, np - L, F, w, hh, lo, inv,
+                             [](int parts, const std::function<void(int)>& fn) { srPool().run(parts, fn); });
+    } else {
+        for (int c = 0; c < np; c++) normalise(field + (size_t)c * n, n, lo, inv, in.channel(c), 1);
+    }
     env->ReleaseFloatArrayElements(jfield, field, JNI_ABORT);
     const float* c0 = in.channel(0);
-    for (int c = np; c < ic; c++) std::copy(c0, c0 + n, static_cast<float*>(in.channel(c)));
+    if (s->mode) {
+        for (int c = 0; c < F; c++)
+            std::copy(s->planar.begin() + (size_t)c * n, s->planar.begin() + (size_t)(c + 1) * n,
+                      static_cast<float*>(in.channel(L + c)));
+        for (int c = L + F; c < ic; c++) in.channel(c).fill(s->frac[c - L - F]);
+    } else {
+        for (int c = np; c < ic; c++) std::copy(c0, c0 + n, static_cast<float*>(in.channel(c)));
+    }
     neighbourRange(c0, w, hh, s->gmin, s->gmax);
 
     const auto t1 = clock::now();
     ncnn::Mat out;
-    {
+    if (s->ov) {
+        if (w != s->ovW || hh != s->ovH) { set_error("the model was made for another size"); return JNI_FALSE; }
+        for (int c = 0; c < ic; c++) {
+            const float* p = in.channel(c);
+            std::copy(p, p + n, s->ov->input + (size_t)c * n);
+        }
+        if (!s->ov->run()) { set_error(std::string("OpenVINO: ") + ov_net::api().last_error()); return JNI_FALSE; }
+        out = ncnn::Mat(ow, oh, 1, s->ov->output);
+    } else {
         ncnn::Extractor ex = s->net.create_extractor();
         ex.set_light_mode(true);
         if (ex.input(s->input.c_str(), in) != 0) { set_error("input blob '" + s->input + "' not found"); return JNI_FALSE; }

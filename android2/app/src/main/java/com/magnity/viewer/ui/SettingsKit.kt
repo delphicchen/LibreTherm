@@ -213,10 +213,11 @@ internal fun SettingsSwitch(label: String, on: Boolean, onChange: (Boolean) -> U
     }
 }
 
-/** One of a few, side by side on one ground. Nothing lit when [selected] is not among them. */
+/** One of a few, side by side on one ground. Nothing lit when [selected] is not among them;
+ *  those not [enabled] greyed out. */
 @Composable
 internal fun <T> Segmented(options: List<Pair<T, String>>, selected: T?, modifier: Modifier = Modifier,
-                           onPick: (T) -> Unit) {
+                           enabled: (T) -> Boolean = { true }, onPick: (T) -> Unit) {
     Row(modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(TRACK_BG)
             .padding(3.dp).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -224,10 +225,10 @@ internal fun <T> Segmented(options: List<Pair<T, String>>, selected: T?, modifie
             val lit = v == selected
             Box(Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(8.dp))
                     .background(if (lit) SELECTED_BG else Color.Transparent)
-                    .selectable(lit, role = Role.RadioButton) { onPick(v) }
+                    .selectable(lit, enabled = enabled(v), role = Role.RadioButton) { onPick(v) }
                     .padding(horizontal = 2.dp),
                 contentAlignment = Alignment.Center) {
-                Text(label, color = if (lit) Color.White else FG.copy(alpha = 0.75f), fontSize = 12.sp,
+                Text(label, color = if (lit) Color.White else if (enabled(v)) FG.copy(alpha = 0.75f) else DIM.copy(alpha = 0.4f), fontSize = 12.sp,
                      fontWeight = if (lit) FontWeight.SemiBold else FontWeight.Normal,
                      maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

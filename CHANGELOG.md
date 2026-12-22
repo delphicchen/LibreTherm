@@ -5,6 +5,22 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## Desktop 0.3.9 — 2026-12-22 (preview)
+- **AI SR several times faster on Intel graphics**, through OpenVINO. On an Intel UHD 620 laptop,
+  160×120: v8c light 132 → 36 ms, v8c 314 → 82 ms (against its CPU).
+- **Intel NPUs** (Core Ultra) can run it too — not tested on one yet.
+- **Auto** uses it only where the picture matches the CPU's. Other graphics cards run as before.
+
+## Desktop 0.3.8 — 2026-12-22 (preview)
+- **Thermal SR v8c**, the phone's current model, replaces v7 and v6 full: edges about 3–5 % sharper
+  on a real MAG160 recording, with slightly more flicker. **v8c light** takes about as long as v6 did.
+- Slower computers keep v6 medium / lite; **Auto** times the models again, once.
+- Paused or after a jump, a recording's picture now uses the frames before it too.
+- **New interface**: icon toolbar with tooltips, folding cards in the side panel, a start screen
+  with cameras and recent files, drag and drop to open.
+- **Zoom** with the wheel (right-drag moves), **full screen** (F11), charts of any height; readouts
+  wrap and temperature labels keep clear of each other. Ctrl+R records.
+
 ## Desktop 0.3.7 — 2026-12-14 (preview)
 - **AUTO picks the faster processor on the live picture**: Thermal SR's processor was chosen
   from one timing at start, which an integrated GPU can win and then lose to the CPU on the live

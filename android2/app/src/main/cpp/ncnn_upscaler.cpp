@@ -86,25 +86,14 @@ void postBands(Session* s, const float* o0, const float* o1, const float* o2, in
     });
 }
 
-/** aligned: 0 = frames as they come (v6/v7), 1 = v8 — F = (inCh + 2) / 3 raw frames, then
- *  2(F−1) shift planes; 2 = v8c — the IIR-denoised current frame first (also the skip), then
- *  F = (inCh + 1) / 3 raw frames and the planes. The fields come in that order. */
-int leadOf(int mode) { return mode == 2 ? 1 : 0; }
-int alignedFrames(int ic, int mode) { return (ic + 2 - leadOf(mode)) / 3; }
+using v8align::alignedFrames;
+using v8align::leadOf;
 
-/** v8: [np] fields normalised into s->planar (missing frames: the current one), each history
- *  frame moved onto the current one (v8_align.h), the remainders into s->frac. */
+/** v8align::prepAligned with the history frames on the pool, one each. */
 void prepAligned(Session* s, const float* field, int np, int F, int w, int h, float lo, float inv) {
-    const size_t n = (size_t)w * h;
-    s->planar.resize((size_t)F * n);
-    s->frac.assign((size_t)2 * (F - 1), 0.f);
-    for (int c = 0; c < F; c++) {
-        if (c < np) normalise(field + c * n, (int)n, lo, inv, s->planar.data() + c * n, 1);
-        else std::copy(s->planar.begin(), s->planar.begin() + n, s->planar.begin() + c * n);
-    }
-    std::lock_guard<std::mutex> lk(g_pool_mu);      // the history frames on the pool, one each
-    v8align::alignBurst(s->planar.data(), F, w, h, s->v8, s->frac.data(),
-                        [](int parts, const std::function<void(int)>& fn) { srPool().run(parts, fn); });
+    std::lock_guard<std::mutex> lk(g_pool_mu);
+    v8align::prepAligned(s, field, np, F, w, h, lo, inv,
+                         [](int parts, const std::function<void(int)>& fn) { srPool().run(parts, fn); });
 }
 
 }  // namespace

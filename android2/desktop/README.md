@@ -7,13 +7,16 @@ reads temperatures anywhere in the picture, and shows and records the UVC therma
 (InfiRay Tiny1C / Tiny1B / Tiny2C) through the system's own camera driver and the MAG160
 through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
 [PLAN_MAG160_WRAPPER.md](../../PLAN_MAG160_WRAPPER.md)). Thermal SR (×4) runs on the GPU
-(Vulkan: Intel, AMD, NVIDIA) or the CPU.
+(Vulkan: Intel, AMD, NVIDIA; Intel GPUs and NPUs also through OpenVINO) or the CPU.
 
 ## Use
 
-- **Open…** or **Ctrl+O** opens a `.mgt`; a file named on the command line opens at start.
+- **Open…** or **Ctrl+O** opens a `.mgt`, ▾ beside it one opened recently; so does
+  dropping it on the window, or naming it on the command line.
 - **Space** plays / pauses (the recording's own timing, 0.25–4×), **← / →** step a frame,
   **Home / End** jump to the ends.
+- The **wheel** zooms the picture about the pointer, a right- or middle-drag moves it, **Ctrl+0**
+  shows all of it; **F11** is full screen, **Esc** leaves it; **Ctrl+R** records a camera.
 - The picture shows max (red), min (blue) and the centre; the pointer reads the temperature
   under it. **Tools**: *Spot* — a click pins a spot, a click on it again removes it; *Box* — a
   drag draws a box (up to 8, mean / max / min each; a click on one removes it); *Profile line*
@@ -61,13 +64,15 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   MAG160 — the vendor's software then no longer sees it until its driver is put back.
 - **Layout**: a toolbar (open, camera menu, FFC, spot / box / line, palette, AI SR,
   interpolation, snapshot, record, the side panel's switch); the readouts in a bar right under
-  the picture; the side panel's pages **Display / Measure / Quality / Settings** (it folds
+  the picture; the side panel's cards **Display / Measure / Quality / Settings** (each folds, and the panel
   away); a status bar with the camera's rate, the pictures shown per second and the SR at work.
   The picture follows the window, in proportion or stretched (**Display**). The language is
   the system's or picked under **Settings** (English, 繁體中文, 简体中文), switched at once.
 - **Thermal SR**: the phone's models (ncnn, `native/sr/`), all taken from the APK — **v6 lite**
-  (32), **v6 medium** (48), **v6** and **v7**, the phone's full model for 160×120 since 2.17.10
-  (sr_train/PLAN_V7.md): sharper, about 2.4 times v6's work. **Auto** (model and
+  (32), **v6 medium** (48), **v8c light** (`v8t`, the phone's full model for 256×192) and **v8c**
+  (`v8`, its full model for 160×120: the sharpest, about 2.4 times the light one's work;
+  sr_train/PLAN_V8.md). v8c takes the denoised frame and three raw ones, aligned by the phone's
+  own code (`v8_align.h`); after a jump in a recording the frames before it are read back. **Auto** (model and
   device) times this computer once and remembers it: each model on a discrete GPU, or — with
   only an integrated one — on it and the CPU, keeping the faster; the CPU's thread count is
   timed too (a 4-core / 8-thread i5-8250U: 2 threads beat 7). That idle timing is checked
@@ -75,8 +80,17 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   can fall well behind it (that laptop's UHD 620, v6 lite: 42 ms timed, 107–113 ms live, the CPU
   65–76), so when a model runs 30 % past its timing the other device gets a turn and the faster
   one live is kept and remembered. The model is the sharpest that runs within 75 % of the
-  source's frame time (that laptop with a 15 fps MAG160: v6 lite, on its CPU). Without SR, or if it fails, the picture is smoothed ×4 instead and the panel
+  source's frame time. Without SR, or if it fails, the picture is smoothed ×4 instead and the panel
   says why.
+- **OpenVINO** (`OpenVino.kt`, `native/sr/ov_net.h`): Intel's GPUs and NPUs run the same models
+  several times faster than through Vulkan (UHD 620, 160×120, whole call: v6 lite 52 → 10 ms, v6
+  medium 94 → 18, v8c light 275 → 36, v8c 623 → 82). The graph is written from the ncnn files
+  when a session opens, for the picture's size. Its libraries (`native/sr/fetch_openvino.sh`,
+  ~60–75 MB) are an `openvino` folder in the packages, opened at run time; without it, or without
+  an Intel device, nothing changes. Auto takes such a device only if its picture is the CPU's
+  (within 16 of 255). `--sr-check` prints that comparison, `--sr-bench` the times;
+  `LIBRETHERM_OPENVINO=<folder>` points at the libraries, `=off` does without. Linux needs Intel's
+  OpenCL driver (`intel-opencl-icd`); an NPU needs its driver (Windows 11). No NPU has been tried.
 - **Frame interpolation ×2**: the phone's (`app/src/main/cpp/frame_interp.cpp`, in the SR
   library) on its own thread, so the next frame's SR runs meanwhile: an in-between picture of
   the last two frames rendered (frames SR had to skip don't matter), the real one half the time
@@ -87,11 +101,12 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   its readouts; `--live-snapshot <camera # | mag160 | file.mgt> out.png [frames] [rec.mgt | -] [SDK]`
   does the same from a camera (listing them) or a recording replayed as one; `--camera <# |
   mag160 | file.mgt>` starts the window on one. `LIBRETHERM_SR=off | cpu | <GPU #>`,
-  `LIBRETHERM_SR_MODEL=auto | v7 | v6 | v6m | v6l`, `LIBRETHERM_SR_THREADS=<n>` and
+  `LIBRETHERM_SR_MODEL=auto | v8 | v8t | v6m | v6l` (or a model file's path without `.param`), `LIBRETHERM_SR_THREADS=<n>` and
   `LIBRETHERM_EMIS=<ε>` override those settings for a run; `--sr-bench [runs]` times every
   model on the CPU and each GPU; `--pipeline-bench in.mgt [frames]` times each step of a frame
   (denoise, auto range, DDE, palette, interpolation, SR fill / net / palette) at the recording's
-  size and at 256 × 192; `LIBRETHERM_PROFILE=1` prints the render / interpolation
+  size and at 256 × 192; `--sr-compare in.mgt v8,v8t,v6l <first> <frames> [dir]` runs the same
+  frames through several models (flicker, edge sharpness, time, a PNG each); `LIBRETHERM_PROFILE=1` prints the render / interpolation
   times each second; `LIBRETHERM_LANG=en | zh-TW | zh-CN` and `LIBRETHERM_TAB=<0…3>` are for
   screenshots.
   `--export-test in.mgt dir` runs a box, a line, a snapshot, both CSVs and one interpolated

@@ -1,12 +1,37 @@
 package com.magnity.desktop
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.TooltipArea
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.draganddrop.awtTransferable
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import com.magnity.viewer.ui.ACCENT
+import com.magnity.viewer.ui.DIM
+import com.magnity.viewer.ui.FG
+import com.magnity.viewer.ui.HOT
+import com.magnity.viewer.ui.IC_CAMERA
+import com.magnity.viewer.ui.SHEET_BG
+import com.magnity.viewer.ui.SettingsButton
+import com.magnity.viewer.ui.ThinSlider
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,21 +47,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,6 +91,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.magnity.viewer.pipeline.Palettes
 import com.magnity.viewer.pipeline.TempUnit
+import java.awt.datatransfer.DataFlavor
 import java.text.SimpleDateFormat
 import java.util.Date
 
@@ -82,27 +100,42 @@ private const val BAR_W = 18f
 private const val BAR_GAP = 12f
 private const val BAR_LABELS = 64f
 
+/** A toolbar button's ground, and one that is on. */
+internal val BAR_BG = Color(0xFF262C36)
+private val BAR_ON = Color(0xFF1F6FEB)
+
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun App(p: Player, onOpen: () -> Unit, onRecordDir: () -> Unit) {
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    // a recording dropped on the window opens
+    val drop = remember(p) {
+        object : DragAndDropTarget {
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                val f = runCatching {
+                    (event.awtTransferable.getTransferData(DataFlavor.javaFileListFlavor) as List<*>).filterIsInstance<java.io.File>()
+                }.getOrNull()?.firstOrNull { it.extension.equals(MgtFile.EXT, true) }
+                if (f == null) { p.notice = null; p.error = S.dropOnlyMgt; return false }
+                p.open(f)
+                return true
+            }
+        }
+    }
+    Surface(Modifier.fillMaxSize().dragAndDropTarget({ it.awtTransferable.isDataFlavorSupported(DataFlavor.javaFileListFlavor) }, drop), color = SHEET_BG) {
         Column(Modifier.fillMaxSize()) {
-            TopBar(p, onOpen)
-            HorizontalDivider()
+            if (!p.fullscreen) { TopBar(p, onOpen); HorizontalDivider(color = BAR_BG) }
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 Column(Modifier.weight(1f).fillMaxHeight()) {
+                    val showing = p.file != null || p.live != null
                     Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
-                        if (p.file == null && p.live == null) {
-                            Text(p.error ?: S.noFile, Modifier.align(Alignment.Center).padding(24.dp),
-                                 color = Color.LightGray)
-                        } else Picture(p)
+                        if (showing) Picture(p) else Start(p, onOpen)
                     }
-                    if (p.shown != null && (p.file != null || p.live != null)) ReadoutBar(p)
-                    if (p.charts && p.shown != null) Charts(p)
+                    if (p.shown != null && showing) ReadoutBar(p)
+                    if (p.charts && p.shown != null && !p.fullscreen) Charts(p)
                     Messages(p)
-                    if (p.live != null) StatusBar(p) else Transport(p)
+                    if (p.live != null) StatusBar(p) else if (showing) Transport(p)
                 }
-                if (p.panel) {
-                    VerticalDivider()
+                if (p.panel && !p.fullscreen) {
+                    VerticalDivider(color = BAR_BG)
                     SidePanel(p, onOpen, onRecordDir)
                 }
             }
@@ -110,54 +143,130 @@ fun App(p: Player, onOpen: () -> Unit, onRecordDir: () -> Unit) {
     }
 }
 
+/** A toolbar button: an icon, a word or both; its name and key in a tooltip. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BarButton(tip: String, icon: ImageVector? = null, text: String? = null, key: String? = null, on: Boolean = false,
+                      enabled: Boolean = true, tint: Color = FG, onClick: () -> Unit) {
+    TooltipArea(delayMillis = 500, tooltip = {
+        Row(Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF30363D)).padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tip, color = FG, fontSize = 12.sp, modifier = Modifier.widthIn(max = 320.dp))
+            key?.let { Text(it, color = DIM, fontSize = 12.sp) }
+        }
+    }) {
+        Row(Modifier.height(36.dp).widthIn(min = 36.dp).clip(RoundedCornerShape(10.dp)).background(if (on) BAR_ON else BAR_BG)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = if (text == null) 8.dp else 11.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+            val c = if (!enabled) DIM.copy(alpha = 0.5f) else if (on) Color.White else tint
+            icon?.let { Icon(it, if (text == null) tip else null, Modifier.size(19.dp), tint = c) }
+            text?.let { Text(it, color = c, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp)) }
+        }
+    }
+}
+
 /** Across the top: open, camera, the picture tools, palette, AI SR and interpolation,
- *  snapshot, recording, and the side panel's switch. */
+ *  snapshot, recording, full screen, and the side panel's switch. Narrow, the words go first. */
 @Composable
 private fun TopBar(p: Player, onOpen: () -> Unit) {
     val look = p.look
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        FilledTonalButton(onClick = onOpen, contentPadding = PaddingValues(horizontal = 12.dp)) {
-            Icon(AppIcons.Open, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(S.open)
-        }
-        CameraMenu(p)
-        if (p.live?.canFfc == true)
-            OutlinedButton(onClick = { p.ffc() }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(S.ffc) }
-        BarGap()
-        for ((t, name) in listOf(Tool.SPOT to S.toolSpot, Tool.ROI to S.toolRoi, Tool.LINE to S.toolLine))
-            FilterChip(p.tool == t, { p.tool = t }, label = { Text(name) })
-        BarGap()
-        PaletteMenu(p)
-        FilterChip(look.sr, { p.look = look.copy(sr = !look.sr) }, label = { Text(S.srShort) })
-        FilterChip(look.interp, { p.look = look.copy(interp = !look.interp) }, label = { Text(S.interpShort) })
-        Spacer(Modifier.weight(1f))
-        TextButton(onClick = { p.snapshot() }, enabled = p.shown != null) { Text(S.snapshot) }
-        if (p.live != null) {
-            if (p.recFile != null)
-                Button(onClick = { p.notice = p.stopRecording()?.let { S.saved(it.name) } }) { Text("■ " + S.stopRecord) }
-            else Button(onClick = { p.notice = null; p.startRecording(java.io.File(Settings.recordDir)) }) {
-                Text("● " + S.record, color = Color(0xFFFF8070))
+    BoxWithConstraints(Modifier.fillMaxWidth().background(SHEET_BG)) {
+        val wide = maxWidth >= 1180.dp
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OpenMenu(p, onOpen)
+            CameraMenu(p)
+            if (p.live?.canFfc == true) BarButton(S.ffc, text = "FFC") { p.ffc() }
+            BarGap()
+            BarButton(S.spotHint, AppIcons.Spot, if (wide) S.toolSpot else null, on = p.tool == Tool.SPOT) { p.tool = Tool.SPOT }
+            BarButton(S.roiHint, AppIcons.Box, if (wide) S.toolRoi else null, on = p.tool == Tool.ROI) { p.tool = Tool.ROI }
+            BarButton(S.lineHint, AppIcons.Line, if (wide) S.toolLine else null, on = p.tool == Tool.LINE) { p.tool = Tool.LINE }
+            BarGap()
+            PaletteMenu(p)
+            BarButton(S.sr, AppIcons.Sparkle, S.srShort, on = look.sr) { p.look = look.copy(sr = !look.sr) }
+            BarButton(S.interpHint, null, S.interpShort, on = look.interp) { p.look = look.copy(interp = !look.interp) }
+            Spacer(Modifier.weight(1f))
+            BarButton(S.snapshot, AppIcons.Camera, if (wide) S.snapshot else null, "Ctrl+S", enabled = p.shown != null) { p.snapshot() }
+            if (p.live != null) {
+                if (p.recFile != null) BarButton(S.stopRecord, AppIcons.Stop, S.stopRecord, "Ctrl+R", tint = HOT) { p.toggleRecording() }
+                else BarButton(S.record, AppIcons.Record, S.record, "Ctrl+R", tint = HOT) { p.toggleRecording() }
             }
+            BarButton(S.fullscreen, AppIcons.Fullscreen, key = "F11") { p.fullscreen = true }
+            BarButton(if (p.panel) S.panelHide else S.panelShow, AppIcons.Panel, on = p.panel) { p.panel = !p.panel }
         }
-        IconButton(onClick = { p.panel = !p.panel }) { Icon(AppIcons.Panel, if (p.panel) S.panelHide else S.panelShow) }
     }
 }
 
 @Composable
-private fun BarGap() = Box(Modifier.padding(horizontal = 2.dp).width(1.dp).height(24.dp).background(Color.DarkGray))
+private fun BarGap() = Box(Modifier.padding(horizontal = 3.dp).width(1.dp).height(24.dp).background(BAR_BG))
+
+/** Open…, and the recordings opened before. */
+@Composable
+private fun OpenMenu(p: Player, onOpen: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        BarButton(S.openTitle, AppIcons.Open, S.open, "Ctrl+O", onClick = onOpen)
+        Box {
+            BarButton(S.recent, text = "▾", enabled = p.recent.isNotEmpty()) { open = true }
+            DropdownMenu(open, { open = false }) {
+                for (f in p.recent) DropdownMenuItem(text = { RecentName(f) }, onClick = { open = false; p.open(f) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentName(f: java.io.File) = Column(Modifier.widthIn(max = 420.dp)) {
+    Text(f.name, fontSize = 13.sp, color = FG, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(f.parent ?: "", fontSize = 11.sp, color = DIM, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** Nothing open yet: the two ways to start, the cameras found, the recordings opened before. */
+@Composable
+private fun Start(p: Player, onOpen: () -> Unit) {
+    LaunchedEffect(Unit) { p.scanCameras() }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp),
+           horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)) {
+        Text(S.appName, color = FG, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+        Text(p.error ?: S.startHint, color = if (p.error != null) HOT else DIM, fontSize = 13.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SettingsButton(S.openTitle, Modifier.width(220.dp), strong = true, onClick = onOpen)
+            SettingsButton(S.findCameras, Modifier.width(220.dp)) { p.scanCameras() }
+        }
+        StartList(S.camera) {
+            for (c in p.cameras) StartRow({ pickCamera(p, c) }) {
+                Text(c.title, fontSize = 13.sp, color = FG); Text(c.detail, fontSize = 11.sp, color = DIM)
+            }
+            if (p.cameras.isEmpty()) Text(p.cameraNote ?: S.scanning, fontSize = 12.sp, color = DIM, modifier = Modifier.padding(10.dp))
+        }
+        if (p.recent.isNotEmpty()) StartList(S.recent) { for (f in p.recent.take(5)) StartRow({ p.open(f) }) { RecentName(f) } }
+    }
+}
+
+@Composable
+private fun StartList(title: String, rows: @Composable () -> Unit) {
+    Column(Modifier.width(452.dp)) {
+        Text(title, color = DIM, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF161B22)).padding(4.dp)) { rows() }
+    }
+}
+
+@Composable
+private fun StartRow(onClick: () -> Unit, content: @Composable () -> Unit) =
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 7.dp)) { content() }
+
+/** Show camera [c]; the MAG160's SDK is asked for once and kept (Mag160.importSdk). */
+private fun pickCamera(p: Player, c: CameraChoice) {
+    if (!(c.needsSdk && !Mag160.sdkReady() && !pickSdk(p))) p.startLive(c.title, c.open)
+}
 
 /** The camera button: the one shown (or "Camera"); its menu finds the cameras plugged in. */
 @Composable
 private fun CameraMenu(p: Player) {
     var open by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton(onClick = { open = true; p.scanCameras() }, contentPadding = PaddingValues(horizontal = 12.dp)) {
-            if (p.live != null) Text("● ", color = Color(0xFF40D060))
-            Text(p.live?.label ?: S.camera, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
-            Text(" ▾")
-        }
+        BarButton(p.live?.label ?: S.camera, IC_CAMERA, (p.live?.label ?: S.camera) + " ▾",
+                  tint = if (p.live != null) Color(0xFF40D060) else FG) { open = true; p.scanCameras() }
         DropdownMenu(open, { open = false }) {
             if (p.live != null) {
                 DropdownMenuItem(text = { Text(S.disconnect) }, onClick = { open = false; p.stopLive() })
@@ -168,21 +277,17 @@ private fun CameraMenu(p: Player) {
                     text = {
                         Column(Modifier.widthIn(max = 380.dp)) {
                             Text(c.title, fontSize = 14.sp)
-                            Text(c.detail, fontSize = 11.sp, color = Color.Gray)
+                            Text(c.detail, fontSize = 11.sp, color = DIM)
                         }
                     },
-                    onClick = {
-                        open = false
-                        // the MAG160's SDK: asked for once, kept (Mag160.importSdk)
-                        if (!(c.needsSdk && !Mag160.sdkReady() && !pickSdk(p))) p.startLive(c.title, c.open)
-                    },
+                    onClick = { open = false; pickCamera(p, c) },
                 )
                 if (c.needsSdk && Mag160.sdkReady())
                     DropdownMenuItem(text = { Text("    " + S.sdkChange, fontSize = 12.sp) },
                                      onClick = { open = false; if (pickSdk(p)) p.scanCameras() })
             }
             if (p.cameras.isEmpty())
-                Text(p.cameraNote ?: S.noCameras, fontSize = 12.sp, color = Color.Gray,
+                Text(p.cameraNote ?: S.noCameras, fontSize = 12.sp, color = DIM,
                      modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 380.dp))
             HorizontalDivider()
             DropdownMenuItem(text = { Text(S.findCameras) }, onClick = { p.scanCameras() })
@@ -193,7 +298,7 @@ private fun CameraMenu(p: Player) {
 @Composable
 private fun Swatch(name: String, w: Int = 56) {
     val lut = Palettes.lut(name)
-    Box(Modifier.width(w.dp).height(12.dp).border(1.dp, Color.DarkGray)
+    Box(Modifier.width(w.dp).height(14.dp).clip(RoundedCornerShape(4.dp))
         .background(Brush.horizontalGradient(List(16) { Color(lut[it * 17] or (0xFF shl 24)) })))
 }
 
@@ -201,39 +306,41 @@ private fun Swatch(name: String, w: Int = 56) {
 private fun PaletteMenu(p: Player) {
     var open by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 10.dp)) {
-            Swatch(p.look.palette, 40); Spacer(Modifier.width(8.dp)); Text(S.paletteName(p.look.palette)); Text(" ▾")
+        Row(Modifier.height(36.dp).clip(RoundedCornerShape(10.dp)).background(BAR_BG).clickable(role = Role.Button) { open = true }
+                .padding(horizontal = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Swatch(p.look.palette, 48); Text(S.paletteName(p.look.palette) + " ▾", fontSize = 13.sp, color = FG, maxLines = 1)
         }
         DropdownMenu(open, { open = false }) {
             for (name in Palettes.NAMES)
                 DropdownMenuItem(
-                    text = { Row(verticalAlignment = Alignment.CenterVertically) { Swatch(name); Spacer(Modifier.width(10.dp)); Text(S.paletteName(name)) } },
+                    text = { Row(verticalAlignment = Alignment.CenterVertically) { Swatch(name, 90); Spacer(Modifier.width(10.dp))
+                        Text(S.paletteName(name), fontSize = 13.sp, color = if (name == p.look.palette) ACCENT else FG) } },
                     onClick = { open = false; p.look = p.look.copy(palette = name) },
                 )
         }
     }
 }
 
-/** Right under the picture: max, min, centre, the pinned spot, the pointer, each box. */
+/** Right under the picture: max, min, centre, the pinned spot, the pointer, each box — on as
+ *  many lines as they need. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReadoutBar(p: Player) {
     val d = p.shown ?: return
-    Row(
-        Modifier.fillMaxWidth().background(Color(0xFF15151A)).padding(horizontal = 12.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp),
+    FlowRow(
+        Modifier.fillMaxWidth().background(Color(0xFF161B22)).padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         ReadoutChip(S.max, d.max, Color(0xFFFF5040))
         ReadoutChip(S.min, d.min, Color(0xFF40A0FF))
         ReadoutChip(S.center, d.center(), Color.White)
-        ReadoutChip(S.spot, p.spot?.let { (x, y) -> d.at(x, y) }, Color(0xFFFFE040))
-        ReadoutChip(S.cursor, p.hover?.let { (x, y) -> d.at(x, y) }, Color.LightGray)
+        p.spot?.let { (x, y) -> ReadoutChip(S.spot, d.at(x, y), Color(0xFFFFE040)) }
         p.rois.forEachIndexed { i, b ->
             val st = Analysis.stats(d.raw, d.w, d.h, b)
             ReadoutChip("R${i + 1} ${S.mean}", st.mean, Color(Analysis.ROI_COLOURS[i % Analysis.ROI_COLOURS.size] or (0xFF shl 24)))
         }
-        Spacer(Modifier.weight(1f))
-        Text(when (p.tool) { Tool.SPOT -> S.spotHint; Tool.ROI -> S.roiHint; Tool.LINE -> S.lineHint },
-             fontSize = 11.sp, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // last: it comes and goes with the pointer and must not move the others
+        ReadoutChip(S.cursor, p.hover?.let { (x, y) -> d.at(x, y) }, Color.LightGray)
     }
 }
 
@@ -276,23 +383,54 @@ private fun fit(size: IntSize, pw: Int, ph: Int, keep: Boolean = true): Rect {
     return Rect(l, t, l + w, t + h)
 }
 
+/** The part of the canvas the picture may cover (the colour bar has the rest). */
+private fun area(size: IntSize) = Rect(0f, 0f, (size.width - BAR_W - BAR_GAP - BAR_LABELS).coerceAtLeast(0f), size.height.toFloat())
+
+/** [fit], enlarged [zoom] times about the picture's point [at] (0..1 across and down). */
+private fun view(size: IntSize, pw: Int, ph: Int, keep: Boolean, zoom: Float, at: Offset): Rect {
+    val f = fit(size, pw, ph, keep)
+    if (zoom <= 1f || f.width <= 0f) return f
+    val a = area(size); val w = f.width * zoom; val h = f.height * zoom
+    // no gap at an edge once the picture is larger than the room for it
+    fun place(room: Float, len: Float, c: Float) = if (len <= room) (room - len) / 2 else (room / 2 - c * len).coerceIn(room - len, 0f)
+    val l = place(a.width, w, at.x); val t = place(a.height, h, at.y)
+    return Rect(l, t, l + w, t + h)
+}
+
+private const val ZOOM_MAX = 12f
+
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun Picture(p: Player) {
     val tm = rememberTextMeasurer()
     var size by remember { mutableStateOf(IntSize.Zero) }
     val r = p.shown
+    fun rectNow(d: Rendered) = view(size, d.pw, d.ph, p.keepAspect, p.zoom, p.zoomAt)
+    /** Zoom to [z] with the picture's point under [o] staying there; [by]: then moved so far. */
+    fun zoomTo(z: Float, o: Offset, by: Offset = Offset.Zero) {
+        val d = r ?: return
+        val old = rectNow(d); if (old.width <= 0f) return
+        val a = area(size); val base = fit(size, d.pw, d.ph, p.keepAspect)
+        val nz = z.coerceIn(1f, ZOOM_MAX); val w = base.width * nz; val h = base.height * nz
+        val u = (o.x - old.left) / old.width; val v = (o.y - old.top) / old.height
+        val c = Offset((a.width / 2 - (o.x + by.x - u * w)) / w, (a.height / 2 - (o.y + by.y - v * h)) / h)
+        p.zoom = nz
+        // held where [view] will hold it, so that a drag back takes effect at once
+        fun hold(x: Float, room: Float, len: Float) = if (len <= room) 0.5f else x.coerceIn(room / 2 / len, 1f - room / 2 / len)
+        p.zoomAt = Offset(hold(c.x, a.width, w), hold(c.y, a.height, h))
+    }
+    var panFrom by remember { mutableStateOf<Offset?>(null) }
     fun sensorAt(o: Offset): Pair<Int, Int>? {
         val d = r ?: return null
-        val rect = fit(size, d.pw, d.ph, p.keepAspect)
-        if (!rect.contains(o)) return null
+        val rect = rectNow(d)
+        if (!rect.contains(o) || !area(size).contains(o)) return null
         return ((o.x - rect.left) / rect.width * d.w).toInt().coerceIn(0, d.w - 1) to
                ((o.y - rect.top) / rect.height * d.h).toInt().coerceIn(0, d.h - 1)
     }
     /** [o] on the sensor grid in pixel units, held to the picture (a drag may leave it). */
     fun sensorF(o: Offset): Offset? {
         val d = r ?: return null
-        val rect = fit(size, d.pw, d.ph, p.keepAspect)
+        val rect = rectNow(d)
         if (rect.width <= 0f) return null
         return Offset(((o.x - rect.left) / rect.width * d.w).coerceIn(0f, d.w.toFloat()),
                       ((o.y - rect.top) / rect.height * d.h).coerceIn(0f, d.h.toFloat()))
@@ -300,18 +438,25 @@ private fun Picture(p: Player) {
     // a box or line being drawn: from where the drag began to the pointer, sensor units
     var dragA by remember { mutableStateOf<Offset?>(null) }
     var dragB by remember { mutableStateOf<Offset?>(null) }
+    Box(Modifier.fillMaxSize()) {
     Canvas(
         Modifier.fillMaxSize()
             .onSizeChanged { size = it }
+            .onPointerEvent(PointerEventType.Scroll) {
+                val c = it.changes.first()
+                if (c.scrollDelta.y != 0f) zoomTo(p.zoom * Math.pow(1.2, -c.scrollDelta.y.toDouble().coerceIn(-3.0, 3.0)).toFloat(), c.position)
+            }
             .onPointerEvent(PointerEventType.Move) {
                 val pos = it.changes.first().position
+                panFrom?.let { f -> zoomTo(p.zoom, f, pos - f); panFrom = pos }
                 p.hover = sensorAt(pos)
                 if (dragA != null && it.buttons.isPrimaryPressed) dragB = sensorF(pos)
             }
             .onPointerEvent(PointerEventType.Exit) { p.hover = null }
             .onPointerEvent(PointerEventType.Press) {
                 val pos = it.changes.first().position
-                if (!it.buttons.isPrimaryPressed) return@onPointerEvent
+                // the right or middle button moves an enlarged picture
+                if (!it.buttons.isPrimaryPressed) { if (p.zoom > 1f) panFrom = pos; return@onPointerEvent }
                 when (p.tool) {
                     Tool.SPOT -> {
                         val s = sensorAt(pos) ?: return@onPointerEvent
@@ -321,6 +466,7 @@ private fun Picture(p: Player) {
                 }
             }
             .onPointerEvent(PointerEventType.Release) {
+                panFrom = null
                 val a = dragA; val b = dragB; val d = r
                 dragA = null; dragB = null
                 if (a == null || b == null || d == null) return@onPointerEvent
@@ -344,17 +490,23 @@ private fun Picture(p: Player) {
     ) {
         val d = r ?: return@Canvas
         val img = p.image ?: return@Canvas
-        val rect = fit(IntSize(this.size.width.toInt(), this.size.height.toInt()), d.pw, d.ph, p.keepAspect)
+        val full = IntSize(this.size.width.toInt(), this.size.height.toInt())
+        val rect = view(full, d.pw, d.ph, p.keepAspect, p.zoom, p.zoomAt)
         if (rect.width <= 0f) return@Canvas
+        val seen = rect.intersect(area(full))
+        val labels = Labels(tm, seen)
+        clipRect(seen.left, seen.top, seen.right, seen.bottom) {
         drawImage(img, dstOffset = IntOffset(rect.left.toInt(), rect.top.toInt()),
                   dstSize = IntSize(rect.width.toInt(), rect.height.toInt()),
                   filterQuality = if (p.look.smooth) FilterQuality.Low else FilterQuality.None)
         fun pos(x: Int, y: Int) = Offset(rect.left + (x + 0.5f) / d.w * rect.width, rect.top + (y + 0.5f) / d.h * rect.height)
-        marker(tm, pos(d.maxPos % d.w, d.maxPos / d.w), Color(0xFFFF5040), TempUnit.num(d.max), rect)
-        marker(tm, pos(d.minPos % d.w, d.minPos / d.w), Color(0xFF40A0FF), TempUnit.num(d.min), rect)
+        labels.keep(pos(d.maxPos % d.w, d.maxPos / d.w)); labels.keep(pos(d.minPos % d.w, d.minPos / d.w))
+        p.spot?.let { (x, y) -> labels.keep(pos(x, y)) }
+        marker(pos(d.maxPos % d.w, d.maxPos / d.w), Color(0xFFFF5040), TempUnit.num(d.max), labels)
+        marker(pos(d.minPos % d.w, d.minPos / d.w), Color(0xFF40A0FF), TempUnit.num(d.min), labels)
         cross(Offset(rect.center.x, rect.center.y), Color.White, 10f)
         p.spot?.let { (x, y) ->
-            d.at(x, y)?.let { v -> cross(pos(x, y), Color(0xFFFFE040), 8f); label(tm, pos(x, y), TempUnit.fmt(v, 2, space = true), rect) }
+            d.at(x, y)?.let { v -> cross(pos(x, y), Color(0xFFFFE040), 8f); labels.put(this, pos(x, y), TempUnit.fmt(v, 2, space = true)) }
         }
         fun at(x: Float, y: Float) = Offset(rect.left + x / d.w * rect.width, rect.top + y / d.h * rect.height)
         p.rois.forEachIndexed { i, b ->
@@ -363,12 +515,12 @@ private fun Picture(p: Player) {
             drawRect(Color.Black, tl, Size(br.x - tl.x, br.y - tl.y), style = Stroke(3f))
             drawRect(col, tl, Size(br.x - tl.x, br.y - tl.y), style = Stroke(1.5f))
             val st = Analysis.stats(d.raw, d.w, d.h, b)
-            label(tm, Offset(tl.x, tl.y + 4f), "R${i + 1} " + TempUnit.num(st.mean), rect, col)
+            labels.put(this, Offset(tl.x, tl.y + 4f), "R${i + 1} " + TempUnit.num(st.mean), col)
         }
         p.line?.let { l ->
             val a = at(l.ax, l.ay); val b = at(l.bx, l.by)
             drawLine(Color.Black, a, b, 3.5f); drawLine(Color.White, a, b, 1.5f)
-            label(tm, a, "A", rect); label(tm, b, "B", rect)
+            labels.put(this, a, "A"); labels.put(this, b, "B")
         }
         val da = dragA; val db = dragB
         if (da != null && db != null) {
@@ -379,9 +531,14 @@ private fun Picture(p: Player) {
             else drawLine(Color.White, a, b, 1.5f, pathEffect = dash)
         }
         p.hover?.let { (x, y) ->
-            if (p.spot != p.hover) d.at(x, y)?.let { v -> label(tm, pos(x, y), TempUnit.fmt(v, 2, space = true), rect) }
+            if (p.spot != p.hover) d.at(x, y)?.let { v -> labels.put(this, pos(x, y), TempUnit.fmt(v, 2, space = true)) }
         }
-        colourBar(tm, rect, d.lo, d.hi, Palettes.lut(p.look.palette, d.gamma))
+        }
+        colourBar(tm, seen, d.lo, d.hi, Palettes.lut(p.look.palette, d.gamma))
+    }
+    if (p.zoom > 1f) Box(Modifier.align(Alignment.TopStart).padding(10.dp)) {
+        BarButton(S.zoomHint, text = "%.1f× ✕".format(p.zoom), key = "Ctrl+0") { p.zoom = 1f }
+    }
     }
 }
 
@@ -389,13 +546,29 @@ private fun near(a: Pair<Int, Int>, b: Pair<Int, Int>) = kotlin.math.abs(a.first
 
 private val labelStyle = TextStyle(color = Color.White, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
 
-private fun DrawScope.label(tm: TextMeasurer, at: Offset, text: String, bounds: Rect, col: Color = Color.White) {
-    val m = tm.measure(text, labelStyle.copy(color = col))
-    var x = at.x + 10f; var y = at.y - m.size.height - 6f
-    if (x + m.size.width > bounds.right) x = at.x - 10f - m.size.width
-    if (y < bounds.top) y = at.y + 8f
-    drawRect(Color(0xAA000000), Offset(x - 3f, y - 1f), Size(m.size.width + 6f, m.size.height + 2f))
-    drawText(m, topLeft = Offset(x, y))
+/** The temperatures written on the picture: each beside its point, on the first side where it
+ *  covers none of those before it. */
+private class Labels(private val tm: TextMeasurer, private val bounds: Rect) {
+    private val taken = ArrayList<Rect>()
+
+    /** A mark at [c], which no label should cover. */
+    fun keep(c: Offset) { taken += Rect(c, 8f) }
+
+    fun put(on: DrawScope, at: Offset, text: String, col: Color = Color.White) {
+        // a point outside an enlarged picture's visible part has no label
+        if (at.x < bounds.left - 12f || at.x > bounds.right + 12f || at.y < bounds.top - 12f || at.y > bounds.bottom + 12f) return
+        val m = tm.measure(text, labelStyle.copy(color = col))
+        val w = m.size.width.toFloat(); val h = m.size.height.toFloat()
+        fun box(x: Float, y: Float) = Rect(x - 3f, y - 1f, x + w + 3f, y + h + 1f)
+        val right = at.x + 10f; val left = at.x - 10f - w; val above = at.y - h - 6f; val below = at.y + 8f
+        val spots = listOf(box(right, above), box(right, below), box(left, above), box(left, below),
+                           box(right, above - h - 4f), box(right, below + h + 4f), box(left, above - h - 4f), box(left, below + h + 4f))
+        fun inside(r: Rect) = r.left >= bounds.left && r.right <= bounds.right && r.top >= bounds.top && r.bottom <= bounds.bottom
+        val r = spots.firstOrNull { s -> inside(s) && taken.none { it.overlaps(s) } } ?: spots.firstOrNull(::inside) ?: spots[0]
+        taken += r
+        on.drawRect(Color(0xAA000000), r.topLeft, r.size)
+        on.drawText(m, topLeft = Offset(r.left + 3f, r.top + 1f))
+    }
 }
 
 private fun DrawScope.cross(c: Offset, col: Color, r: Float) {
@@ -405,10 +578,10 @@ private fun DrawScope.cross(c: Offset, col: Color, r: Float) {
     }
 }
 
-private fun DrawScope.marker(tm: TextMeasurer, c: Offset, col: Color, text: String, bounds: Rect) {
+private fun DrawScope.marker(c: Offset, col: Color, text: String, labels: Labels) {
     drawCircle(Color.Black, 7f, c, style = Stroke(3.5f))
     drawCircle(col, 7f, c, style = Stroke(2f))
-    label(tm, c, text, bounds)
+    labels.put(this, c, text)
 }
 
 private fun DrawScope.colourBar(tm: TextMeasurer, pic: Rect, lo: Float, hi: Float, lut: IntArray) {
@@ -429,23 +602,25 @@ private fun DrawScope.colourBar(tm: TextMeasurer, pic: Rect, lo: Float, hi: Floa
 @Composable
 private fun Transport(p: Player) {
     val f = p.file
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { p.step(-1) }, enabled = f != null) { Icon(AppIcons.Previous, "−1") }
-        IconButton(onClick = { p.playing = !p.playing }, enabled = f != null && f.frameCount > 1) {
-            Icon(if (p.playing) AppIcons.Pause else AppIcons.Play, "play")
-        }
-        IconButton(onClick = { p.step(1) }, enabled = f != null) { Icon(AppIcons.Next, "+1") }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        BarButton(S.prevFrame, AppIcons.Previous, key = "←", enabled = f != null) { p.step(-1) }
+        BarButton(S.playPause, if (p.playing) AppIcons.Pause else AppIcons.Play, key = S.spaceKey, on = p.playing,
+                  enabled = f != null && f.frameCount > 1) { p.playing = !p.playing }
+        BarButton(S.nextFrame, AppIcons.Next, key = "→", enabled = f != null) { p.step(1) }
         val n = f?.frameCount ?: 1
-        Slider(value = p.index.toFloat(), onValueChange = { p.index = it.toInt().coerceIn(0, n - 1) },
-               valueRange = 0f..maxOf(1, n - 1).toFloat(), enabled = f != null && n > 1, modifier = Modifier.weight(1f))
+        Box(Modifier.weight(1f)) {
+            ThinSlider(p.index.toFloat(), 0f..maxOf(1, n - 1).toFloat()) { if (n > 1) p.index = it.toInt().coerceIn(0, n - 1) }
+        }
         val t = if (f != null && p.times.isNotEmpty()) (p.times[p.index.coerceIn(0, p.times.size - 1)] - p.times[0]) / 1000f else 0f
         Text("%6.1f / %.1f s  #%d".format(t, p.durationMs() / 1000f, p.index), Modifier.padding(horizontal = 8.dp),
              fontFamily = FontFamily.Monospace, fontSize = 13.sp)
-        TextButton(onClick = { p.speed = SPEEDS[(SPEEDS.indexOf(p.speed) + 1) % SPEEDS.size] }) {
-            Text("${S.speed} ${if (p.speed < 1f) p.speed.toString() else p.speed.toInt().toString()}×")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            BarButton(S.speed, text = "${if (p.speed < 1f) p.speed.toString() else p.speed.toInt().toString()}×", on = p.speed != 1f) {
+                p.speed = SPEEDS[(SPEEDS.indexOf(p.speed) + 1) % SPEEDS.size]
+            }
+            BarButton(S.loop, AppIcons.Loop, on = p.loop) { p.loop = !p.loop }
         }
-        Checkbox(p.loop, { p.loop = it })
-        Text(S.loop, fontSize = 13.sp)
     }
 }
 
@@ -480,242 +655,17 @@ private fun StatusBar(p: Player) {
 }
 
 /** "SR v6l · CPU 2T · 39.1 ms" with the model's name in the UI's words, or why SR can't run. */
-private fun srLabel(note: String): String {
+internal fun srLabel(note: String): String {
     if (!note.startsWith("SR ")) return S.srCannot(note)
     val name = note.removePrefix("SR ").substringBefore(" ·")
     return "SR " + S.srModelName(name).substringBefore(" — ") + note.removePrefix("SR $name")
 }
 
-@Composable
-private fun SidePanel(p: Player, onOpen: () -> Unit, onRecordDir: () -> Unit) {
-    Column(Modifier.width(300.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface)) {
-        val tabs = listOf(S.tabDisplay, S.tabMeasure, S.tabQuality, S.tabSettings)
-        // four equal tabs, the text not padded away (Material's Tab cuts "Settings" to "Settin")
-        Row(Modifier.fillMaxWidth()) {
-            tabs.forEachIndexed { i, name ->
-                val on = p.panelTab == i
-                Column(Modifier.weight(1f).clickable { p.panelTab = i }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(name, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(vertical = 10.dp),
-                         color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                         fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
-                    Box(Modifier.fillMaxWidth().height(2.dp).background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent))
-                }
-            }
-        }
-        HorizontalDivider()
-        val scroll = remember(p.panelTab) { androidx.compose.foundation.ScrollState(0) }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(12.dp),
-               verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            when (p.panelTab) {
-                0 -> DisplayPage(p)
-                1 -> MeasurePage(p)
-                2 -> QualityPage(p)
-                else -> SettingsPage(p, onOpen, onRecordDir)
-            }
-        }
-    }
-}
-
-@Composable
-private fun DisplayPage(p: Player) {
-    val look = p.look
-    val d = p.shown
-    Section(S.palette)
-    for (name in Palettes.NAMES) {
-        val sel = name == look.palette
-        Row(
-            Modifier.fillMaxWidth().clickable { p.look = look.copy(palette = name) }
-                .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else Color.Transparent,
-                            RoundedCornerShape(4.dp)).padding(3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Swatch(name, 90)
-            Spacer(Modifier.width(10.dp))
-            Text(S.paletteName(name), fontSize = 13.sp)
-        }
-    }
-
-    Section(S.range)
-    SwitchRow(S.auto, look.auto) { p.look = look.copy(auto = it) }
-    if (!look.auto) {
-        TempField(S.low, look.lo) { p.look = look.copy(lo = it) }
-        TempField(S.high, look.hi) { p.look = look.copy(hi = it) }
-    }
-    d?.let { TextButton(onClick = { p.look = look.copy(auto = false, lo = round1(it.lo), hi = round1(it.hi)) }) { Text(S.useCurrent) } }
-
-    // AUTO γ moves the knob itself; dragging it is a manual γ again (as the phone's bar)
-    Section(S.gamma)
-    val g = if (look.autoGamma) d?.gamma ?: look.gamma else look.gamma
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("γ %.2f".format(g), fontSize = 13.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.width(70.dp))
-        Slider(g, { p.look = look.copy(autoGamma = false, gamma = (it * 20).toInt() / 20f) }, valueRange = 0.4f..2.5f,
-               modifier = Modifier.weight(1f))
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(S.gammaAuto, fontSize = 13.sp, modifier = Modifier.weight(1f))
-        TextButton(onClick = { p.look = look.copy(autoGamma = false, gamma = 1f) }) { Text("γ = 1") }
-        Switch(look.autoGamma, { p.look = look.copy(autoGamma = it) })
-    }
-    if (look.autoGamma) Text(S.gammaAutoHint, fontSize = 11.sp, color = Color.Gray)
-
-    Section(S.orientation)
-    val locked = p.recFile != null
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlinedButton(onClick = { p.setOrientation(look.rotation - 90, look.mirror) }, enabled = !locked,
-                       contentPadding = PaddingValues(horizontal = 10.dp)) { Text("↺ 90°") }
-        Spacer(Modifier.width(6.dp))
-        OutlinedButton(onClick = { p.setOrientation(look.rotation + 90, look.mirror) }, enabled = !locked,
-                       contentPadding = PaddingValues(horizontal = 10.dp)) { Text("↻ 90°") }
-        Spacer(Modifier.width(10.dp))
-        Text(S.rotated(look.rotation), fontSize = 13.sp)
-    }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(S.mirror, fontSize = 13.sp, modifier = Modifier.weight(1f))
-        Switch(look.mirror, { p.setOrientation(look.rotation, it) }, enabled = !locked)
-    }
-    Text(if (locked) S.orientLocked else S.orientHint, fontSize = 11.sp, color = Color.Gray)
-    SwitchRow(S.keepAspect, p.keepAspect) { p.keepAspect = it }
-    if (!p.keepAspect) Text(S.keepAspectHint, fontSize = 11.sp, color = Color.Gray)
-}
-
-@Composable
-private fun MeasurePage(p: Player) {
-    val d = p.shown
-    Section(S.tools)
-    Text(when (p.tool) { Tool.SPOT -> S.spotHint; Tool.ROI -> S.roiHint; Tool.LINE -> S.lineHint }, fontSize = 12.sp, color = Color.Gray)
-    p.spot?.let { (x, y) ->
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${S.spot} ($x, $y) " + (d?.at(x, y)?.let { TempUnit.fmt(it, 2, space = true) } ?: ""),
-                 fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
-            TextButton(onClick = { p.spot = null }) { Text("×") }
-        }
-    }
-    p.rois.forEachIndexed { i, b ->
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).background(Color(Analysis.ROI_COLOURS[i % Analysis.ROI_COLOURS.size] or (0xFF shl 24)), RoundedCornerShape(4.dp)))
-            Spacer(Modifier.width(6.dp))
-            val st = d?.let { Analysis.stats(it.raw, it.w, it.h, b) }
-            Text("R${i + 1} " + (st?.let { "${S.mean} ${TempUnit.num(it.mean, 2)}  ↑${TempUnit.num(it.max)} ↓${TempUnit.num(it.min)}" } ?: ""),
-                 fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
-            TextButton(onClick = { p.rois.removeAt(i) }) { Text("×") }
-        }
-    }
-    p.line?.let { l ->
-        val prof = d?.let { Analysis.profile(it.raw, it.w, it.h, l) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("A→B %.0f px".format(l.length) + (prof?.let { "  ↑${TempUnit.num(it.max())} ↓${TempUnit.num(it.min())}" } ?: ""),
-                 fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
-            TextButton(onClick = { p.line = null }) { Text("×") }
-        }
-    }
-    if (p.rois.isNotEmpty() || p.line != null || p.spot != null)
-        TextButton(onClick = { p.rois.clear(); p.line = null; p.spot = null }) { Text(S.clearAll) }
-    SwitchRow(S.charts, p.charts) { p.charts = it }
-
-    EmissivitySection(p)
-
-    Section(S.exportTitle)
-    TextButton(onClick = { saveCsv(csvName(p, "frame${d?.index ?: 0}"))?.let(p::exportFrameCsv) }, enabled = d != null) { Text(S.exportFrame) }
-    if (p.file != null && p.exportProgress == null)
-        TextButton(onClick = { saveCsv(csvName(p, "series"))?.let(p::exportSeriesCsv) }) { Text(S.exportSeries) }
-}
-
-@Composable
-private fun QualityPage(p: Player) {
-    val look = p.look
-    val d = p.shown
-    Section(S.sr)
-    SwitchRow(S.sr, look.sr) { p.look = look.copy(sr = it) }
-    if (look.sr) {
-        Text(S.srQuality, fontSize = 12.sp, color = Color.Gray)
-        RadioRow(S.srAutoModel, look.srModel == ThermalSr.AUTO_MODEL) { p.look = look.copy(srModel = ThermalSr.AUTO_MODEL) }
-        for (name in ThermalSr.MODELS.keys)
-            RadioRow(S.srModelName(name), look.srModel == name) { p.look = look.copy(srModel = name) }
-        Text(S.srDevice, fontSize = 12.sp, color = Color.Gray)
-        // the devices: probed off the UI thread (Player.srGpus), the first time it is shown
-        RadioRow(S.srAuto, look.srGpu == ThermalSr.AUTO) { p.look = look.copy(srGpu = ThermalSr.AUTO) }
-        for (g in p.srGpus.orEmpty())
-            RadioRow("${g.name} (${S.srKind(g.kind)})", look.srGpu == g.index) { p.look = look.copy(srGpu = g.index) }
-        RadioRow(S.srCpu, look.srGpu == ThermalSr.CPU) { p.look = look.copy(srGpu = ThermalSr.CPU) }
-        if (ThermalSr.timing) Text(S.srTiming, fontSize = 11.sp, color = Color(0xFFFFC060))
-        d?.srNote?.takeIf { it.isNotEmpty() }?.let { Text(srLabel(it), fontSize = 11.sp, color = Color.Gray) }
-        ThermalSr.knownTimes().takeIf { it.isNotEmpty() }?.let { known ->
-            Text(S.srTimes(known.joinToString(" · ") { (n, t) ->
-                S.srModelName(n).substringBefore(" — ") + " %.0f ms".format(t.ms) }), fontSize = 11.sp, color = Color.Gray)
-        }
-    }
-    SwitchRow(S.interp, look.interp) { p.look = look.copy(interp = it) }
-    if (look.interp) Text(p.interpNote.ifEmpty { S.interpHint }, fontSize = 11.sp, color = Color.Gray)
-
-    Section(S.processing)
-    SwitchRow(S.denoise, look.denoise) { p.look = look.copy(denoise = it) }
-    SwitchRow(S.dde, look.dde) { p.look = look.copy(dde = it) }
-    if (look.dde) Text(S.ddeHint, fontSize = 11.sp, color = Color.Gray)
-    SwitchRow(S.smooth, look.smooth) { p.look = look.copy(smooth = it) }
-    if (look.sr) Text(S.srSmoothHint, fontSize = 11.sp, color = Color.Gray)
-    // flat field: a bigger / add-on lens's ring, per camera (learnt on the live picture)
-    if (p.live != null) {
-        SwitchRow(S.flatField, p.flatFieldOn && p.flatField != null) { p.setFlatOn(it) }
-        p.flatField?.let { Text(S.flatSaved(TempUnit.fmtDelta(it.spanC)), fontSize = 11.sp, color = Color(0xFF58A6FF)) }
-        Text(S.flatHint, fontSize = 11.sp, color = Color.Gray)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { p.startFlatCapture() }, enabled = !p.flatCapturing) {
-                Text(if (p.flatCapturing) S.flatBusy else S.flatCalibrate)
-            }
-            TextButton(onClick = { p.clearFlatField() }, enabled = p.flatField != null && !p.flatCapturing) {
-                Text(S.flatClear)
-            }
-        }
-        p.flatNote?.let { Text(it, fontSize = 11.sp, color = Color(0xFFFFC060)) }
-    }
-}
-
-@Composable
-private fun SettingsPage(p: Player, onOpen: () -> Unit, onRecordDir: () -> Unit) {
-    Section(S.languageTitle)
-    for (c in S.LANGUAGES) RadioRow(S.languageName(c), S.language == c) { S.pickLanguage(c) }
-
-    Section(S.tempUnitTitle)
-    for (f in listOf(false, true))
-        RadioRow(if (f) "°F (Fahrenheit)" else "°C (Celsius)", TempUnit.fahrenheit == f) {
-            TempUnit.fahrenheit = f; Settings.fahrenheit = f
-        }
-
-    Section(S.folders)
-    Text(S.recordFolderTitle, fontSize = 12.sp, color = Color.Gray)
-    Text(Settings.recordDir, fontSize = 11.sp)
-    TextButton(onClick = onRecordDir) { Text(S.recordFolder) }
-    Text(S.snapshotFolderTitle, fontSize = 12.sp, color = Color.Gray)
-    Text(Settings.snapshotDir, fontSize = 11.sp)
-    TextButton(onClick = { chooseFolder(S.snapshotFolderTitle, Settings.snapshotDir)?.let { Settings.snapshotDir = it.path } }) {
-        Text(S.snapshotFolder)
-    }
-
-    Section(S.info)
-    p.file?.let { f ->
-        Info(S.file, f.file.name)
-        Info(S.size, "${f.width} × ${f.height}")
-        Info(S.frames, "${f.frameCount}")
-        Info(S.duration, "%.1f s".format(p.durationMs() / 1000f))
-        Info(S.rate, "%.1f fps".format(p.fps()))
-        Info(S.emissivity, "%.2f".format(f.emissivity))
-        if (f.startEpochMs > 0) Info(S.recorded, SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(Date(f.startEpochMs)))
-    }
-    p.live?.let { src ->
-        Info(S.camera, src.label)
-        Info(S.size, "${src.width} × ${src.height}")
-        Info(S.rate, "%.1f fps".format(p.liveFps))
-        if (p.liveInfo.isNotEmpty()) Text(p.liveInfo, fontSize = 11.sp, color = Color.Gray)
-    }
-    if (p.file == null && p.live == null)
-        Button(onClick = onOpen, modifier = Modifier.fillMaxWidth()) { Text(S.open) }
-}
-
-private fun csvName(p: Player, what: String): String =
+internal fun csvName(p: Player, what: String): String =
     (p.file?.file?.nameWithoutExtension ?: "LibreTherm_" + SimpleDateFormat("yyyyMMdd_HHmmss").format(Date())) + "_$what.csv"
 
 /** The system's save dialog for a CSV, starting in the last folder. */
-private fun saveCsv(name: String): java.io.File? {
+internal fun saveCsv(name: String): java.io.File? {
     val d = java.awt.FileDialog(null as java.awt.Frame?, S.exportTitle, java.awt.FileDialog.SAVE)
     Settings.lastDir?.let { d.directory = it }
     d.file = name
@@ -725,37 +675,11 @@ private fun saveCsv(name: String): java.io.File? {
 }
 
 /** A folder (Swing's chooser: AWT's can't pick folders on Windows). */
-private fun chooseFolder(title: String, start: String): java.io.File? {
+internal fun chooseFolder(title: String, start: String): java.io.File? {
     val c = javax.swing.JFileChooser(start)
     c.dialogTitle = title
     c.fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
     return if (c.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) c.selectedFile else null
-}
-
-@Composable
-private fun EmissivitySection(p: Player) {
-    val look = p.look
-    Section(S.emissivity)
-    val base = p.file?.emissivity ?: p.live?.baseEmissivity ?: 1f
-    SwitchRow(S.emisCustom, look.emisCustom) { p.look = look.copy(emisCustom = it) }
-    if (!look.emisCustom) { Text(S.emisSource(base), fontSize = 11.sp, color = Color.Gray); return }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("ε %.2f".format(look.emissivity), fontSize = 13.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.width(70.dp))
-        Slider(look.emissivity, { p.look = look.copy(emissivity = Math.round(it * 100) / 100f) }, valueRange = 0.10f..1f,
-               modifier = Modifier.weight(1f))
-    }
-    Row {
-        for ((name, e) in listOf("1.00" to 1f, S.emisSkin to 0.98f, S.emisMatte to 0.95f, S.emisWood to 0.90f)) {
-            val on = kotlin.math.abs(look.emissivity - e) < 0.005f
-            TextButton(onClick = { p.look = look.copy(emissivity = e) }, modifier = Modifier.weight(1f),
-                       contentPadding = androidx.compose.foundation.layout.PaddingValues(2.dp)) {
-                Text(name, fontSize = 11.sp, color = if (on) MaterialTheme.colorScheme.primary else Color.LightGray)
-            }
-        }
-    }
-    TempField(S.reflected, look.reflected) { p.look = look.copy(reflected = it) }
-    Text(S.emisSource(base), fontSize = 11.sp, color = Color.Gray)
-    Text(S.emisHint, fontSize = 11.sp, color = Color.Gray)
 }
 
 /** Under the picture: the frame's histogram (coloured as drawn) and the profile along A → B. */
@@ -765,7 +689,14 @@ private fun Charts(p: Player) {
     val tm = rememberTextMeasurer()
     val lut = Palettes.lut(p.look.palette, d.gamma)
     val small = TextStyle(color = Color.LightGray, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-    Row(Modifier.fillMaxWidth().height(170.dp).background(Color(0xFF121216)).padding(8.dp)) {
+    val density = LocalDensity.current
+    // the strip above the charts: dragged, it makes them taller or lower
+    Box(Modifier.fillMaxWidth().height(9.dp).background(Color(0xFF161B22))
+            .pointerHoverIcon(PointerIcon(java.awt.Cursor(java.awt.Cursor.N_RESIZE_CURSOR)))
+            .draggable(rememberDraggableState { dy -> p.chartsHeight = (p.chartsHeight - with(density) { dy.toDp().value }).coerceIn(110f, 420f) },
+                       Orientation.Vertical, onDragStopped = { Settings.chartsHeight = p.chartsHeight }),
+        contentAlignment = Alignment.Center) { Box(Modifier.width(44.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(DIM)) }
+    Row(Modifier.fillMaxWidth().height(p.chartsHeight.dp).background(Color(0xFF0D1117)).padding(8.dp)) {
         Canvas(Modifier.weight(1f).fillMaxHeight()) {
             val bins = 64
             val lo = d.min; val hi = maxOf(d.max, d.min + 0.1f)
@@ -811,53 +742,6 @@ private fun Charts(p: Player) {
         }
     }
 }
-
-@Composable
-private fun RadioRow(label: String, on: Boolean, pick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = pick), verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.material3.RadioButton(selected = on, onClick = pick)
-        Text(label, fontSize = 12.sp)
-    }
-}
-
-private fun round1(v: Float) = Math.round(v * 10f) / 10f
-
-@Composable
-private fun Section(title: String) {
-    Spacer(Modifier.height(6.dp))
-    Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-}
-
-@Composable
-private fun Info(k: String, v: String) {
-    Row { Text(k, fontSize = 12.sp, color = Color.Gray, modifier = Modifier.width(90.dp)); Text(v, fontSize = 12.sp) }
-}
-
-@Composable
-private fun SwitchRow(label: String, on: Boolean, set: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 13.sp, modifier = Modifier.weight(1f))
-        Switch(on, set)
-    }
-}
-
-@Composable
-private fun NumberField(label: String, value: Float, set: (Float) -> Unit) {
-    var text by remember { mutableStateOf("%.1f".format(value)) }
-    // set from outside (Use current): show it; typing that parses to the same value stays as typed
-    LaunchedEffect(value) {
-        // within rounding: a °F value typed in comes back from °C a hair off
-        if (text.replace(',', '.').toFloatOrNull()?.let { kotlin.math.abs(it - value) < 0.005f } != true)
-            text = "%.1f".format(value)
-    }
-    OutlinedTextField(text, { s -> text = s; s.replace(',', '.').toFloatOrNull()?.let(set) },
-                      label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-}
-
-/** A [NumberField] for a temperature kept in °C, typed and shown in the chosen unit. */
-@Composable
-private fun TempField(label: String, valueC: Float, set: (Float) -> Unit) =
-    NumberField(label, TempUnit.value(valueC)) { set(TempUnit.toC(it)) }
 
 /** Asks for the MAG160 SDK (libcoresdk.so, or the APK carrying it); true once it is in place. */
 private fun pickSdk(p: Player): Boolean {
