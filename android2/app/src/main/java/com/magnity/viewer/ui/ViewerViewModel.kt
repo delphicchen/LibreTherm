@@ -305,8 +305,9 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     private fun pref(key: String, def: Boolean, onSet: (Boolean) -> Unit = {}) =
         Persisted(prefs, key, def, { k, d -> getBoolean(k, d) }, { k, v -> putBoolean(k, v) },
                   onSet = onSet)
-    private fun pref(key: String, def: Int) =
-        Persisted(prefs, key, def, { k, d -> getInt(k, d) }, { k, v -> putInt(k, v) })
+    private fun pref(key: String, def: Int, onSet: (Int) -> Unit = {}) =
+        Persisted(prefs, key, def, { k, d -> getInt(k, d) }, { k, v -> putInt(k, v) },
+                  onSet = onSet)
     private fun pref(key: String, def: Float, skipWrite: () -> Boolean = { false },
                      onSet: (Float) -> Unit = {}) =
         Persisted(prefs, key, def, { k, d -> getFloat(k, d) }, { k, v -> putFloat(k, v) },
@@ -542,6 +543,10 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     var showCenter by pref("show_center", true)
     /** Temperatures shown in °F (display only; see [TempUnit]). */
     var fahrenheit by pref("temp_f", false) { TempUnit.fahrenheit = it }
+    /** The marks' shape ([MarkerStyle]), on screen, in playback and in captures. */
+    var markerStyle by pref("marker_style", MarkerStyle.DEFAULT) { MarkerStyle.current = it }
+    /** The settings drawer's open cards, a bit each (measuring and picture at first). */
+    var drawerCards by pref("drawer_cards", 0b11)
     /** Target emissivity handed to the SDK, (0, 1]; applied on connect and on change. */
     var emissivity: Float by pref("emissivity", 1.0f, onSet = { applyEmissivity() })
     /** Write the phone's location into snapshots and videos (needs precise location). */
@@ -793,6 +798,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         TempUnit.fahrenheit = fahrenheit
+        MarkerStyle.current = markerStyle
         // permission may have been revoked in system settings since the last run
         if (geotag && !hasLocationPermission()) geotag = false else updateLocationUpdates()
         if (fusionOn && !hasCameraPermission()) fusionOn = false else updateFusionCamera()

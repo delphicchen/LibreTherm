@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,6 +27,40 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.magnity.viewer.R
 import com.magnity.viewer.pipeline.Measure
+
+/**
+ * The mark of MAX, MIN, CTR and the user's points (issue #77): [DEFAULT] is each one's own —
+ * a ring for MAX / MIN, a gapped cross for CTR, a cross for a point. [current] is snapshot
+ * state, so the draw passes follow it; captures read it as a plain value.
+ */
+object MarkerStyle {
+    const val DEFAULT = 0
+    const val CROSS = 1
+    const val DOT = 2
+    const val RING = 3
+    private val s = mutableIntStateOf(DEFAULT)
+    var current: Int
+        get() = s.intValue
+        set(v) { s.intValue = v }
+
+    /** What to draw where [own] is the mark's own shape. */
+    fun of(own: Int): Int = if (current == DEFAULT) own else current
+}
+
+/** One mark at [c]; [own] is its shape in the default style ([MarkerStyle.DEFAULT]: CTR's
+ *  gapped cross, which leaves the measured pixels visible). */
+internal fun DrawScope.drawMark(c: Offset, color: Color, own: Int) {
+    fun cross(from: Float, to: Float, w: Float) {
+        for (d in listOf(Offset(1f, 0f), Offset(-1f, 0f), Offset(0f, 1f), Offset(0f, -1f)))
+            drawLine(color, c + d * from, c + d * to, w)
+    }
+    when (MarkerStyle.of(own)) {
+        MarkerStyle.CROSS -> cross(0f, 18f, 4f)
+        MarkerStyle.DOT -> { drawCircle(Color.Black, 11f, c); drawCircle(color, 8f, c) }
+        MarkerStyle.RING -> drawCircle(color, 18f, c, style = Stroke(4f, cap = StrokeCap.Round))
+        else -> cross(8f, 24f, 4f)
+    }
+}
 
 /**
  * The user's points, boxes and lines (issue #5) on a picture whose grid cell (x, y) spans
@@ -55,8 +90,7 @@ internal fun DrawScope.drawMeasures(
         when (m) {
             is Measure.Point -> {
                 val c = at(m.x, m.y)
-                drawLine(Color.White, c - Offset(18f, 0f), c + Offset(18f, 0f), 3f)
-                drawLine(Color.White, c - Offset(0f, 18f), c + Offset(0f, 18f), 3f)
+                drawMark(c, Color.White, MarkerStyle.CROSS)
                 if (rd != null && onScreen(c)) label(c, Color.White, m.main(rd), tags[k])
             }
             is Measure.Box -> {

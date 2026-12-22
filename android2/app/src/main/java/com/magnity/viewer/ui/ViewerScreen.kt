@@ -38,9 +38,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
@@ -98,11 +96,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-internal val DIM = Color(0xFF8B949E)
-internal val FG = Color(0xFFE6EDF3)
-internal val ACCENT = Color(0xFF58A6FF)
-internal val HOT = Color(0xFFF85149)
-internal val COLD = Color(0xFF3FB950)
 /** Wide search's inset outline (Fusion.composeWide draws the same in the CPU frames). */
 private val WIDE_OUTLINE = Color(0xFFE0E0E0)
 /** AF window / attention colour. */
@@ -167,7 +160,7 @@ fun ViewerScreen(vm: ViewerViewModel = viewModel()) {
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            ModalDrawerSheet(drawerContainerColor = Color(0xFF161B22)) {
+            ModalDrawerSheet(drawerContainerColor = SHEET_BG) {
                 DrawerControls(vm, onAlign = {
                     vm.startAligning()
                     scope.launch { drawerState.close() }
@@ -380,8 +373,8 @@ private fun SrModeButton(vm: ViewerViewModel, fr: FrameResult) {
     val cur = vm.srMode
     Box {
         OutlinedButton(onClick = { open = true }, modifier = Modifier.height(ACTION_H),
-                       contentPadding = PaddingValues(horizontal = 10.dp)) {
-            Text(srModeLabel(cur) + " ▾", fontSize = 12.sp, maxLines = 1,
+                       contentPadding = PaddingValues(horizontal = 6.dp)) {
+            Text(srModeLabel(cur) + " ▾", fontSize = 12.sp, maxLines = 1, softWrap = false,
                  overflow = TextOverflow.Ellipsis)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -423,6 +416,20 @@ private fun SrModeButton(vm: ViewerViewModel, fr: FrameResult) {
                 }
             }
         }
+    }
+}
+
+private val SWITCH_ON = Color(0xFF1F3A5F)
+
+/** A bottom-row on/off button, lit while on; no wider than its text (Material's 58 dp
+ *  minimum would not leave the SR button its room on a 360 dp phone). */
+@Composable
+private fun RowSwitch(on: Boolean, label: String, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = Modifier.height(ACTION_H).widthIn(min = 40.dp),
+                   contentPadding = PaddingValues(horizontal = 7.dp),
+                   colors = ButtonDefaults.outlinedButtonColors(
+                       containerColor = if (on) SWITCH_ON else Color.Transparent)) {
+        Text(label, fontSize = 12.sp, color = if (on) ACCENT else FG, maxLines = 1, softWrap = false)
     }
 }
 
@@ -674,15 +681,18 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
 
             // menu + palette + status (the REC timer is on the picture)
             Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 OutlinedButton(onClick = onMenu, contentPadding = PaddingValues(0.dp),
                                modifier = Modifier.size(ACTION_H)) { Text("☰") }
                 var exp by remember { mutableStateOf(false) }
                 Box {
                     OutlinedButton(onClick = { if (canPreview) pickPalette = !pickPalette else exp = true },
-                                   modifier = Modifier.height(ACTION_H),
-                                   contentPadding = PaddingValues(horizontal = 10.dp)) {
-                        Text(paletteLabel(vm.paletteName), fontSize = 12.sp)
+                                   modifier = Modifier.size(46.dp, ACTION_H),
+                                   contentPadding = PaddingValues(0.dp)) {
+                        // its colours, not its name: names up to "nipy_spectral" pushed the
+                        // SR button off the row
+                        PaletteSwatch(vm.paletteName, 1f, paletteLabel(vm.paletteName),
+                                      Modifier.size(26.dp, 14.dp).clip(RoundedCornerShape(4.dp)))
                     }
                     DropdownMenu(expanded = exp, onDismissRequest = { exp = false }) {
                         Palettes.NAMES.forEach { n ->
@@ -703,25 +713,22 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                     vm.fusionOn = granted
                     if (!granted) vm.notice = vm.str(R.string.fusion_needs_camera)
                 }
-                OutlinedButton(onClick = {
-                                   if (!vm.fusionOn && !vm.hasCameraPermission())
-                                       cameraPermission.launch(Manifest.permission.CAMERA)
-                                   else vm.fusionOn = !vm.fusionOn
-                               },
-                               modifier = Modifier.height(ACTION_H),
-                               contentPadding = PaddingValues(horizontal = 8.dp),
-                               colors = ButtonDefaults.outlinedButtonColors(
-                                   containerColor = if (vm.fusionOn) Color(0xFF1F3A5F) else Color.Transparent)) {
-                    Text(stringResource(R.string.fusion_short), fontSize = 12.sp,
-                         color = if (vm.fusionOn) ACCENT else FG)
+                RowSwitch(vm.fusionOn, stringResource(R.string.fusion_short)) {
+                    if (!vm.fusionOn && !vm.hasCameraPermission())
+                        cameraPermission.launch(Manifest.permission.CAMERA)
+                    else vm.fusionOn = !vm.fusionOn
                 }
-                // timing overlay on the image — highlighted while it is on
+                // frame interpolation: what it does is said when it is switched on
+                RowSwitch(vm.frameInterp, stringResource(R.string.interp_short)) {
+                    vm.frameInterp = !vm.frameInterp
+                    if (vm.frameInterp) vm.notice = vm.str(R.string.frame_interp_hint)
+                }
+                // timing overlay on the image: an icon, to leave the row to the picture's switches
                 OutlinedButton(onClick = { vm.debugOsd = !vm.debugOsd },
-                               modifier = Modifier.height(ACTION_H),
-                               contentPadding = PaddingValues(horizontal = 8.dp),
+                               modifier = Modifier.size(ACTION_H), contentPadding = PaddingValues(0.dp),
                                colors = ButtonDefaults.outlinedButtonColors(
-                                   containerColor = if (vm.debugOsd) Color(0xFF1F3A5F) else Color.Transparent)) {
-                    Text("Debug", fontSize = 12.sp, color = if (vm.debugOsd) ACCENT else FG)
+                                   containerColor = if (vm.debugOsd) SWITCH_ON else Color.Transparent)) {
+                    Icon(IC_DEBUG, "Debug", Modifier.size(18.dp), tint = if (vm.debugOsd) ACCENT else FG)
                 }
                 val notice = vm.notice
                 // while a picture is shown: the SR button at the bottom right (its menu lists the
@@ -970,7 +977,7 @@ private fun ThermalImage(
         fun marker(pos: Int, color: Color, v: Float) {
             val c = Offset(left + (pos % fr.w + 0.5f) * cellW, top + (pos / fr.w + 0.5f) * cellH)
             if (!onScreen(c)) return
-            drawCircle(color, 18f, c, style = Stroke(4f, cap = StrokeCap.Round))
+            drawMark(c, color, MarkerStyle.RING)
             label(c, color, v)
         }
         if (vm.showMaxRoi && !fr.videoOnly) marker(rd.maxPos, HOT, rd.tempMax)
@@ -979,10 +986,7 @@ private fun ThermalImage(
             // gapped crosshair on the grid's geometric centre — the measured pixels stay visible
             val c = Offset(left + fr.w * cellW / 2f, top + fr.h * cellH / 2f)
             if (onScreen(c)) {
-                drawLine(ACCENT, c - Offset(24f, 0f), c - Offset(8f, 0f), 4f)
-                drawLine(ACCENT, c + Offset(8f, 0f), c + Offset(24f, 0f), 4f)
-                drawLine(ACCENT, c - Offset(0f, 24f), c - Offset(0f, 8f), 4f)
-                drawLine(ACCENT, c + Offset(0f, 8f), c + Offset(0f, 24f), 4f)
+                drawMark(c, ACCENT, MarkerStyle.DEFAULT)
                 label(c, ACCENT, v)
             }
         }
@@ -1193,520 +1197,8 @@ internal fun Readout(label: String, value: Float?, color: Color, on: Boolean,
  *  [ViewerViewModel.lastFrame] recomposes on every camera frame — the drawer, composed while
  *  closed too, did all of it 25–50 times a second. */
 @Composable
-private fun rememberFrameGrid(vm: ViewerViewModel): State<Pair<Int, Int>?> =
+internal fun rememberFrameGrid(vm: ViewerViewModel): State<Pair<Int, Int>?> =
     remember(vm) { derivedStateOf { vm.lastFrame?.let { it.w to it.h } } }
-
-@Composable
-private fun DrawerControls(vm: ViewerViewModel, onAlign: () -> Unit, onWizard: () -> Unit,
-                           onCloseDrawer: () -> Unit) {
-    val frameGrid by rememberFrameGrid(vm)
-    Column(
-        Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text("LibreTherm", color = ACCENT, fontSize = 15.sp)
-
-        // language names are written in their own language, so each is findable from any;
-        // before Android 13 the app follows the system language (no per-app setting)
-        if (vm.languageSelectable) Column {
-            Text(stringResource(R.string.language), color = DIM, fontSize = 11.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf("" to stringResource(R.string.lang_system), "en" to "English",
-                       "zh-TW" to "繁體中文", "zh-CN" to "简体中文").forEach { (tag, label) ->
-                    Chip(label, vm.appLanguage == tag, Modifier.weight(1f)) { vm.setLanguage(tag) }
-                }
-            }
-        }
-
-        // Thermal SR models: which upscaler and model size runs is the SR button's menu
-        // (bottom right); getting and replacing the models stays here
-        Column {
-            Text(stringResource(R.string.upscaler_ncnn), color = DIM, fontSize = 11.sp)
-            val tierNames = SrTier.entries.associateWith { stringResource(srTierLabel(it)) }
-            if (!vm.ncnnModelInstalled(frameGrid)) {
-                Text(stringResource(R.string.sr_needs_model, vm.ncnnModelDir()),
-                     color = DIM, fontSize = 9.sp)
-            }
-            // a model package = the zip of thermal_<w>x<h>_fp16.param/.bin from sr_train's
-            // Colab export; it overrides the built-in model until removed
-            val importModel = rememberLauncherForActivityResult(
-                ActivityResultContracts.OpenDocument()
-            ) { uri -> uri?.let { vm.importSrModel(it) } }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = { importModel.launch(arrayOf("*/*")) },
-                               modifier = Modifier.weight(1f),
-                               contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text(stringResource(R.string.load_sr_model), fontSize = 12.sp)
-                }
-                if (vm.srImported.isNotEmpty()) {
-                    OutlinedButton(onClick = { vm.removeSrModel() },
-                                   contentPadding = PaddingValues(horizontal = 8.dp)) {
-                        Text(stringResource(R.string.use_builtin), fontSize = 12.sp)
-                    }
-                }
-            }
-            Text(if (vm.srImported.isEmpty()) stringResource(R.string.sr_model_builtin)
-                 else stringResource(R.string.sr_model_imported, vm.srImported.entries.joinToString("; ") {
-                     (t, sizes) -> tierNames.getValue(t) + " " + sizes.joinToString() }),
-                 color = DIM, fontSize = 9.sp)
-        }
-
-        // how often the MIN / MAX / CTR / ROI numbers change: typed in Hz, 0.1 … 10
-        Column {
-            Text(stringResource(R.string.readout_rate), color = DIM, fontSize = 11.sp)
-            fun shown() = "%.2f".format(java.util.Locale.ROOT, 1000f / vm.readoutMs.coerceAtLeast(1))
-                .trimEnd('0').trimEnd('.')
-            var hzText by remember { mutableStateOf(shown()) }
-            val hz = hzText.trim().replace(',', '.').toFloatOrNull()?.takeIf { it in 0.1f..10f }
-            val focus = LocalFocusManager.current
-            val keyboard = LocalSoftwareKeyboardController.current
-            // OK button as well as the IME's Done: some keyboards (friend's phone) show no Done
-            // on a number pad and Back leaves them up. A bad number falls back to the current rate.
-            val commit = {
-                hz?.let { vm.readoutMs = (1000f / it).roundToInt() }
-                hzText = shown()
-                focus.clearFocus()
-                keyboard?.hide()
-            }
-            Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TextField(value = hzText, singleLine = true, isError = hz == null,
-                          onValueChange = { t ->
-                              hzText = t
-                              t.trim().replace(',', '.').toFloatOrNull()?.takeIf { it in 0.1f..10f }
-                                  ?.let { vm.readoutMs = (1000f / it).roundToInt() }
-                          },
-                          suffix = { Text("Hz") },
-                          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal,
-                                                            imeAction = ImeAction.Done),
-                          keyboardActions = KeyboardActions(onDone = { commit() }),
-                          modifier = Modifier.weight(1f))
-                OutlinedButton(onClick = { commit() },
-                               contentPadding = PaddingValues(horizontal = 12.dp)) {
-                    Text(stringResource(R.string.confirm), fontSize = 12.sp)
-                }
-            }
-            Text(stringResource(R.string.readout_rate_hint), color = if (hz == null) HOT else DIM,
-                 fontSize = 9.sp)
-        }
-        if (vm.canFocus) Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(vm.autoFocus, onCheckedChange = { vm.autoFocus = it })
-                Text(stringResource(R.string.auto_focus), color = FG)
-            }
-
-        }
-
-        HorizontalDivider(color = Color(0xFF30363D))
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.temp_unit), color = FG, modifier = Modifier.weight(1f))
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Chip("°C", !vm.fahrenheit, Modifier.width(56.dp)) { vm.fahrenheit = false }
-                Chip("°F", vm.fahrenheit, Modifier.width(56.dp)) { vm.fahrenheit = true }
-            }
-        }
-
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.emissivity), color = FG, modifier = Modifier.weight(1f))
-                Text("%.2f".format(vm.emissivity), color = ACCENT, fontSize = 13.sp)
-            }
-            Slider(vm.emissivity,
-                   onValueChange = { vm.emissivity = (it * 100).roundToInt() / 100f },
-                   valueRange = 0.10f..1f)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf("1.00" to 1f, stringResource(R.string.emis_skin) to 0.98f,
-                       stringResource(R.string.emis_matte) to 0.95f,
-                       stringResource(R.string.emis_wood) to 0.90f).forEach { (label, e) ->
-                    Chip(label, kotlin.math.abs(vm.emissivity - e) < 0.005f,
-                         Modifier.weight(1f)) { vm.emissivity = e }
-                }
-            }
-            Text(stringResource(R.string.emis_metal_hint),
-                 color = DIM, fontSize = 9.sp)
-        }
-
-        HorizontalDivider(color = Color(0xFF30363D))
-
-        val locationPermission = rememberLauncherForActivityResult(
-            ActivityResultContracts.RequestMultiplePermissions()
-        ) { granted ->
-            vm.geotag = granted[Manifest.permission.ACCESS_FINE_LOCATION] == true
-            if (!vm.geotag) vm.notice = vm.str(R.string.geotag_needs_permission)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(vm.geotag, onCheckedChange = { on ->
-                if (on && !vm.hasLocationPermission()) {
-                    locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,
-                                                      Manifest.permission.ACCESS_COARSE_LOCATION))
-                } else {
-                    vm.geotag = on
-                }
-            })
-            Column {
-                Text(stringResource(R.string.geotag), color = FG)
-                if (vm.geotag) {
-                    Text(vm.location?.let { stringResource(R.string.location_fix, it.accuracy) }
-                             ?: stringResource(R.string.waiting_location),
-                         color = DIM, fontSize = 10.sp)
-                }
-            }
-        }
-
-        HorizontalDivider(color = Color(0xFF30363D))
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(vm.saveThermalData, onCheckedChange = { vm.saveThermalData = it })
-            Column {
-                Text(stringResource(R.string.save_thermal), color = FG)
-                Text(stringResource(R.string.save_thermal_hint,
-                                    frameGrid?.let { it.first * it.second * 2 / 1024f } ?: 38f),
-                     color = DIM, fontSize = 10.sp)
-            }
-        }
-        val openCapture = rememberLauncherForActivityResult(
-            ActivityResultContracts.OpenDocument()
-        ) { uri -> uri?.let { vm.openPlayback(it) } }
-        OutlinedButton(onClick = { openCapture.launch(arrayOf("*/*")); onCloseDrawer() },
-                       modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.open_capture))
-        }
-
-        HorizontalDivider(color = Color(0xFF30363D))
-
-        val cameraPermission = rememberLauncherForActivityResult(
-            remember { ActivityResultContracts.RequestPermission() }
-        ) { granted ->
-            vm.fusionOn = granted
-            if (!granted) vm.notice = vm.str(R.string.fusion_needs_camera)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(vm.fusionOn, onCheckedChange = { on ->
-                if (on && !vm.hasCameraPermission()) {
-                    cameraPermission.launch(Manifest.permission.CAMERA)
-                } else {
-                    vm.fusionOn = on
-                }
-            })
-            Text(stringResource(R.string.fusion), color = FG)
-        }
-        if (vm.fusionOn) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf(stringResource(R.string.fusion_edges) to Fusion.Mode.EDGES,
-                       stringResource(R.string.fusion_blend) to Fusion.Mode.BLEND,
-                       stringResource(R.string.fusion_wide) to Fusion.Mode.SEARCH).forEach { (label, m) ->
-                    Chip(label, vm.fusionMode == m, Modifier.weight(1f)) { vm.fusionMode = m }
-                }
-            }
-            if (vm.fusionMode == Fusion.Mode.SEARCH) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(vm.wideAi, onCheckedChange = { vm.wideAi = it; if (it) vm.wideAiAlign = false })
-                    Column {
-                        Text(stringResource(R.string.wide_ai), color = FG, fontSize = 13.sp)
-                        Text(stringResource(R.string.wide_ai_hint), color = DIM, fontSize = 10.sp)
-                    }
-                }
-                // AI 對齊 + SR (alignment net, approach A) — mutually exclusive with AI 上色
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(vm.wideAiAlign && !vm.wideAi,
-                             onCheckedChange = { vm.wideAiAlign = it; if (it) vm.wideAi = false })
-                    Column {
-                        Text(stringResource(R.string.wide_ai_align), color = FG, fontSize = 13.sp)
-                        Text(stringResource(R.string.wide_ai_align_hint), color = DIM, fontSize = 10.sp)
-                    }
-                }
-                if (vm.wideAi) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.wide_ai_lag), color = FG, fontSize = 13.sp,
-                             modifier = Modifier.weight(1f))
-                        Text("${vm.wideAiLagMs} ms", color = DIM, fontSize = 11.sp)
-                    }
-                    Slider(vm.wideAiLagMs.toFloat(),
-                           onValueChange = { vm.wideAiLagMs = (it / 10f).roundToInt() * 10 },
-                           valueRange = 0f..300f, steps = 29)
-                    Text(stringResource(R.string.wide_ai_lag_hint), color = DIM, fontSize = 10.sp)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(vm.wideAiGpu, onCheckedChange = { vm.wideAiGpu = it })
-                        Column {
-                            Text(stringResource(R.string.wide_ai_gpu), color = FG, fontSize = 13.sp)
-                            Text(stringResource(R.string.wide_ai_gpu_hint), color = DIM, fontSize = 10.sp)
-                        }
-                    }
-                }
-                // C5: candidate lighter networks timed on this phone (PLAN_WIDE_COLORIZE.md)
-                OutlinedButton(onClick = { vm.requestGuidedBench() }, modifier = Modifier.fillMaxWidth(),
-                               contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text(stringResource(R.string.guided_bench), fontSize = 12.sp)
-                }
-                if (vm.guidedBenchText.isNotEmpty()) {
-                    Text(vm.guidedBenchText, color = DIM, fontSize = 10.sp, lineHeight = 12.sp)
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(when (vm.fusionMode) {
-                         Fusion.Mode.EDGES -> R.string.edge_strength
-                         Fusion.Mode.BLEND -> R.string.thermal_weight
-                         Fusion.Mode.SEARCH -> R.string.thermal_opacity
-                     }), color = FG, modifier = Modifier.weight(1f))
-                Text("%.2f".format(vm.fusionStrength), color = DIM, fontSize = 11.sp)
-            }
-            Slider(vm.fusionStrength, onValueChange = { vm.fusionStrength = it })
-            Text(stringResource(R.string.visible_rotation), color = DIM, fontSize = 11.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf(0, 90, 180, 270).forEach { deg ->
-                    Chip("$deg°", vm.fusionRotation == deg, Modifier.weight(1f)) {
-                        vm.fusionRotation = deg
-                    }
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(vm.fusionCrosshair, onCheckedChange = { vm.fusionCrosshair = it })
-                Column {
-                    Text(stringResource(R.string.show_crosshair), color = FG, fontSize = 13.sp)
-                    Text(stringResource(R.string.crosshair_hint),
-                         color = DIM, fontSize = 10.sp)
-                }
-            }
-
-            FocusLine(vm)
-
-            // B1 data collection for image-based triangulation (PLAN_TRIANGULATION.md)
-            OutlinedButton(onClick = { vm.requestFusionDump() }, modifier = Modifier.fillMaxWidth(),
-                           contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Text(stringResource(R.string.fusion_dump, vm.fusionDumpCount), fontSize = 12.sp)
-            }
-            // send the dumps without adb: one zip to the share sheet; then clear them
-            val dumpCtx = LocalContext.current
-            val dumpScope = rememberCoroutineScope()
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                OutlinedButton(onClick = {
-                    dumpScope.launch {
-                        val zip = try {
-                            vm.zipFusionDumps()
-                        } catch (e: java.io.IOException) {
-                            vm.notice = dumpCtx.getString(R.string.n_fusion_dumps_failed, e.message ?: "")
-                            return@launch
-                        }
-                        if (zip == null) {
-                            vm.notice = dumpCtx.getString(R.string.n_fusion_dumps_none)
-                            return@launch
-                        }
-                        val uri = androidx.core.content.FileProvider.getUriForFile(
-                            dumpCtx, dumpCtx.packageName + ".files", zip)
-                        val send = android.content.Intent(android.content.Intent.ACTION_SEND)
-                            .setType("application/zip")
-                            .putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        dumpCtx.startActivity(android.content.Intent.createChooser(send, zip.name))
-                    }
-                }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text(stringResource(R.string.fusion_dumps_share), fontSize = 12.sp)
-                }
-                OutlinedButton(onClick = { vm.clearFusionDumps() }, modifier = Modifier.weight(1f),
-                               contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text(stringResource(R.string.fusion_dumps_clear), fontSize = 12.sp)
-                }
-            }
-
-            Text(stringResource(R.string.object_distance), color = DIM, fontSize = 11.sp)
-            val distSrc = vm.fusionDistanceSource
-            val effSrc = vm.effectiveDistanceSource()
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Chip(stringResource(R.string.dist_auto), distSrc == FusionCalibration.DistanceSource.AUTO,
-                     Modifier.weight(1f)) {
-                    vm.fusionDistanceSource = FusionCalibration.DistanceSource.AUTO
-                }
-                Chip(stringResource(R.string.dist_manual), distSrc == FusionCalibration.DistanceSource.MANUAL,
-                     Modifier.weight(1f)) {
-                    vm.fusionDistanceSource = FusionCalibration.DistanceSource.MANUAL
-                }
-                Chip("∞", distSrc == FusionCalibration.DistanceSource.INFINITY,
-                     Modifier.weight(1f)) {
-                    vm.fusionDistanceSource = FusionCalibration.DistanceSource.INFINITY
-                }
-            }
-            if (distSrc == FusionCalibration.DistanceSource.AUTO) {
-                val learned = vm.focusMap
-                when {
-                    effSrc == FusionCalibration.DistanceSource.MANUAL ->
-                        Text(stringResource(R.string.auto_unavailable),
-                             color = Color(0xFFD6A93D), fontSize = 10.sp)
-                    vm.focusTrusted() -> {}
-                    learned.usable ->
-                        Text(stringResource(R.string.auto_learned, learned.points),
-                             color = DIM, fontSize = 10.sp)
-                    else ->
-                        Text(stringResource(R.string.focus_uncalibrated, learned.points),
-                             color = DIM, fontSize = 10.sp)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(vm.fusionCalibPrompt, onCheckedChange = { vm.fusionCalibPrompt = it })
-                    Column {
-                        Text(stringResource(R.string.offer_align), color = FG, fontSize = 12.sp)
-                        Text(stringResource(R.string.offer_align_hint, FusionCalibration.RANGE_TOL_M),
-                             color = DIM, fontSize = 10.sp)
-                    }
-                }
-            }
-            if (effSrc == FusionCalibration.DistanceSource.MANUAL) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.distance), color = FG, modifier = Modifier.weight(1f))
-                    Text(vm.distanceText(vm.fusionManualInvZ), color = ACCENT, fontSize = 12.sp)
-                }
-                // linear in 1/Z: equal thumb travel = equal parallax change
-                Slider(value = vm.fusionManualInvZ,
-                       onValueChange = {
-                           vm.fusionManualInvZ = it.coerceIn(0f, FusionCalibration.MAX_INVZ)
-                       },
-                       valueRange = 0f..FusionCalibration.MAX_INVZ)
-                InvZStopLabels()
-            }
-
-            Button(onClick = onWizard, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.wizard_button))
-            }
-            OutlinedButton(onClick = onAlign, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.align_live))
-            }
-            Text(stringResource(R.string.zoom_offset, vm.zoomInEffect(frameGrid?.first), vm.fusionDx, vm.fusionDy),
-                 color = DIM, fontSize = 10.sp)
-            CalibrationSection(vm)
-        }
-
-        HorizontalDivider(color = Color(0xFF30363D))
-
-        // auto range floor: what it is and which way to turn it, right under the slider
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.min_span), color = FG, modifier = Modifier.weight(1f))
-            Text(TempUnit.fmtDelta(vm.minSpan), color = DIM, fontSize = 11.sp)
-        }
-        Slider(vm.minSpan, onValueChange = { vm.minSpan = (it * 10f).roundToInt() / 10f },
-               valueRange = 0.2f..3f, steps = 27)
-        Text(stringResource(R.string.min_span_hint), color = DIM, fontSize = 10.sp)
-
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(vm.temporalDenoise, onCheckedChange = { vm.temporalDenoise = it })
-            Text(stringResource(R.string.temporal_denoise), color = FG, modifier = Modifier.weight(1f))
-            Text("%.2f".format(vm.temporalStrength), color = DIM, fontSize = 11.sp)
-        }
-        if (vm.temporalDenoise) {
-            Slider(vm.temporalStrength, onValueChange = { vm.temporalStrength = it },
-                   valueRange = 0.5f..0.95f)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(vm.spatialDenoise && !vm.thermalSrActive,
-                     onCheckedChange = { vm.spatialDenoise = it },
-                     enabled = !vm.thermalSrActive)
-            Column {
-                Text(stringResource(R.string.spatial_denoise), color = if (vm.thermalSrActive) DIM else FG)
-                if (vm.thermalSrActive) {
-                    Text(stringResource(R.string.spatial_off_sr),
-                         color = DIM, fontSize = 10.sp)
-                }
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(vm.detailEnhance, onCheckedChange = { vm.detailEnhance = it })
-            Column {
-                Text(stringResource(R.string.detail_enhance), color = FG)
-                Text(stringResource(R.string.detail_enhance_hint), color = DIM, fontSize = 10.sp)
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(vm.frameInterp, onCheckedChange = { vm.frameInterp = it })
-            Column {
-                Text(stringResource(R.string.frame_interp), color = FG)
-                Text(stringResource(R.string.frame_interp_hint), color = DIM, fontSize = 10.sp)
-            }
-        }
-        // A/B tests of where the in-between frame is warped: only while Debug is on
-
-        // the Tiny1C / 1B module's own temporal filter (trails in low gain)
-        if (vm.cameraKind == "tiny1c" || vm.cameraKind == "tiny1b") {
-            Text(stringResource(R.string.module_tnr), color = FG)
-            Text(stringResource(R.string.module_tnr_hint), color = DIM, fontSize = 10.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(-1 to stringResource(R.string.cam_default),
-                       0 to stringResource(R.string.cam_off),
-                       1 to "1", 2 to "2", 3 to "3").forEach { (lv, label) ->
-                    Chip(label, vm.moduleTnr == lv, Modifier.weight(1f)) { vm.pickModuleTnr(lv) }
-                }
-            }
-            // the module's auto-FFC interval is on the FFC button's ▾ (issue #53)
-        }
-        // flat field: the ring of a bigger / add-on lens, any camera
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(vm.flatFieldOn && vm.flatField != null, onCheckedChange = { vm.flatFieldOn = it },
-                     enabled = vm.flatField != null)
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.flat_field), color = FG)
-                vm.flatField?.let {
-                    Text(stringResource(R.string.flat_field_saved, TempUnit.fmtDelta(it.spanC)),
-                         color = ACCENT, fontSize = 10.sp)
-                }
-                Text(stringResource(R.string.flat_field_hint), color = DIM, fontSize = 10.sp)
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Chip(stringResource(if (vm.flatCapturing) R.string.flat_field_busy else R.string.flat_field_calibrate),
-                 false, Modifier.weight(1f), enabled = vm.connected && !vm.flatCapturing) { vm.startFlatCapture() }
-            Chip(stringResource(R.string.flat_field_clear), false, Modifier.weight(1f),
-                 enabled = vm.flatField != null && !vm.flatCapturing) { vm.clearFlatField() }
-        }
-
-        HorizontalDivider(color = Color(0xFF30363D))
-
-        // the smoke test drives the MAG SDK only
-        if (vm.cameraKind == "mag160") {
-            Text(stringResource(R.string.sdk_test_title), color = DIM, fontSize = 10.sp)
-            Text(stringResource(R.string.sdk_test_interrupts), color = DIM, fontSize = 9.sp)
-            Button(onClick = { vm.runSdkSmokeTest() }, enabled = !vm.sdkBusy,
-                   colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2B3D2B),
-                                                        contentColor = Color.White),
-                   modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(if (vm.sdkBusy) R.string.running else R.string.run_sdk_test))
-            }
-        }
-        // the HIK 4117 diagnostic build's experiment (PLAN_HIK4117.md)
-        if (vm.cameraKind == "hik4117") {
-            Text(stringResource(R.string.hik_test_title), color = DIM, fontSize = 10.sp)
-            Text(stringResource(R.string.hik_test_hint), color = DIM, fontSize = 9.sp)
-            Button(onClick = { vm.runHik4117Test() }, enabled = vm.connected && !vm.sdkBusy,
-                   colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2B3D2B),
-                                                        contentColor = Color.White),
-                   modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(if (vm.sdkBusy) R.string.running else R.string.run_hik_test))
-            }
-        }
-        vm.sdkLog?.let { logText ->
-            Text(logText, color = Color(0xFF9DD69D), fontSize = 9.sp,
-                 fontFamily = FontFamily.Monospace,
-                 modifier = Modifier
-                     .fillMaxWidth()
-                     .heightIn(max = 220.dp)
-                     .verticalScroll(rememberScrollState()))
-            val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-            val copied = stringResource(R.string.n_report_copied)
-            OutlinedButton(onClick = {
-                clipboard.setText(androidx.compose.ui.text.AnnotatedString(vm.reportText()))
-                vm.notice = copied
-            }) { Text(stringResource(R.string.copy_report), fontSize = 12.sp) }
-        }
-
-        HorizontalDivider(color = Color(0xFF30363D))
-
-        Button(onClick = { vm.disconnect() }, enabled = vm.connected,
-               colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5A2E2E),
-                                                    contentColor = Color.White),
-               modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.disconnect)) }
-
-        Text(stringResource(R.string.help_live),
-             color = DIM, fontSize = 10.sp)
-    }
-}
 
 /**
  * The out-of-range offer: a line and an Align button, not a panel that takes the screen
@@ -1920,11 +1412,6 @@ private fun FfcButton(vm: ViewerViewModel) {
 }
 
 /** ● mm:ss since [startMs], on a dark pill (only the screen: not recorded). */
-/** Material icons (Apache 2.0) as path data: three glyphs do not need an icon library. */
-private fun materialIcon(name: String, d: String) =
-    ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
-        .addPath(addPathNodes(d), fill = SolidColor(Color.White)).build()
-
 private val ROTATE_CCW = materialIcon("RotateLeft", "M7.11 8.53L5.7 7.11C4.8 8.27 4.24 9.61 4.07 11h2.02c.14-.87.49-1.72 1.02-2.47zM6.09 13H4.07c.17 1.39.72 2.73 1.62 3.89l1.41-1.42c-.52-.75-.87-1.59-1.01-2.47zm1.01 5.32c1.16.9 2.51 1.44 3.9 1.61V17.9c-.87-.15-1.71-.49-2.46-1.03L7.1 18.32zM13 4.07V1L8.45 5.55 13 10V6.09c2.84.48 5 2.94 5 5.91s-2.16 5.43-5 5.91v2.02c3.95-.49 7-3.85 7-7.93s-3.05-7.44-7-7.93z")
 private val ROTATE_CW = materialIcon("RotateRight", "M15.55 5.55L11 1v3.07C7.06 4.56 4 7.92 4 12s3.05 7.44 7 7.93v-2.02c-2.84-.48-5-2.94-5-5.91s2.16-5.43 5-5.91V10l4.55-4.45zM19.93 11c-.17-1.39-.72-2.73-1.62-3.89l-1.42 1.42c.54.75.88 1.6 1.02 2.47h2.02zM13 17.9v2.02c1.39-.17 2.74-.71 3.9-1.61l-1.44-1.44c-.75.54-1.59.89-2.46 1.03zm3.89-2.42l1.42 1.41c.9-1.16 1.45-2.5 1.62-3.89h-2.02c-.14.87-.48 1.72-1.02 2.48z")
 private val MIRROR = materialIcon("Flip", "M15 21h2v-2h-2v2zm4-12h2V7h-2v2zM3 5v14c0 1.1.9 2 2 2h4v-2H5V5h4V3H5c-1.1 0-2 .9-2 2zm16-2v2h2c0-1.1-.9-2-2-2zm-8 20h2V1h-2v22zm8-6h2v-2h-2v2zM15 5h2V3h-2v2zm4 8h2v-2h-2v2zm0 8c1.1 0 2-.9 2-2h-2v2z")
@@ -2176,12 +1663,13 @@ private fun paletteThumb(fr: FrameResult, lut: IntArray): ImageBitmap {
 
 /** A small strip of the palette, for the dropdown (no temperature frame to preview). */
 @Composable
-private fun PaletteSwatch(name: String, gamma: Float) {
+private fun PaletteSwatch(name: String, gamma: Float, desc: String? = null,
+                          modifier: Modifier = Modifier.size(48.dp, 14.dp)) {
     val img = remember(name, gamma) {
         android.graphics.Bitmap.createBitmap(Palettes.lut(name, gamma), 256, 1,
             android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
     }
-    Image(img, null, Modifier.size(48.dp, 14.dp), contentScale = ContentScale.FillBounds,
+    Image(img, desc, modifier, contentScale = ContentScale.FillBounds,
           filterQuality = FilterQuality.Low)
 }
 
@@ -2227,7 +1715,7 @@ private fun afStateName(state: Int?): String? = when (state) {
 
 /** One small diagnostics line: what the lens reports about its own focus distance. */
 @Composable
-private fun FocusLine(vm: ViewerViewModel) {
+internal fun FocusLine(vm: ViewerViewModel) {
     val d = vm.focusDiopters
     val cal = focusCalName(vm.focusCalibration)
     val text = when {
@@ -2252,7 +1740,7 @@ private fun FocusLine(vm: ViewerViewModel) {
  * left edge = ∞, right edge = 1.5 m).
  */
 @Composable
-private fun InvZStopLabels() {
+internal fun InvZStopLabels() {
     val stops = FusionCalibration.DISTANCE_STOPS_M
         .map { (if (it.isInfinite()) 0f else 1f / it) to it }
         .sortedBy { it.first }
@@ -2273,7 +1761,7 @@ private fun InvZStopLabels() {
 
 /** Saved distance samples, each with its fit residual in native thermal pixels. */
 @Composable
-private fun CalibrationSection(vm: ViewerViewModel) {
+internal fun CalibrationSection(vm: ViewerViewModel) {
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri -> uri?.let { vm.exportCalibration(it) } }
@@ -2281,17 +1769,15 @@ private fun CalibrationSection(vm: ViewerViewModel) {
         ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { vm.importCalibration(it) } }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { exportLauncher.launch("fusion_calibration.json") },
-                       enabled = vm.calibSamples.isNotEmpty(),
-                       modifier = Modifier.weight(1f)) { Text(stringResource(R.string.export), fontSize = 12.sp) }
-        OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json",
-                                                                 "text/plain", "*/*")) },
-                       modifier = Modifier.weight(1f)) { Text(stringResource(R.string.import_), fontSize = 12.sp) }
+        SettingsButton(stringResource(R.string.export), Modifier.weight(1f),
+                       enabled = vm.calibSamples.isNotEmpty()) { exportLauncher.launch("fusion_calibration.json") }
+        SettingsButton(stringResource(R.string.import_), Modifier.weight(1f)) {
+            importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+        }
     }
     val samples = vm.calibSamples
     if (samples.isEmpty()) {
-        Text(stringResource(R.string.calib_tip),
-             color = DIM, fontSize = 10.sp)
+        HintText(stringResource(R.string.calib_tip))
         return
     }
     val fit = vm.calibFitState

@@ -64,7 +64,7 @@ permission — you're streaming.
 > [!IMPORTANT]
 > **Visible-light fusion: calibrate first, then AI align is accurate.** AI align only corrects
 > what the calibration leaves over. Once per camera on each phone: turn fusion on, then open the
-> menu (☰) → **Calibration wizard**. *Simple* needs only the lens spacing from a ruler and two
+> menu (☰) → *Visible fusion* → *Distance and calibration* → **Calibration wizard**. *Simple* needs only the lens spacing from a ruler and two
 > alignments by hand, one far (3 m or more) and one near, with no distances to measure. With
 > alignments saved at two or more distances, AI align also reads the object's distance from what
 > it matches and keeps the two pictures on top of each other near and far; without them it can

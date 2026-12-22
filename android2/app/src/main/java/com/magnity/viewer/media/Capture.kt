@@ -21,6 +21,7 @@ import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Log
 import android.view.Surface
+import com.magnity.viewer.ui.MarkerStyle
 import com.magnity.viewer.ui.FrameResult
 import java.io.File
 import java.text.SimpleDateFormat
@@ -98,10 +99,27 @@ object FrameComposer {
             text.color = color
             c.drawText(label, tx, ty, text)
         }
+        // the marks in the picked style, as on screen (ui.drawMark)
+        fun mark(x: Float, y: Float, color: Int, own: Int) {
+            ring.color = color
+            fun cross(a: Float, b: Float) {
+                c.drawLine(x - b, y, x - a, y, ring); c.drawLine(x + a, y, x + b, y, ring)
+                c.drawLine(x, y - b, x, y - a, ring); c.drawLine(x, y + a, x, y + b, ring)
+            }
+            when (MarkerStyle.of(own)) {
+                MarkerStyle.CROSS -> cross(0f, 14f)
+                MarkerStyle.DOT -> {
+                    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+                    p.color = Color.BLACK; c.drawCircle(x, y, 7f, p)
+                    p.color = color; c.drawCircle(x, y, 5f, p)
+                }
+                MarkerStyle.RING -> c.drawCircle(x, y, 10f, ring)
+                else -> cross(5f, 14f)
+            }
+        }
         fun marker(pos: Int, color: Int, v: Float) {
             val x = px(pos % fr.w); val y = py(pos / fr.w)
-            ring.color = color
-            c.drawCircle(x, y, 10f, ring)
+            mark(x, y, color, MarkerStyle.RING)
             label(x, y, color, v)
         }
         if (showMax && !fr.videoOnly) marker(fr.maxPos, Color.rgb(0xF8, 0x51, 0x49), fr.tempMax)
@@ -121,8 +139,7 @@ object FrameComposer {
             when (m) {
                 is com.magnity.viewer.pipeline.Measure.Point -> {
                     val x = px(m.x); val y = py(m.y)
-                    c.drawLine(x - 14f, y, x + 14f, y, ring)
-                    c.drawLine(x, y - 14f, x, y + 14f, ring)
+                    mark(x, y, Color.WHITE, MarkerStyle.CROSS)
                     rd?.let { label(x, y, Color.WHITE, m.main(it), tags[k]) }
                 }
                 is com.magnity.viewer.pipeline.Measure.Box -> {
@@ -154,9 +171,7 @@ object FrameComposer {
         centerC?.let { v ->
             val x = ((r?.left ?: 0f) + 0.5f * (r?.width() ?: 1f)) * iw
             val y = ((r?.top ?: 0f) + 0.5f * (r?.height() ?: 1f)) * ih
-            ring.color = CENTER
-            c.drawLine(x - 14f, y, x - 5f, y, ring); c.drawLine(x + 5f, y, x + 14f, y, ring)
-            c.drawLine(x, y - 14f, x, y - 5f, ring); c.drawLine(x, y + 5f, x, y + 14f, ring)
+            mark(x, y, CENTER, MarkerStyle.DEFAULT)
             label(x, y, CENTER, v)
         }
 

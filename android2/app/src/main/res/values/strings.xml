@@ -115,7 +115,6 @@
     <string name="spatial_denoise">Spatial denoise</string>
     <string name="detail_enhance">Detail enhancement (DDE)</string>
     <string name="detail_enhance_hint">display only — colours no longer scale with °C</string>
-    <string name="frame_interp">Frame interpolation ×2</string>
     <string name="frame_interp_hint">display only — smoother motion, half a frame later; readouts use real frames</string>
     <string name="module_tnr">Module temporal filter (TNR)</string>
     <string name="module_tnr_hint">The camera\'s own noise filter: lower it if moving things trail. Default turns it off on a Tiny1C in low gain, where it trails. Not saved in the camera, a replug without the app brings its default back.</string>
@@ -157,7 +156,7 @@
     <string name="measure_box">Box</string>
     <string name="measure_line">Line</string>
     <string name="measure_clear">Clear</string>
-    <string name="help_live">Tap SPOT under the image, then tap the image for a point, or drag for a box or a line (the chips at the top right choose); long-press one to remove it. Up to 6 at once: a point shows its temperature, a box its mean, and a box or a line its own hottest (red dot) and coldest (green dot) pixel.\nTap MIN / MAX / CTR / SPOT under the image to hide a marker.\nRed ring = MAX, green ring = MIN, blue cross = CTR (centre).</string>
+    <string name="help_live">Tap SPOT under the image, then tap the image for a point, or drag for a box or a line (the chips at the top right choose); long-press one to remove it. Up to 6 at once: a point shows its temperature, a box its mean, and a box or a line its own hottest (red dot) and coldest (green dot) pixel.\nTap MIN / MAX / CTR / SPOT under the image to hide a marker.\nRed = MAX, green = MIN, blue = CTR (centre).</string>
     <string name="calib_outside">Focus %1$s is outside the saved distances</string>
     <string name="align">Align</string>
     <string name="calib_outside_align">Focus %1$s is outside the saved distances — align on the centre object, then Save…</string>
@@ -317,4 +316,24 @@
     <string name="accel_interp">Interpolation blend</string>
     <string name="accel_screen">Screen refresh</string>
     <string name="accel_screen_system">System</string>
+    <!-- settings drawer cards -->
+    <string name="sec_measure">Measuring</string>
+    <string name="sec_picture">Picture</string>
+    <string name="sec_picture_sum">Denoise, detail, auto range</string>
+    <string name="sec_camera">Camera</string>
+    <string name="sec_storage">Saving</string>
+    <string name="sec_storage_sum">Temperature data, location, open file</string>
+    <string name="sec_advanced">Advanced</string>
+    <string name="sec_advanced_sum">Language, SR model, Debug</string>
+    <string name="marker_style">Marker style</string>
+    <string name="marker_default">Default</string>
+    <string name="marker_cross">Cross</string>
+    <string name="marker_dot">Dot</string>
+    <string name="marker_ring">Ring</string>
+    <string name="denoise_strength">Strength</string>
+    <string name="fusion_off_hint">Off. Tap “%1$s” at the bottom of the main screen to switch it on; its settings then show here.</string>
+    <string name="fusion_dist_calib">Distance and calibration</string>
+    <string name="interp_short">×2</string>
+    <string name="debug_info">Debug information</string>
+    <string name="debug_info_hint">Timing over the picture, and the test tools here</string>
 </resources>

@@ -186,7 +186,7 @@ private fun PlaybackImage(
         }
         fun marker(pos: Int, color: Color, v: Float) {
             val c = Offset((pos % pb.w + 0.5f) * cellW, (pos / pb.w + 0.5f) * cellH)
-            drawCircle(color, 18f, c, style = Stroke(4f, cap = StrokeCap.Round))
+            drawMark(c, color, MarkerStyle.RING)
             label(c, color, v)
         }
         if (pb.showMax) marker(pb.maxPos, HOT, pb.tempMax)

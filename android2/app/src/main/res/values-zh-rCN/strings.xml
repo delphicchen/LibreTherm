@@ -116,7 +116,6 @@
     <string name="spatial_denoise">空间降噪</string>
     <string name="detail_enhance">细节增强（DDE）</string>
     <string name="detail_enhance_hint">仅影响画面 — 颜色不再与温度成正比</string>
-    <string name="frame_interp">补帧 ×2</string>
     <string name="frame_interp_hint">仅影响画面 — 动态更顺，晚半帧；读值用真实帧</string>
     <string name="module_tnr">模组时域降噪（TNR）</string>
     <string name="module_tnr_hint">相机模组内置的降噪；移动物体拖影时调低。选「原厂」时 Tiny1C 低增益会自动关闭（那里会拖影）。不写入模组，拔插后恢复原厂值。</string>
@@ -158,7 +157,7 @@
     <string name="measure_box">框</string>
     <string name="measure_line">线</string>
     <string name="measure_clear">清除</string>
-    <string name="help_live">点画面下方的 SPOT 后，点画面放置测温点，拖动画出方框或线段（右上角的按钮切换）；长按一个可删除。最多同时 6 个：点显示温度，框显示平均，框与线另外标出各自的最高（红点）与最低（绿点）。\n点画面下方的 MIN / MAX / CTR / SPOT 可隐藏标记。\n红圈 = MAX，绿圈 = MIN，蓝十字 = CTR（中心点）。</string>
+    <string name="help_live">点画面下方的 SPOT 后，点画面放置测温点，拖动画出方框或线段（右上角的按钮切换）；长按一个可删除。最多同时 6 个：点显示温度，框显示平均，框与线另外标出各自的最高（红点）与最低（绿点）。\n点画面下方的 MIN / MAX / CTR / SPOT 可隐藏标记。\n红 = MAX，绿 = MIN，蓝 = CTR（中心点）。</string>
     <string name="calib_outside">对焦 %1$s 超出已存的距离</string>
     <string name="align">对齐</string>
     <string name="calib_outside_align">对焦 %1$s 超出已存的距离 —— 对准中央物体后按“保存…”</string>
@@ -312,4 +311,24 @@
     <string name="accel_interp">补帧合成</string>
     <string name="accel_screen">屏幕刷新率</string>
     <string name="accel_screen_system">系统</string>
+    <!-- settings drawer cards -->
+    <string name="sec_measure">测温</string>
+    <string name="sec_picture">画面</string>
+    <string name="sec_picture_sum">降噪、细节、自动范围</string>
+    <string name="sec_camera">相机</string>
+    <string name="sec_storage">存储</string>
+    <string name="sec_storage_sum">温度数据、地理标记、打开文件</string>
+    <string name="sec_advanced">高级</string>
+    <string name="sec_advanced_sum">语言、SR 模型、Debug</string>
+    <string name="marker_style">标记样式</string>
+    <string name="marker_default">默认</string>
+    <string name="marker_cross">十字</string>
+    <string name="marker_dot">圆点</string>
+    <string name="marker_ring">圆圈</string>
+    <string name="denoise_strength">强度</string>
+    <string name="fusion_off_hint">目前关闭。点主画面下方的“%1$s”开启后，这里会显示详细设置。</string>
+    <string name="fusion_dist_calib">物距与校准</string>
+    <string name="interp_short">补帧</string>
+    <string name="debug_info">Debug 信息</string>
+    <string name="debug_info_hint">在画面上显示各步骤耗时，并在这里显示测试工具</string>
 </resources>
