@@ -135,6 +135,15 @@ JNIEXPORT jlong JNICALL Java_com_magnity_desktop_ThermalSr_nativeInit(
     return reinterpret_cast<jlong>(s);
 }
 
+/** Linux: the system's libstdc++ (OpenVINO's), before Skia's library is loaded. That one has a
+ *  copy of its own inside and exports its "unique" symbols, which the whole process then shares:
+ *  first in, they leave OpenVINO's streams without their locale (a crash at the first number). */
+JNIEXPORT void JNICALL Java_com_magnity_desktop_OpenVino_nativePrepare(JNIEnv*, jclass) {
+#ifndef _WIN32
+    dlopen("libstdc++.so.6", RTLD_NOW | RTLD_GLOBAL);
+#endif
+}
+
 /** Opens OpenVINO's libraries [jfiles]; null when done, else why not. */
 JNIEXPORT jstring JNICALL Java_com_magnity_desktop_OpenVino_nativeOpen(JNIEnv* env, jclass, jobjectArray jfiles) {
     std::vector<std::string> files;

@@ -29,12 +29,20 @@ object OpenVino {
                       jars?.let { File(it, "openvino") }).firstOrNull { it.isDirectory }
     }
 
+    /** To be called before anything of Skia's (ltsr_jni.cpp says why); without it, on Linux,
+     *  [devices] stays empty. */
+    fun prepare() {
+        if (!NativeFiles.windows && dir != null && ThermalSr.loaded.isSuccess)
+            prepared = runCatching { nativePrepare() }.isSuccess
+    }
+    private var prepared = NativeFiles.windows
+
     /** Why there is none, for the console. */
     var note: String? = null; private set
 
     /** Found once; needs [ThermalSr.loaded]. */
     val devices: List<Device> by lazy {
-        val d = dir ?: return@lazy emptyList()
+        val d = dir?.takeIf { prepared } ?: return@lazy emptyList()
         runCatching {
             val files = d.listFiles().orEmpty().map { it.name }
             fun lib(name: String) = files.firstOrNull { f ->
@@ -154,6 +162,7 @@ object OpenVino {
         return Graph("""<?xml version="1.0"?><net name="thermal_sr" version="11"><layers>$layers</layers><edges>$edges</edges></net>""", weights)
     }
 
+    private external fun nativePrepare()
     private external fun nativeOpen(files: Array<String>): String?
     private external fun nativeDevices(): Array<String>
     private external fun nativeInit(xml: String, weights: ByteArray, device: String, cache: String, w: Int, h: Int, mode: Int): Long

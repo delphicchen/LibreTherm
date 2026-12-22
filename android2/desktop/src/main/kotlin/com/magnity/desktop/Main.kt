@@ -35,6 +35,7 @@ import java.io.File
  * `LibreTherm --snapshot in.mgt out.png [frame]` renders one frame without a window.
  */
 fun main(args: Array<String>) {
+    OpenVino.prepare()
     com.magnity.viewer.pipeline.TempUnit.fahrenheit = Settings.fahrenheit
     if (args.firstOrNull() == "--snapshot") {
         Snapshot.run(args.drop(1))
