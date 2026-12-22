@@ -72,6 +72,8 @@ object ThermalSr {
     /** A model's AUTO device and its time there. */
     class Timed(val device: Int, val ms: Float)
     private val timed = HashMap<String, Timed>()
+    /** Those of [timed] taken from an earlier start's idle timing ([autoModel] may repeat one). */
+    private val fromBefore = HashSet<String>()
 
     /**
      * [name]'s AUTO device and time on it: a discrete GPU when there is one; with only an
@@ -85,9 +87,12 @@ object ThermalSr {
     fun timedAuto(name: String): Timed? {
         timed[name]?.let { return it }
         val key = autoKey(name)
-        Settings.srTimed(key)?.split('\t')?.takeIf { it.size == 2 }?.let { p ->
+        Settings.srTimed(key)?.split('\t')?.takeIf { it.size >= 2 }?.let { p ->
             val d = p[0].toIntOrNull(); val ms = p[1].toFloatOrNull()
-            if (d != null && ms != null && (d == CPU || gpus.any { it.index == d })) return Timed(d, ms).also { timed[name] = it }
+            if (d != null && ms != null && (d == CPU || gpus.any { it.index == d })) {
+                if (p.size == 2) fromBefore += name
+                return Timed(d, ms).also { timed[name] = it }
+            }
         }
         val m = model(name).getOrNull() ?: return null
         timing = true
@@ -116,7 +121,8 @@ object ThermalSr {
     @Synchronized
     fun setLiveTimed(name: String, t: Timed) {
         timed[name] = t
-        Settings.setSrTimed(autoKey(name), "${t.device}\t${t.ms}")
+        fromBefore -= name
+        Settings.setSrTimed(autoKey(name), "${t.device}\t${t.ms}\tlive")
     }
 
     /** A discrete GPU: [timedAuto] takes it without timing the CPU. */
@@ -141,16 +147,27 @@ object ThermalSr {
     /**
      * AUTO quality: the sharpest model that runs within [budgetMs] on its AUTO device —
      * timed from the lightest up, stopping at the first that is too slow (a sharper one only
-     * takes longer); the lightest when none fits.
+     * takes longer); the lightest when none fits. One that an earlier start found too slow is
+     * timed once more: the computer may have been busy then.
      */
     fun autoModel(budgetMs: Float): String {
         var pick = LIGHT_FIRST.first()
         for (name in LIGHT_FIRST) {
-            val t = timedAuto(name) ?: break
+            var t = timedAuto(name) ?: break
+            if (t.ms > budgetMs && again(name)) t = timedAuto(name) ?: break
             if (t.ms > budgetMs) break
             pick = name
         }
         return pick
+    }
+
+    /** Forgets [name]'s time from an earlier start; false when this one has timed it. */
+    @Synchronized
+    private fun again(name: String): Boolean {
+        if (!fromBefore.remove(name)) return false
+        timed -= name
+        Settings.setSrTimed(autoKey(name), "")
+        return true
     }
 
     /** [frames]: fields it takes, current first; [aligned]: v8 / v8c, which wants them raw;
@@ -308,15 +325,15 @@ object ThermalSr {
         }
     }
 
-    /** The model's time on [gpu] with [threads] CPU threads, ms: the median of five runs after
-     *  two warm-ups, a 160×120 frame with a live view's history. */
+    /** The model's time on [gpu] with [threads] CPU threads, ms: the second fastest of eight runs
+     *  after two warm-ups (other programs only ever make it slower), a 160×120 frame with a live view's history. */
     private fun timeRuns(model: Model, gpu: Int, threads: Int = -1): Float = Session(model, gpu, threads).use { s ->
         val w = 160; val h = 120
         val f = FloatArray(w * h) { i -> 20f + (i * 7919 % 97) / 10f }
         val hist = benchHistory(f)
         val lut = IntArray(256) { it }
         repeat(2) { s.run(f, hist, w, h, 20f, 30f, lut) }
-        FloatArray(5) { s.run(f, hist, w, h, 20f, 30f, lut); s.timings().sum() }.sorted()[2]
+        FloatArray(8) { s.run(f, hist, w, h, 20f, 30f, lut); s.timings().sum() }.sorted()[1]
     }
 
     /** Two fields before [f], a pixel on each: v8 skips the alignment of an identical one. */
