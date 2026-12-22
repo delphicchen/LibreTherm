@@ -60,10 +60,20 @@ class Player(private val scope: CoroutineScope) {
     var line by mutableStateOf<Line?>(null)
     /** The histogram / profile charts under the picture. */
     var charts by mutableStateOf(Settings.charts)
-    /** The side panel: shown, its page (0 display, 1 measure, 2 quality, 3 settings); the
+    /** The side panel: shown, the
      *  picture kept in proportion or stretched to the window. */
     var panel by mutableStateOf(Settings.panel)
-    var panelTab by mutableIntStateOf(Settings.panelTab)
+    /** The side panel's open cards, a bit each (CARD_DISPLAY …). */
+    var cards by mutableIntStateOf(Settings.cards)
+    /** The window full screen: the picture, its readouts and the transport alone. */
+    var fullscreen by mutableStateOf(false)
+    /** The picture enlarged ×[zoom] about its point [zoomAt] (0..1 across and down). */
+    var zoom by mutableFloatStateOf(1f)
+    var zoomAt by mutableStateOf(androidx.compose.ui.geometry.Offset(0.5f, 0.5f))
+    var chartsHeight by mutableFloatStateOf(Settings.chartsHeight)
+    /** Recordings opened before, the newest first. */
+    var recent by mutableStateOf(Settings.recent.map(::File)); private set
+    init { scope.launch { recent = withContext(Dispatchers.IO) { recent.filter { it.isFile } } } }
     var keepAspect by mutableStateOf(Settings.keepAspect)
     /** A short note for the user (a file saved); [exportProgress] while a CSV is written. */
     var notice by mutableStateOf<String?>(null)
@@ -171,7 +181,7 @@ class Player(private val scope: CoroutineScope) {
         scope.launch { snapshotFlow { look }.drop(1).collect { Settings.saveLook(it) } }
         scope.launch { snapshotFlow { charts }.drop(1).collect { Settings.charts = it } }
         scope.launch { snapshotFlow { panel }.drop(1).collect { Settings.panel = it } }
-        scope.launch { snapshotFlow { panelTab }.drop(1).collect { Settings.panelTab = it } }
+        scope.launch { snapshotFlow { cards }.drop(1).collect { Settings.cards = it } }
         scope.launch { snapshotFlow { keepAspect }.drop(1).collect { Settings.keepAspect = it } }
         scope.launch { snapshotFlow { loop }.drop(1).collect { Settings.loop = it } }
         scope.launch { snapshotFlow { playing }.collectLatest { if (it) play() } }
@@ -240,7 +250,7 @@ class Player(private val scope: CoroutineScope) {
     private fun show(rd: Rendered, img: ImageBitmap) { shown = rd; image = img; shownCount.incrementAndGet() }
 
     /** Spot, boxes and line go with the picture they were drawn on. */
-    private fun clearMarks() { spot = null; rois.clear(); line = null }
+    private fun clearMarks() { spot = null; rois.clear(); line = null; zoom = 1f }
 
     /** Turn or mirror the picture, remembered for what is shown; locked while recording. */
     fun setOrientation(rotation: Int, mirror: Boolean) {
@@ -311,6 +321,8 @@ class Player(private val scope: CoroutineScope) {
                 error = null
                 file = m
                 Settings.lastDir = f.absoluteFile.parent
+                recent = (listOf(f.absoluteFile) + recent.filter { it != f.absoluteFile }).take(8)
+                Settings.recent = recent.map { it.path }
                 // after any render of it still running on that thread
                 if (old != null) scope.launch(renderThread) { old.close() }
             }.onFailure { error = S.openFailed(it.message ?: it.javaClass.simpleName) }
@@ -505,6 +517,12 @@ class Player(private val scope: CoroutineScope) {
             recFile = f; recFrames = 0
             Settings.recordDir = dir.path
         }.onFailure { error = S.recordFailed(it.message ?: it.javaClass.simpleName) }
+    }
+
+    fun toggleRecording() {
+        if (live == null) return
+        if (recFile != null) notice = stopRecording()?.let { S.saved(it.path) }
+        else { notice = null; startRecording(File(Settings.recordDir)) }
     }
 
     /** Close the recording; returns it, or null when none was running. */

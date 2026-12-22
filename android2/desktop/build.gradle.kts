@@ -31,6 +31,7 @@ kotlin {
             "com/magnity/viewer/pipeline/FlatField.kt",     // a bigger lens's ring, per camera
             "com/magnity/viewer/pipeline/DetailEnhance.kt",
             "com/magnity/viewer/pipeline/AutoDisplay.kt",   // auto range glide, AUTO γ
+            "com/magnity/viewer/ui/SettingsKit.kt",         // the settings cards, sliders, switches
             "com/magnity/viewer/media/MgtFormat.kt",        // the .mgt format, read and written
             // the HIK 4117 (Hik), on the Android USB stand-ins (android/hardware/usb)
             "com/magnity/viewer/usb/ThermalSource.kt",

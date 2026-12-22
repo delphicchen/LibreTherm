@@ -233,6 +233,20 @@ object S {
     val srShort get() = t("AI SR", "AI 超分", "AI 超分")
     val interpShort get() = t("Interpolate ×2", "補幀 ×2", "补帧 ×2")
     val noCameras get() = t("Find cameras to list them here", "按「尋找熱像儀」列出接上的熱像儀", "按「寻找热像仪」列出接上的热像仪")
+    val manual get() = t("Manual", "手動", "手动")
+    val recent get() = t("Opened recently", "最近開啟", "最近打开")
+    val startHint get() = t("Open a temperature recording (.mgt) or drop it here, or connect a thermal camera.",
+                            "開啟溫度錄影（.mgt），或直接拖進視窗，也可以接上熱像儀。", "打开温度录像（.mgt），或直接拖进窗口，也可以接上热像仪。")
+    val scanning get() = t("looking for cameras…", "正在尋找熱像儀…", "正在寻找热像仪…")
+    val dropOnlyMgt get() = t("Only .mgt temperature recordings can be opened.", "只能開啟 .mgt 溫度錄影。", "只能打开 .mgt 温度录像。")
+    val fullscreen get() = t("Full screen (Esc leaves it)", "全螢幕（按 Esc 離開）", "全屏（按 Esc 退出）")
+    val zoomHint get() = t("Wheel: zoom · right-drag: move · click here: whole picture", "滾輪縮放 · 右鍵拖曳移動 · 按這裡看整張", "滚轮缩放 · 右键拖动 · 点这里看整张")
+    val prevFrame get() = t("Previous frame", "上一幀", "上一帧")
+    val nextFrame get() = t("Next frame", "下一幀", "下一帧")
+    val playPause get() = t("Play / pause", "播放／暫停", "播放／暂停")
+    val spaceKey get() = t("Space", "空白鍵", "空格键")
+    val srOff get() = t("AI SR off", "AI 超分已關閉", "AI 超分已关闭")
+    val srOffHint get() = t("AI SR is off: switch it on in the toolbar.", "AI 超分已關閉，可在上方工具列開啟。", "AI 超分已关闭，可在上方工具栏打开。")
     val readoutsNone get() = t("—", "—", "—")
 
     fun paletteName(id: String) = when (id) {

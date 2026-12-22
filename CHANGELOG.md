@@ -10,6 +10,10 @@ Full notes and the APK for each version are in
   on a real MAG160 recording, with slightly more flicker. **v8c light** takes about as long as v6 did.
 - Slower computers keep v6 medium / lite; **Auto** times the models again, once.
 - Paused or after a jump, a recording's picture now uses the frames before it too.
+- **New interface**: icon toolbar with tooltips, folding cards in the side panel, a start screen
+  with cameras and recent files, drag and drop to open.
+- **Zoom** with the wheel (right-drag moves), **full screen** (F11), charts of any height; readouts
+  wrap and temperature labels keep clear of each other. Ctrl+R records.
 
 ## Desktop 0.3.7 — 2026-12-14 (preview)
 - **AUTO picks the faster processor on the live picture**: Thermal SR's processor was chosen

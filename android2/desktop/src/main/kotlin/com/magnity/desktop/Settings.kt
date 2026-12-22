@@ -105,13 +105,23 @@ object Settings {
         get() = p.get("language", "system")
         set(v) = p.put("language", v)
 
-    /** The side panel: shown, and the page open in it (0 display … 3 settings). */
+    /** The side panel: shown, and the cards open in it (a bit each; display and quality at first). */
     var panel: Boolean
         get() = p.getBoolean("panel", true)
         set(v) = p.putBoolean("panel", v)
-    var panelTab: Int
-        get() = p.getInt("panel_tab", 0).coerceIn(0, 3)
-        set(v) = p.putInt("panel_tab", v)
+    var cards: Int
+        get() = p.getInt("panel_cards", 0b0101)
+        set(v) = p.putInt("panel_cards", v)
+    var chartsHeight: Float
+        get() = p.getFloat("charts_h", 170f).coerceIn(110f, 420f)
+        set(v) = p.putFloat("charts_h", v)
+    /** Paths of the recordings opened last (a preference holds 8 KB). */
+    var recent: List<String>
+        get() = p.get("recent", "").split('\n').filter { it.isNotEmpty() }
+        set(v) {
+            var l = v; while (l.sumOf { it.length + 1 } > Preferences.MAX_VALUE_LENGTH) l = l.dropLast(1)
+            p.put("recent", l.joinToString("\n"))
+        }
 
     /** The picture keeps its proportions (else it is stretched to the window). */
     var keepAspect: Boolean

@@ -16,6 +16,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import androidx.compose.ui.graphics.Color
+import com.magnity.viewer.ui.ACCENT
+import com.magnity.viewer.ui.DIM
+import com.magnity.viewer.ui.FG
+import com.magnity.viewer.ui.SHEET_BG
 import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.window.WindowPlacement
@@ -96,8 +101,8 @@ fun main(args: Array<String>) {
                 }
                 else -> player.open(File(a))
             }
-            // LIBRETHERM_TAB=<0…3>: the side panel's page (screenshots)
-            System.getenv("LIBRETHERM_TAB")?.toIntOrNull()?.let { player.panel = true; player.panelTab = it.coerceIn(0, 3) }
+            // LIBRETHERM_TAB=<0…3>: the side panel with only that card open (screenshots)
+            System.getenv("LIBRETHERM_TAB")?.toIntOrNull()?.let { player.panel = true; player.cards = 1 shl it.coerceIn(0, 3) }
             // LIBRETHERM_DEMO=1: a box, a profile line and the charts on the file opened (screenshots)
             if (System.getenv("LIBRETHERM_DEMO") != null) {
                 while (player.shown == null) kotlinx.coroutines.delay(100)
@@ -108,6 +113,9 @@ fun main(args: Array<String>) {
                 player.tool = Tool.ROI
                 player.charts = true
             }
+            // LIBRETHERM_ZOOM=<z>: the picture enlarged; LIBRETHERM_FULLSCREEN=1 (screenshots)
+            System.getenv("LIBRETHERM_ZOOM")?.toFloatOrNull()?.let { delay(1500); player.zoom = it }
+            if (System.getenv("LIBRETHERM_FULLSCREEN") != null) player.fullscreen = true
         }
         // LIBRETHERM_WINDOW=<w>x<h>: another size (screenshots of the whole side panel)
         val size = System.getenv("LIBRETHERM_WINDOW")?.split('x')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 }
@@ -122,12 +130,14 @@ fun main(args: Array<String>) {
         }
         /** The window's size and whether it is maximised, for the next run. */
         fun remember() {
+            if (state.placement == WindowPlacement.Fullscreen) return
             Settings.windowMaximized = state.placement == WindowPlacement.Maximized
             if (state.placement == WindowPlacement.Floating)
                 Settings.windowSize = state.size.width.value.toInt() to state.size.height.value.toInt()
         }
         /** The window, for the open dialog from a key press (the key handler is outside its scope). */
         val owner = remember { arrayOfNulls<Frame>(1) }
+        val before = remember { arrayOf(WindowPlacement.Floating) }
         val icon = remember {
             val png = Thread.currentThread().contextClassLoader.getResourceAsStream("icon.png")!!.use { it.readBytes() }
             BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(png).toComposeImageBitmap())
@@ -144,6 +154,10 @@ fun main(args: Array<String>) {
                 when {
                     e.key == Key.O && e.isCtrlPressed -> { chooseFile(owner[0])?.let(player::open); true }
                     e.key == Key.S && e.isCtrlPressed -> { player.snapshot(); true }
+                    e.key == Key.R && e.isCtrlPressed -> { player.toggleRecording(); true }
+                    e.key == Key.Zero && e.isCtrlPressed -> { player.zoom = 1f; true }
+                    e.key == Key.F11 -> { player.fullscreen = !player.fullscreen; true }
+                    e.key == Key.Escape && player.fullscreen -> { player.fullscreen = false; true }
                     e.key == Key.Spacebar -> { if (player.file != null) player.playing = !player.playing; true }
                     e.key == Key.DirectionLeft -> { player.step(-1); true }
                     e.key == Key.DirectionRight -> { player.step(1); true }
@@ -155,7 +169,14 @@ fun main(args: Array<String>) {
         ) {
             owner[0] = window
             LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(960, 600) }
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            // full screen and back to what the window was (maximised or not)
+            LaunchedEffect(player.fullscreen) {
+                if (player.fullscreen) { before[0] = state.placement; state.placement = WindowPlacement.Fullscreen }
+                else if (state.placement == WindowPlacement.Fullscreen) state.placement = before[0]
+            }
+            MaterialTheme(colorScheme = darkColorScheme(
+                primary = ACCENT, background = SHEET_BG, surface = SHEET_BG, onSurface = FG, onSurfaceVariant = DIM,
+                surfaceContainer = Color(0xFF1C2128), outline = Color(0xFF3D444D), outlineVariant = Color(0xFF30363D))) {
                 App(player, onOpen = { chooseFile(window)?.let(player::open) },
                     onRecordDir = { chooseDir()?.let { Settings.recordDir = it.path } })
             }

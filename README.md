@@ -119,7 +119,7 @@ the phone's temperature recordings and shows thermal cameras live.
 | 📐 **Analysis** | Spot, up to 8 boxes (mean / max / min), a profile line with its curve, the histogram; snapshot (PNG + one-frame `.mgt`, Ctrl+S); CSV of a frame's temperatures or of every frame's readouts. |
 | 🎯 **Emissivity** | Set ε and the reflected temperature; converted on the PC (8–14 µm band radiance), nothing written to the camera. |
 | 🌡️ **°C or °F** | Pick the unit in Settings; exported CSVs and recordings stay in °C. |
-| 🌐 **Layout** | The common controls in a toolbar; the side panel's four pages (Display / Measure / Quality / Settings) fold away; the picture follows the window (kept in proportion or stretched); English, 繁體中文, 简体中文 or the system's language. |
+| 🌐 **Layout** | The common controls in a toolbar; the side panel has folding cards (Display / Measure / Quality / Settings) and hides; wheel zoom, full screen (F11), drag and drop; the picture follows the window (kept in proportion or stretched); English, 繁體中文, 简体中文 or the system's language. |
 | 🔄 **Rotate, mirror, AUTO γ** | Turn the picture 90° / 180° / 270° or mirror it, remembered for recordings and per camera; recordings are saved turned as shown (as the phone does). AUTO γ makes γ follow the scene. |
 
 </details>

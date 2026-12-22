@@ -11,9 +11,12 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
 
 ## Use
 
-- **Open…** or **Ctrl+O** opens a `.mgt`; a file named on the command line opens at start.
+- **Open…** or **Ctrl+O** opens a `.mgt`, ▾ beside it one opened recently; so does
+  dropping it on the window, or naming it on the command line.
 - **Space** plays / pauses (the recording's own timing, 0.25–4×), **← / →** step a frame,
   **Home / End** jump to the ends.
+- The **wheel** zooms the picture about the pointer, a right- or middle-drag moves it, **Ctrl+0**
+  shows all of it; **F11** is full screen, **Esc** leaves it; **Ctrl+R** records a camera.
 - The picture shows max (red), min (blue) and the centre; the pointer reads the temperature
   under it. **Tools**: *Spot* — a click pins a spot, a click on it again removes it; *Box* — a
   drag draws a box (up to 8, mean / max / min each; a click on one removes it); *Profile line*
@@ -61,7 +64,7 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   MAG160 — the vendor's software then no longer sees it until its driver is put back.
 - **Layout**: a toolbar (open, camera menu, FFC, spot / box / line, palette, AI SR,
   interpolation, snapshot, record, the side panel's switch); the readouts in a bar right under
-  the picture; the side panel's pages **Display / Measure / Quality / Settings** (it folds
+  the picture; the side panel's cards **Display / Measure / Quality / Settings** (each folds, and the panel
   away); a status bar with the camera's rate, the pictures shown per second and the SR at work.
   The picture follows the window, in proportion or stretched (**Display**). The language is
   the system's or picked under **Settings** (English, 繁體中文, 简体中文), switched at once.
