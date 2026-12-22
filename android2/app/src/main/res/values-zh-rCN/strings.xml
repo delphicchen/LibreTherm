@@ -305,8 +305,9 @@
     <string name="accel_battery_temp">电池温度</string>
     <string name="accel_charging">充电中</string>
     <string name="accel_off">未开启</string>
-    <string name="accel_rates">热像 %1$.1f fps · 显示 %2$.1f fps</string>
-    <string name="accel_load">App CPU %1$.1f 核 · GPU %2$s · NPU %3$s</string>
+    <string name="accel_ir_fps">热像 fps</string>
+    <string name="accel_shown_fps">显示 fps</string>
+    <string name="accel_cpu_cores">CPU 核心</string>
     <string name="accel_ai_colour">AI 上色</string>
     <string name="accel_interp">补帧合成</string>
     <string name="accel_screen">屏幕刷新率</string>
