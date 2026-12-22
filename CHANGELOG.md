@@ -78,6 +78,16 @@ Full notes and the APK for each version are in
 - First **LibreTherm Desktop** for Windows and Linux: plays `.mgt` recordings and shows / records
   Tiny1C / Tiny1B / Tiny2C live — see [Desktop app](#️-desktop-app-windows--linux--preview).
 
+## 2.17.28 — 2026-12-22
+- **New settings menu**: six folding cards, larger text, long explanations behind ⓘ; developers'
+  tools show only while Debug is on.
+- **Main screen**: frame interpolation has its own button (×2), Debug is now the bug icon, and the
+  palette button shows its colours.
+- **Marker style** (#77): default, cross, dot or ring, also in playback, photos and videos.
+- **HIK 4117**: steadier stream — four USB reads queued, and the stream restarts itself after a
+  stall (#80).
+- **Tiny2C**: FFC interval on the FFC button's ▾ (#83).
+
 ## 2.17.27 — 2026-12-20
 - **Less noise and ghosting while the camera moves**: temporal denoise now shifts its history with
   the camera, so a pan is averaged instead of smeared — less sand when you start moving, almost no
