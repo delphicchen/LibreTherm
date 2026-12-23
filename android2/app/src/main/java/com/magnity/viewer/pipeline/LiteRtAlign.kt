@@ -29,7 +29,11 @@ import kotlin.math.sqrt
 class LiteRtAlign private constructor(
     private val model: CompiledModel,
     private val k: Consts,
+    /** The int16 / int8 model's steps: thermal in, visible in, their features out; null = fp32. */
+    private val scales: FloatArray?,
 ) : AutoCloseable {
+    val int8: Boolean get() = scales != null
+
 
     private class Consts(j: JSONObject) {
         val fh = j.getInt("fh"); val fw = j.getInt("fw")
@@ -63,14 +67,14 @@ class LiteRtAlign private constructor(
         val t0 = System.nanoTime()
         standardise(tField, ts)
         standardise(vLuma, vs)
-        tBuf.writeFloat(ts)
-        vBuf.writeFloat(vs)
+        write(tBuf, ts, 0)
+        write(vBuf, vs, 1)
         val t1 = System.nanoTime()
         model.run(ins, outs, k.sig)
         val t2 = System.nanoTime()
         NpuClock.add(t2 - t1)
-        val ft = ftBuf.readFloat()
-        val fv = fvBuf.readFloat()
+        val ft = read(ftBuf, 2)
+        val fv = read(fvBuf, 3)
         if (ft.size != k.fh * k.fw * k.c || fv.size != (k.fh + 2 * k.ry) * (k.fw + 2 * k.rx) * k.c) {
             Log.w(TAG, "align NPU: features ${ft.size} / ${fv.size}, not the model's")
             return null
@@ -80,6 +84,15 @@ class LiteRtAlign private constructor(
         timeMs = (System.nanoTime() - t0) / 1e6f
         return if (ok && lastOut.all { it.isFinite() }) lastOut else null
     }
+
+    private fun write(b: TensorBuffer, x: FloatArray, i: Int) {
+        if (scales == null) b.writeFloat(x)
+        else b.writeInt16(ShortArray(x.size).also { LiteRtSr.toInt16(x, scales[i], it) })
+    }
+
+    private fun read(b: TensorBuffer, i: Int): FloatArray =
+        if (scales == null) b.readFloat()
+        else b.readInt16().let { a -> FloatArray(a.size) { a[it] * scales[i] } }
 
     override fun close() {
         listOf(tBuf, vBuf, ftBuf, fvBuf).forEach { runCatching { it.close() } }
@@ -93,6 +106,7 @@ class LiteRtAlign private constructor(
     companion object {
         private const val TAG = "MagViewer"
         private const val NAME = "align_30x40_fp32"
+        private const val STEM = "align_30x40"
         /** The check against ncnn: shift (footprint fractions) and confidence. fp16 on the NPU
          *  costs 6e-4 / 5e-4 at most; a broken run is off by tenths. */
         private const val MAX_SHIFT_DIFF = 0.005f
@@ -103,22 +117,25 @@ class LiteRtAlign private constructor(
         /** What the app's AI 對齊 made of the NPU, for the AI speed test. */
         @Volatile var verdict = ""
 
-        private fun asset() = if (LiteRtSr.vendor == LiteRtSr.Vendor.QUALCOMM) "npu/qnn/${NAME}_${LiteRtSr.soc}.tflite"
+        private fun asset(int8: Boolean) = if (int8) "npu/${STEM}_a16w8.tflite" else if (LiteRtSr.vendor == LiteRtSr.Vendor.QUALCOMM) "npu/qnn/${NAME}_${LiteRtSr.soc}.tflite"
                               else "npu/$NAME.tflite"
 
         /** The encoders compiled for this phone's NPU, or null (no NPU, no model, compile failed:
          *  the reason in [why]). Most of a second the first time. */
-        fun open(ctx: Context, why: (String) -> Unit = {}): LiteRtAlign? {
-            if (runCatching { ctx.assets.open(asset()).close() }.isFailure) {
-                why("no model for this phone (${asset()})"); return null
+        fun open(ctx: Context, int8: Boolean = false, why: (String) -> Unit = {}): LiteRtAlign? {
+            if (int8 && LiteRtSr.vendor == LiteRtSr.Vendor.QUALCOMM) { why("no int8 model for Snapdragon"); return null }
+            if (runCatching { ctx.assets.open(asset(int8)).close() }.isFailure) {
+                why("no model for this phone (${asset(int8)})"); return null
             }
             if (!LiteRtSr.npuAvailable(ctx)) { why("no NPU runtime"); return null }
             var model: CompiledModel? = null
             return try {
                 val k = Consts(JSONObject(ctx.assets.open("npu/$NAME.json").bufferedReader().use { it.readText() }))
+                val sc = if (!int8) null else checkNotNull(LiteRtSr.int8Scales(ctx, STEM)) { "no int8 scales" }
+                    .let { j -> FloatArray(4) { i -> j.getDouble(listOf(k.tIn, k.vIn, k.ftOut, k.fvOut)[i]).toFloat() } }
                 val t0 = System.nanoTime()
-                model = CompiledModel.create(ctx.assets, asset(), LiteRtSr.options(), LiteRtSr.environment(ctx))
-                LiteRtAlign(model, k).also {
+                model = CompiledModel.create(ctx.assets, asset(int8), LiteRtSr.options(), LiteRtSr.environment(ctx))
+                LiteRtAlign(model, k, sc).also {
                     Log.i(TAG, "align encoders compiled for the NPU in %.0f ms".format((System.nanoTime() - t0) / 1e6))
                 }
             } catch (e: Throwable) {

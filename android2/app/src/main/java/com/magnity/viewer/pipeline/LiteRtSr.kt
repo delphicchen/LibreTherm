@@ -38,14 +38,30 @@ internal class LiteRtSr private constructor(
     private val model: CompiledModel,
     private val ins: List<TensorBuffer>,
     private val outs: List<TensorBuffer>,
+    /** The int16 / int8 model's input and output steps; null = the fp32 model. */
+    private val scales: Pair<Float, Float>?,
 ) {
-    /** One network run: [nhwc] in (h × w × frames, 0..1), the 4h × 4w output out (new array). */
+    /** The int16-activation, int8-weight model (sr_train/scripts/export_qat.py). */
+    val int8: Boolean get() = scales != null
+    private var inQ = ShortArray(0)
+    private var outF = FloatArray(0)
+
+    /** One network run: [nhwc] in (h × w × frames, 0..1), the 4h × 4w output out (valid until
+     *  the next run). */
     fun run(nhwc: FloatArray): FloatArray {
-        ins[0].writeFloat(nhwc)
+        if (scales != null) {
+            if (inQ.size != nhwc.size) inQ = ShortArray(nhwc.size)
+            toInt16(nhwc, scales.first, inQ)
+            ins[0].writeInt16(inQ)
+        } else ins[0].writeFloat(nhwc)
         val t0 = System.nanoTime()
         model.run(ins, outs)
         NpuClock.add(System.nanoTime() - t0)
-        return outs[0].readFloat()
+        if (scales == null) return outs[0].readFloat()
+        val o = outs[0].readInt16()
+        if (outF.size != o.size) outF = FloatArray(o.size)
+        for (i in o.indices) outF[i] = o[i] * scales.second
+        return outF
     }
 
     private fun close() {
@@ -93,11 +109,38 @@ internal class LiteRtSr private constructor(
 
         fun asset(w: Int, h: Int, tier: SrTier = SrTier.FULL) =
             if (vendor == Vendor.QUALCOMM) "$DIR/qnn/${stem(tier, w, h)}_fp32_$soc.tflite"
-            else "$DIR/${stem(tier, w, h)}_fp32.tflite"
+            else "$DIR/${stem(tier, w, h)}_${if (int8For(tier, w, h)) "a16w8" else "fp32"}.tflite"
+
+        /** Use the int8-weight models where there are some (full size, not on Snapdragon: those
+         *  are compiled ahead of time). Render thread, before [obtain]. */
+        @Volatile var int8 = false
+
+        /** Input / output steps of the int8-weight models by file stem and tensor
+         *  (sr_train/scripts/a16w8_scales.py), read once; empty when missing. */
+        @Volatile private var scaleFile: org.json.JSONObject? = null
+        @Synchronized
+        fun int8Scales(ctx: Context, stem: String): org.json.JSONObject? = (scaleFile ?: runCatching {
+            org.json.JSONObject(ctx.assets.open("$DIR/a16w8.json").bufferedReader().use { it.readText() })
+        }.getOrDefault(org.json.JSONObject()).also { scaleFile = it }).optJSONObject(stem)
+
+        /** x / [scale], rounded, as int16. */
+        fun toInt16(x: FloatArray, scale: Float, out: ShortArray) {
+            val k = 1f / scale
+            for (i in x.indices) out[i] = Math.round(x[i] * k).coerceIn(-32768, 32767).toShort()
+        }
+
+        /** Whether [int8] holds for this model: not once it failed here (fp32 then). */
+        private fun int8For(tier: SrTier, w: Int, h: Int): Boolean {
+            if (!int8 || tier != SrTier.FULL || vendor == Vendor.QUALCOMM) return false
+            val k = "${w}x$h$INT8"
+            return k !in refused && k !in slower
+        }
+        private const val INT8 = " int8"
 
         /** One compiled model, verdict and refusal per model size and frame shape. */
         private fun key(tier: SrTier, w: Int, h: Int) =
-            "${w}x$h" + (if (tier == SrTier.FULL) "" else " ${tier.name.lowercase()}")
+            "${w}x$h" + (if (tier == SrTier.FULL) "" else " ${tier.name.lowercase()}") +
+                (if (int8For(tier, w, h)) INT8 else "")
 
         /** Snapdragon: keep the NPU clocked for a live stream. */
         fun options(): CompiledModel.Options = CompiledModel.Options(Accelerator.NPU).also {
@@ -173,6 +216,7 @@ internal class LiteRtSr private constructor(
         fun obtain(ctx: Context, w: Int, h: Int, tier: SrTier = SrTier.FULL,
                    evenIfSlower: Boolean = false): LiteRtSr? {
             val key = key(tier, w, h)
+            val quant = int8For(tier, w, h)
             if (key in refused || (key in slower && !evenIfSlower)) return null
             models[key]?.let { return it }
             if (runCatching { ctx.assets.open(asset(w, h, tier)).close() }.isFailure) return null
@@ -186,14 +230,16 @@ internal class LiteRtSr private constructor(
                         org.json.JSONObject(r.readText()).optString("model", "v7")
                     }
                 }.getOrDefault("v7")
-                LiteRtSr(name, model, model.createInputBuffers(), model.createOutputBuffers()).also {
+                val sc = if (!quant) null else checkNotNull(int8Scales(ctx, stem(tier, w, h))) { "no int8 scales" }
+                    .let { it.getDouble("args_0").toFloat() to it.getDouble("output_0").toFloat() }
+                LiteRtSr(name, model, model.createInputBuffers(), model.createOutputBuffers(), sc).also {
                     models[key] = it
                     Log.i(TAG, "Thermal SR $key ($name) compiled for the NPU in %.0f ms".format((System.nanoTime() - t0) / 1e6))
                 }
             } catch (e: Throwable) {
                 runCatching { model?.close() }
                 refuse(w, h, tier, "compile failed: ${e.message}")
-                null
+                if (quant) obtain(ctx, w, h, tier, evenIfSlower) else null      // the fp32 model
             }
         }
 

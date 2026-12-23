@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.magnity.viewer.R
 import com.magnity.viewer.pipeline.Fusion
+import com.magnity.viewer.pipeline.LiteRtSr
 import com.magnity.viewer.pipeline.SrDevice
 import com.magnity.viewer.pipeline.TempUnit
 
@@ -81,6 +82,7 @@ internal fun AccelPanel(vm: ViewerViewModel, onClose: () -> Unit) {
             Header(vm, onClose)
             val st = vm.accelStats
             SrRow(vm, st)
+            if (SrDevice.NPU in vm.srDevicesPresent && LiteRtSr.vendor == LiteRtSr.Vendor.MEDIATEK) NpuModelRow(vm)
             if (vm.fusionOn && vm.wideAi && vm.fusionMode == Fusion.Mode.SEARCH) AiColourRow(vm, st)
             if (vm.frameInterp) InterpRow(vm, st)
             ScreenRow(vm, st)
@@ -148,6 +150,19 @@ private fun SrRow(vm: ViewerViewModel, st: AccelStats?) {
         selected = if (thermal) vm.srDevice else null,
         enabled = { it in vm.srDevicesPresent },
     ) { vm.chooseSrDevice(it) }
+}
+
+/** The NPU models' weights: int8 or the original fp32; beside it what Thermal SR runs (fp32
+ *  with int8 picked = the int8 one failed its check here, or a smaller size is picked). */
+@Composable
+private fun NpuModelRow(vm: ViewerViewModel) {
+    AccelStep(
+        title = stringResource(R.string.accel_npu_model),
+        value = if (vm.accel != "NPU") "—" else if (vm.srInt8Now) "int8" else "fp32",
+        share = null,
+        options = listOf(true to stringResource(R.string.accel_npu_int8), false to stringResource(R.string.accel_npu_fp32)),
+        selected = vm.npuInt8,
+    ) { vm.chooseNpuInt8(it) }
 }
 
 /** Wide search's AI colouring (in place of Thermal SR there): GPU / CPU. */

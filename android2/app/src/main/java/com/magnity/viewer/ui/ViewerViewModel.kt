@@ -363,6 +363,18 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         { k, d -> runCatching { SrDevice.valueOf(getString(k, d.name)!!) }.getOrDefault(d) },
         { k, v -> putString(k, v.name) },
         onSet = { ncnnReload = true }); private set
+    /** NPU models with int8 weights (Thermal SR's full size, AI 對齊) instead of fp32: less
+     *  work for the NPU; not on Snapdragon. The processor panel's row, for comparing the draw. */
+    var npuInt8 by pref("npu_int8", true); private set
+    /** Thermal SR runs an int8-weight model now (written only when it changes; render thread). */
+    var srInt8Now by mutableStateOf(false); private set
+    fun chooseNpuInt8(on: Boolean) {
+        if (on == npuInt8) return
+        npuInt8 = on
+        ncnnReload = true
+        // the align thread opens its net again, as the first time
+        runCatching { alignExec.execute { alignNpu?.close(); alignNpu = null; alignOnNpu = false; alignNpuTried = false } }
+    }
     /** What the processor menu can offer here; NPU and GPU are looked for when it first opens
      *  ([findSrDevices]), not at start: that loads their runtimes. */
     var srDevicesPresent by mutableStateOf(setOf(SrDevice.AUTO, SrDevice.CPU)); private set
@@ -1959,6 +1971,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         val t = u.lastTimings()
         for (i in 0..2) srMs[i] += STAGE_EMA * (t[i] - srMs[i])
         srVulkan = u.vulkan && !u.npu
+        if (srInt8Now != u.npuInt8) srInt8Now = u.npuInt8
         srLabel = "SR ${srBackend(u)} · ${u.tier.name.lowercase()}" +
             (if (u.npu || u.fromFiles || u.tier != SrTier.FULL) "" else if (u.deep) " v7" else " v6") + " · " +
             (if (u.frames > 1) "${u.frames}-frame ${if (u.iirLead) "aligned+IIR " else if (u.aligned) "aligned " else ""}" else "${u.inChannels}-ch ") +
@@ -2071,6 +2084,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         val ctx = getApplication<Application>()
         val tier = srTier
         val dev = srDevice
+        LiteRtSr.int8 = npuInt8
         snapdragonApkHint(ctx)
         fun open(t: SrTier) = NcnnUpscaler.open(ctx, w, h, t,
             useNpu = dev == SrDevice.AUTO || dev == SrDevice.NPU, v6Full = srFullV6,
