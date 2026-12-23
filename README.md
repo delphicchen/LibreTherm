@@ -26,7 +26,7 @@ it is. No account, no ads, no watermark; free for non-commercial use.
 
 | | |
 |---|---|
-| 📱 **Android 10+** (arm64) | From [Releases](https://github.com/delphicchen/LibreTherm/releases), the newest `android-v…`:<br>• **`LibreTherm-<version>-arm64.apk`** (about 66 MB) — for most phones. **Not sure? Take this one.**<br>• **`LibreTherm-<version>-arm64-snapdragon.apk`** (about 109 MB) — only for **Snapdragon 8 Gen 2, 8 Gen 3, 8 Elite, 8 Gen 5 and 8 Elite Gen 5** phones: it adds their NPU for Thermal SR and AI align. |
+| 📱 **Android 10+** (arm64) | From [Releases](https://github.com/delphicchen/LibreTherm/releases), the newest `android-v…`:<br>• **`LibreTherm-<version>-arm64.apk`** (about 66 MB) — for most phones. **Not sure? Take this one.**<br>• **`LibreTherm-<version>-arm64-snapdragon.apk`** (about 193 MB) — only for **Snapdragon 8 Gen 2, 8 Gen 3, 8 Elite, 8 Gen 5 and 8 Elite Gen 5** phones: it adds their NPU for Thermal SR and AI align. |
 | 🖥️ **Windows 10 / 11, Linux** (x64, preview) | From the newest `desktop-v…`: a one-file `.exe` or a portable `.zip` for Windows, a `.deb` or a `.tar.gz` for Linux — details [below](#️-desktop-app-windows--linux--preview). |
 
 Connect the camera (to a phone with a **USB-C OTG adapter**), open LibreTherm and allow the USB

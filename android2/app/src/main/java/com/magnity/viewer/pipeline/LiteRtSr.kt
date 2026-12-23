@@ -26,9 +26,8 @@ import java.io.File
  * Two NPU makers ([Vendor]). MediaTek: the phone's NeuroPilot compiles the plain model on
  * the phone. Snapdragon (stage 2): Qualcomm's libraries come with the app (only when it was
  * built with android2/tools/qnn_prepare.py) and the model was compiled ahead of time for the
- * phone's SoC, `npu/qnn/thermal_sr_<w>x<h>_a16w8_<SOC>.qnn`; a SoC without one gets ncnn.
- * These are deflated in the APK and unpacked the first time they are used ([load]); from 2.19
- * they are the int8-weight models only, so one that fails its check leaves Thermal SR to ncnn.
+ * phone's SoC, `npu/qnn/thermal_sr_<w>x<h>_<fp32|a16w8>_<SOC>.qnn`; a SoC without one gets ncnn.
+ * These are deflated in the APK and unpacked the first time they are used ([load]).
  *
  * Compiling for the NPU takes most of a second (test13: 768 ms), so a compiled model is kept
  * for the life of the process, one per frame shape: turning the picture does not compile it
