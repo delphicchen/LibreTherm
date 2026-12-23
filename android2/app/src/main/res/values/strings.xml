@@ -318,8 +318,6 @@
     <string name="accel_npu_int8">Quantized</string>
     <string name="accel_npu_fp32">Original</string>
     <string name="accel_interp">Interpolation blend</string>
-    <string name="accel_screen">Screen refresh</string>
-    <string name="accel_screen_system">System</string>
     <!-- settings drawer cards -->
     <string name="sec_measure">Measuring</string>
     <string name="sec_picture">Picture</string>

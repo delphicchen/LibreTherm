@@ -311,8 +311,6 @@
     <string name="accel_npu_int8">量化</string>
     <string name="accel_npu_fp32">原版</string>
     <string name="accel_interp">補幀合成</string>
-    <string name="accel_screen">螢幕更新率</string>
-    <string name="accel_screen_system">系統</string>
     <!-- settings drawer cards -->
     <string name="sec_measure">測溫</string>
     <string name="sec_picture">畫面</string>

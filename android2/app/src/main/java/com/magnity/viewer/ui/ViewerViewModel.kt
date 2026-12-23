@@ -450,9 +450,6 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     /** Frame interpolation's warp on the GPU (Android 13+, [GpuWarp]) rather than the CPU:
      *  the Debug-only switch for A/B tests. Its one-off check can still turn it off. */
     var interpGpu by pref("interp_gpu", true)
-    /** Ask for the display's 60 Hz mode while the app is shown ([ScreenRate]); Debug-only
-     *  switch for A/B tests. */
-    var screen60 by pref("screen_60hz", true)
     /** The processor panel ([AccelPanel]) is open: the render thread takes its figures. */
     var accelPanel by mutableStateOf(false)
     /** The panel's figures, about once a second while it is open. */

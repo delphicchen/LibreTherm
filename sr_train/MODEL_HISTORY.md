@@ -76,6 +76,12 @@ PSNR 與假熱點（`gt_peaks` 6%/10%，越少越好）都在 CIDIS 驗證集上
 - 手機成本：對齊在 256×192 估計約 8–10 ms（160×120 實測 3.9 ms），看 Debug 的 `pre` 確認。
 - 封存：`v8t/`（訓練檔、folded、完整訓練 log、loss 曲線）。
 
+## v8c 量化 a16w8（2026-12-23）
+
+- int16 運算＋int8 權重，由 v8c c3／t64 在 Colab 微調 8000 步（`colab/qat/`、`scripts/export_qat.py`）；前兩層各拆成兩個卷積。android-v2.18 起聯發科 NPU 預設使用。
+- 與 fp32 相比（真實 MAG160 畫面，滿階 255）：平均 0.18 階，最大 5.7（160×120）／13.7（256×192，補邊畫面）；未微調為 0.48／18.7。閃爍不變。14T Pro：23 → 19 ms。
+- 全 8 位元（a8w8）平均 1.5–1.7 階，淘汰。AI 對齊直接轉換，不需微調。
+
 ## 評估圖與紀錄
 每個世代的 `eval/` 子資料夾：實拍對照圖（`cmp_*.jpg`）、合成評估與假熱點 log、Colab 狀態紀錄（`colab_status.log`）、
 v8 系列的 loss 曲線（`loss.png`）。`v8/diagnostic/` 是多幀診斷（歷史影響、MTF、殘影）的圖與數據，`v8/scripts/` 是產生它們的腳本。
@@ -145,3 +151,9 @@ v8 系列的 loss 曲線（`loss.png`）。`v8/diagnostic/` 是多幀診斷（�
 | `v8/v8_t0_20000.pth` | `a9ba78acb7fb0ecb` |
 | `v8/v8_t05_20000_folded.pth` | `96a44b3f9740a03f` |
 | `v8/v8_t05_20000.pth` | `79faee0b0b92621c` |
+| `v8c_qat/c3_qat_a16w8.tflite` | `b3f650703f3b0e62` |
+| `v8c_qat/c3_qat_land_a16w8.tflite` | `460bfe9b320c1f89` |
+| `v8c_qat/t64_qat_a16w8.tflite` | `d2bd96161336c8c7` |
+| `v8c_qat/t64_qat_land_a16w8.tflite` | `8085f58edfed7f9f` |
+| `v8c_qat/c3_a16.pth` | `cb0f9095744804c2` |
+| `v8c_qat/t64_a16.pth` | `5db06679346753fe` |

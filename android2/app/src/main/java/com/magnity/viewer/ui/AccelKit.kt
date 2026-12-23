@@ -35,7 +35,7 @@ private val TRACK = Color(0xFF262C36)
 /** One figure: large, its name under it. */
 @Composable
 internal fun StatTile(label: String, value: String, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(12.dp)).background(TILE_BG).padding(vertical = 7.dp, horizontal = 4.dp),
+    Column(modifier.clip(RoundedCornerShape(12.dp)).background(TILE_BG).padding(vertical = 4.dp, horizontal = 4.dp),
            horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, color = FG, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         Text(label, color = DIM, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -50,14 +50,14 @@ internal fun StatTile(label: String, value: String, modifier: Modifier) {
 @Composable
 internal fun <T> AccelStep(title: String, value: String?, share: Float?, options: List<Pair<T, String>>, selected: T?,
                            enabled: (T) -> Boolean = { true }, onPick: (T) -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(TILE_BG).padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-           verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(TILE_BG).padding(start = 12.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+           verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f)) {
-                Text(title, color = FG, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                value?.let { Text(it, color = ACCENT, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
+                Text(title, color = FG, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                value?.let { Text(it, color = ACCENT, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
             }
-            Segmented(options, selected, Modifier.weight(if (options.size > 2) 1.7f else 1.2f), enabled, onPick)
+            Segmented(options, selected, Modifier.weight(if (options.size > 2) 1.7f else 1.2f), enabled, flat = true, onPick)
         }
         share?.takeIf { it.isFinite() }?.let { v ->
             val col = if (v < 0.7f) COLD else if (v <= 1f) WARM else HOT
@@ -73,7 +73,7 @@ internal fun <T> AccelStep(title: String, value: String?, share: Float?, options
 @Composable
 internal fun Chart(label: String, value: String, data: FloatArray?, minSpan: Float, color: Color,
                   modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(12.dp)).background(TILE_BG).padding(horizontal = 10.dp, vertical = 8.dp),
+    Column(modifier.clip(RoundedCornerShape(12.dp)).background(TILE_BG).padding(horizontal = 10.dp, vertical = 6.dp),
            verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, color = DIM, fontSize = 12.sp, maxLines = 1, modifier = Modifier.weight(1f))

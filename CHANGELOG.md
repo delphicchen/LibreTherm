@@ -5,6 +5,13 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## 2.18 — 2026-12-23
+- **Quantized NPU models (MediaTek)**: the full Thermal SR and AI align now run as int8/int16 on the NPU.
+  On a Xiaomi 14T Pro, 23 → 19 ms per frame, with no visible difference. If a phone refuses them, the
+  original model is used; *Processor panel → NPU model* switches by hand.
+- Processor panel: lower, with flatter buttons; the screen refresh setting is gone (many phones ignore
+  it; the app still asks for 60 Hz).
+
 ## 2.17.29 — 2026-12-22
 - **New processor panel**: one row per step (time and processor), with a bar for its share of a frame:
   green, amber when tight, red when too slow. Thermal fps, shown fps and CPU load as small tiles.
