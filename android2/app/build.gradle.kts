@@ -18,8 +18,8 @@ android {
         applicationId = "io.github.delphicchen.openthermal"
         minSdk = 29
         targetSdk = 35
-        versionCode = 120
-        versionName = "2.18"
+        versionCode = 122
+        versionName = "2.19"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             cmake { arguments += listOf("-DANDROID_STL=c++_shared") }
@@ -35,8 +35,8 @@ android {
     }
 
     androidResources {
-        // model files stay stored: ncnn and LiteRT map them straight from the APK (deflating
-        // them too would save ~9 MB / ~85 MB more but load them through memory: untested).
+        // model files stay stored: ncnn and LiteRT map them straight from the APK. The per-SoC
+        // Snapdragon ones (`.qnn`) are deflated, 94 → 35 MB, and unpacked at first use (LiteRtSr.load).
         // Native libraries are deflated since 2.17.20 (useLegacyPackaging below extracts them
         // at install anyway; storing them was for a 7z'd test APK's 30 MB upload limit).
         noCompress += listOf("param", "bin", "tflite")
@@ -49,15 +49,20 @@ android {
     // committed (Qualcomm AI Stack License: object code inside an application only). Without
     // that directory the app builds as before, with no Snapdragon NPU. Releases come in two
     // APKs (README: which APK; tools/build_release_apks.sh): the Snapdragon one with them, and
-    // the general one without (`-Plibretherm.snapdragon=false`), 160 MB smaller.
+    // the general one without (`-Plibretherm.snapdragon=false`), about half the size.
     if (findProperty("libretherm.snapdragon") != "false") {
         sourceSets["main"].jniLibs.srcDir("qnn/jniLibs")
         sourceSets["main"].assets.srcDir("qnn/assets")
         // no micro SR model in the Snapdragon APK (2.17.19): it is for phones too slow for lite
         // at 256×192, and an 8 Gen 2+ never is — the size menu greys it out there. Only when
         // app/qnn/ is there, so a build from source without it keeps micro.
+        // Nor the plain .tflite models, which only MediaTek phones compile (2.19): the two medium
+        // fp32 ones stay as the AI speed test's reference.
         if (file("qnn/jniLibs").exists())
-            androidResources.ignoreAssetsPatterns += listOf("model-micro", "thermal_sr_micro_*")
+            androidResources.ignoreAssetsPatterns += listOf("model-micro", "thermal_sr_micro_*",
+                "*_a16w8.tflite", "align_30x40_fp32.tflite", "*x192_fp32.tflite", "*x256_fp32.tflite",
+                "thermal_sr_160x120_fp32.tflite", "thermal_sr_120x160_fp32.tflite",
+                "*lite_160x120_fp32.tflite", "*lite_120x160_fp32.tflite")
     }
 
     // Publishing: releases are the `release` build type (tools/build_release_apks.sh). Not

@@ -7,6 +7,9 @@ each, added together: the first one subtracts near-equal frames, where one int8 
 Loss: L1 to the teacher + the worst 0.5 % of the pixels. Inputs: thermal_v6.synth_burst on CIDIS.
 
     python train_qat.py --pth x.pth --tag c3_a16 --act 16 [--iters 8000]
+
+--act 8: 8-bit activations as well (for the CPU). --ends: with it, the first and the last conv
+stay in float (weights and activations) — the picture enters and leaves there.
 """
 import argparse, glob, os, pathlib, sys, time
 import cv2, numpy as np, torch, torch.nn as nn, torch.nn.functional as F, yaml
@@ -23,18 +26,19 @@ def qw(w, m=127):
 
 class QNet(nn.Module):
     """SRVGGNetCompact from a plain checkpoint; quant=False runs it in float."""
-    def __init__(self, sd, act=16, split=(0, 1)):
+    def __init__(self, sd, act=16, split=(0, 1), ends=False):
         super().__init__()
         n = len([k for k in sd if k.endswith('.weight') and sd[k].dim() == 4])
         self.w = nn.ParameterList([nn.Parameter(sd[f'body.{2*k}.weight'].float().clone()) for k in range(n)])
         self.b = nn.ParameterList([nn.Parameter(sd[f'body.{2*k}.bias'].float().clone()) for k in range(n)])
         self.a = nn.ParameterList([nn.Parameter(sd[f'body.{2*k+1}.weight'].float().clone()) for k in range(n - 1)])
         self.split, self.act, self.quant, self.observe = tuple(split), act, True, True
+        self.fl = (0, n - 1) if ends else ()     # layers left in float
         self.register_buffer('lo', torch.zeros(2 * n)); self.register_buffer('hi', torch.zeros(2 * n))
 
     def weight(self, k):
         w = self.w[k]
-        if not self.quant:
+        if not self.quant or k in self.fl:
             return w
         q = qw(w.detach())
         if k in self.split:
@@ -58,7 +62,7 @@ class QNet(nn.Module):
         for k in range(n):
             y = F.conv2d(y, self.weight(k), self.b[k], padding=self.w[k].shape[-1] // 2)
             if k < n - 1:                       # the last conv and the skip stay 16-bit
-                y = self.aq(y, 2 * k)
+                y = y if k in self.fl else self.aq(y, 2 * k)
                 y = self.aq(F.prelu(y, self.a[k]), 2 * k + 1)
         return F.pixel_shuffle(y, 4) + F.interpolate(x[:, :1], scale_factor=4, mode='nearest')
 
@@ -83,7 +87,7 @@ def main():
     ap = argparse.ArgumentParser()
     for n, d in (('--pth', None), ('--tag', 'q'), ('--hr', '/content/cidis/dataset/thermal/train'), ('--yml', None), ('--out', '/content/qat')):
         ap.add_argument(n, default=d)
-    ap.add_argument('--act', type=int, default=16); ap.add_argument('--iters', type=int, default=8000)
+    ap.add_argument('--act', type=int, default=16); ap.add_argument('--ends', action='store_true'); ap.add_argument('--iters', type=int, default=8000)
     ap.add_argument('--batch', type=int, default=16); ap.add_argument('--lr', type=float, default=5e-5)
     a = ap.parse_args()
     dev = 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -108,7 +112,7 @@ def main():
         return synth_burst(x, kernels(b, g, dev), opt, gen=g)[0]
     sd = load(a.pth)
     T = QNet(sd).to(dev).eval(); T.quant = False
-    S = QNet(sd, a.act).to(dev).train()
+    S = QNet(sd, a.act, (0,) if a.ends else (0, 1), a.ends).to(dev).train()
     ema = {k: v.detach().clone() for k, v in S.named_parameters()}
     o = torch.optim.Adam(S.parameters(), a.lr); sch = torch.optim.lr_scheduler.CosineAnnealingLR(o, a.iters, a.lr * 0.02)
     G = torch.Generator().manual_seed(1); val = [batch(hold, 8, G) for _ in range(6)]
@@ -119,7 +123,7 @@ def main():
         for k, v in S.named_parameters(): v.copy_(ema[k])
         S.eval(); d = torch.cat([((S(x) - T(x)).abs() * 255).flatten() for x in val]).cpu().numpy(); S.train()
         print(f'it {it} vs fp32: mean {d.mean():.3f} p99 {np.percentile(d, 99):.2f} p99.99 {np.percentile(d, 99.99):.2f} max {d.max():.2f} | {time.time() - t0:.0f} s', flush=True)
-        torch.save({'params': S.plain(), 'lo': S.lo.cpu(), 'hi': S.hi.cpu(), 'act': a.act, 'split': S.split, 'it': it}, f'{a.out}/{a.tag}.pth')
+        torch.save({'params': S.plain(), 'lo': S.lo.cpu(), 'hi': S.hi.cpu(), 'act': a.act, 'split': S.split, 'float': S.fl, 'it': it}, f'{a.out}/{a.tag}.pth')
         for k, v in S.named_parameters(): v.copy_(keep[k])
     t0 = time.time()
     if a.act == 8:                              # ranges first

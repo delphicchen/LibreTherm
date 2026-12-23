@@ -6,7 +6,7 @@ which the app build picks up when it is there and which is never committed (.git
   libs    Qualcomm AI Runtime (QAIRT) device libraries + LiteRT's Qualcomm dispatch library
           → app/qnn/jniLibs/arm64-v8a/, notices → app/qnn/assets/licenses/
   models  the Thermal SR and AI 對齊 LiteRT models compiled ahead of time for each supported SoC
-          → app/qnn/assets/npu/qnn/<name>_<SOC>.tflite (needs the litert venv with
+          → app/qnn/assets/npu/qnn/<name>_<SOC>.qnn (needs the litert venv with
           ai-edge-litert-sdk-qualcomm installed: run with that python)
 
 Why the files stay out of git: the QAIRT libraries are under the Qualcomm AI Stack License,
@@ -42,14 +42,12 @@ SOCS = {'SM8550': 'v73',   # 8 Gen 2
         'SM8850': 'v81'}   # 8 Elite Gen 5
 APP = pathlib.Path(__file__).resolve().parents[1] / 'app'
 OUT = APP / 'qnn'
-MODELS = [APP / 'src/main/assets/npu/thermal_sr_160x120_fp32.tflite',
-          APP / 'src/main/assets/npu/thermal_sr_120x160_fp32.tflite',
-          APP / 'src/main/assets/npu/thermal_sr_256x192_fp32.tflite',     # Tiny1B / 1C / 2C (v6)
-          APP / 'src/main/assets/npu/thermal_sr_192x256_fp32.tflite',
-          # medium and lite on the NPU too (2.17.19, PLAN_NPU_TIERS.md); not micro — the
-          # Snapdragon APK leaves it out (app/build.gradle.kts)
-          *(APP / f'src/main/assets/npu/thermal_sr_{tier}_{shape}_fp32.tflite'
-            for tier in ('medium', 'lite')
+# From 2.19 the int8-weight SR models only (the fp32 ones were 159 MB): full, medium and lite; not
+# micro — the Snapdragon APK leaves it out (app/build.gradle.kts)
+MODELS = [
+          # sr_train/scripts/export_qat.py; align stays fp32: two int8 layers would run on the CPU
+          *(APP / f'src/main/assets/npu/thermal_sr_{tier}{shape}_a16w8.tflite'
+            for tier in ('', 'medium_', 'lite_')
             for shape in ('160x120', '120x160', '256x192', '192x256')),
           APP / 'src/main/assets/npu/align_30x40_fp32.tflite']      # AI 對齊's encoders
 
@@ -138,7 +136,7 @@ def models(a):
             got = sorted(work.glob('*.tflite'))
             if len(got) != 1 or got[0].stat().st_size == 0:
                 sys.exit(f'{src.name} {soc}: compile failed ({res})')
-            dst = out / f'{src.stem}_{soc}.tflite'
+            dst = out / f'{src.stem}_{soc}.qnn'          # not .tflite: deflated in the APK
             shutil.copyfile(got[0], dst)
             print(f'{dst.stat().st_size / 2**20:6.2f} MB  {dst.relative_to(APP)}')
 

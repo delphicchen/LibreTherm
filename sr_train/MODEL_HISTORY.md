@@ -82,6 +82,13 @@ PSNR 與假熱點（`gt_peaks` 6%/10%，越少越好）都在 CIDIS 驗證集上
 - 與 fp32 相比（真實 MAG160 畫面，滿階 255）：平均 0.18 階，最大 5.7（160×120）／13.7（256×192，補邊畫面）；未微調為 0.48／18.7。閃爍不變。14T Pro：23 → 19 ms。
 - 全 8 位元（a8w8）平均 1.5–1.7 階，淘汰。AI 對齊直接轉換，不需微調。
 
+## 中量／輕量／微型量化 a16w8（2026-12-24）
+
+- 由已上線的 v6 中量、輕量與 micro 在 Colab T4 微調 8000 步（同 v8c 的做法，輸入為 v6 的 3 幀）。
+- 與 fp32 相比（真實 MAG160 畫面，6 格，直放橫放與兩種解析度）：平均 中量 0.08、輕量 0.10、微型 0.14 階；最大 4.0／8.5／6.2。256×192 為補邊畫面。
+- Snapdragon：完整、中量、輕量的 a16w8 可對 5 款晶片 AOT 編譯，整張圖都在 NPU；AI 對齊有兩層會留在 CPU，維持 fp32。
+- **CPU 用的全 int8（a8，頭尾兩層浮點）不採用**：真實畫面平均差 0.9–1.0 階、最大 23–42，粗糙度 +28–33%；x86 上 LiteRT 的 int8 比 fp32 慢約 2 倍（輕量 35 → 82 ms，4 執行緒）。ARM 未量。
+
 ## 評估圖與紀錄
 每個世代的 `eval/` 子資料夾：實拍對照圖（`cmp_*.jpg`）、合成評估與假熱點 log、Colab 狀態紀錄（`colab_status.log`）、
 v8 系列的 loss 曲線（`loss.png`）。`v8/diagnostic/` 是多幀診斷（歷史影響、MTF、殘影）的圖與數據，`v8/scripts/` 是產生它們的腳本。
@@ -157,3 +164,21 @@ v8 系列的 loss 曲線（`loss.png`）。`v8/diagnostic/` 是多幀診斷（�
 | `v8c_qat/t64_qat_land_a16w8.tflite` | `8085f58edfed7f9f` |
 | `v8c_qat/c3_a16.pth` | `cb0f9095744804c2` |
 | `v8c_qat/t64_a16.pth` | `5db06679346753fe` |
+| `v6_qat/lite_a16.pth` | `37dadd18da61c5e8` |
+| `v6_qat/lite_a8.pth` | `d2cc8a33074e243c` |
+| `v6_qat/medium_a16.pth` | `f97e648f1a303f03` |
+| `v6_qat/medium_a8.pth` | `3ee63010e2451b34` |
+| `v6_qat/micro_a16.pth` | `bd1cadae3ad2546d` |
+| `v6_qat/micro_a8.pth` | `e2c7d06e0024d957` |
+| `v6_qat/thermal_sr_lite_120x160_a16w8.tflite` | `18ad62e195b68e97` |
+| `v6_qat/thermal_sr_lite_160x120_a16w8.tflite` | `07ce55c3b4a74584` |
+| `v6_qat/thermal_sr_lite_192x256_a16w8.tflite` | `1bfc2853d502a044` |
+| `v6_qat/thermal_sr_lite_256x192_a16w8.tflite` | `ec72d9cf1aa842a2` |
+| `v6_qat/thermal_sr_medium_120x160_a16w8.tflite` | `120b28a1480f1d75` |
+| `v6_qat/thermal_sr_medium_160x120_a16w8.tflite` | `5553c34329440b98` |
+| `v6_qat/thermal_sr_medium_192x256_a16w8.tflite` | `3fde549d5a0919a4` |
+| `v6_qat/thermal_sr_medium_256x192_a16w8.tflite` | `88a63fca096c1bb6` |
+| `v6_qat/thermal_sr_micro_120x160_a16w8.tflite` | `6a48b3ec94c51497` |
+| `v6_qat/thermal_sr_micro_160x120_a16w8.tflite` | `e4761feac1330d97` |
+| `v6_qat/thermal_sr_micro_192x256_a16w8.tflite` | `c9ecf842f06e78dc` |
+| `v6_qat/thermal_sr_micro_256x192_a16w8.tflite` | `cecede183e67d027` |

@@ -21,7 +21,7 @@ import kotlin.math.sqrt
  * Model: fusion_train/scripts/export_align_litert.py → `assets/npu/align_30x40_fp32.tflite`
  * (BN folded: CONV_2D, DEPTHWISE_CONV_2D, ADD, PAD) and its constants in the `.json`;
  * Snapdragon: compiled ahead of time per SoC by tools/qnn_prepare.py,
- * `npu/qnn/align_30x40_fp32_<SOC>.tflite`. The NPU may run it in fp16: 6e-4 of the shift at
+ * `npu/qnn/align_30x40_fp32_<SOC>.qnn`. The NPU may run it in fp16: 6e-4 of the shift at
  * most on the phone dumps (fp16 emulated), well inside [MAX_SHIFT_DIFF].
  *
  * Align thread only (ViewerViewModel), which checks it against ncnn with [compare] before use.
@@ -117,7 +117,7 @@ class LiteRtAlign private constructor(
         /** What the app's AI 對齊 made of the NPU, for the AI speed test. */
         @Volatile var verdict = ""
 
-        private fun asset(int8: Boolean) = if (int8) "npu/${STEM}_a16w8.tflite" else if (LiteRtSr.vendor == LiteRtSr.Vendor.QUALCOMM) "npu/qnn/${NAME}_${LiteRtSr.soc}.tflite"
+        private fun asset(int8: Boolean) = if (int8) "npu/${STEM}_a16w8.tflite" else if (LiteRtSr.vendor == LiteRtSr.Vendor.QUALCOMM) LiteRtSr.qnnAsset(NAME)
                               else "npu/$NAME.tflite"
 
         /** The encoders compiled for this phone's NPU, or null (no NPU, no model, compile failed:
@@ -134,7 +134,7 @@ class LiteRtAlign private constructor(
                 val sc = if (!int8) null else checkNotNull(LiteRtSr.int8Scales(ctx, STEM)) { "no int8 scales" }
                     .let { j -> FloatArray(4) { i -> j.getDouble(listOf(k.tIn, k.vIn, k.ftOut, k.fvOut)[i]).toFloat() } }
                 val t0 = System.nanoTime()
-                model = CompiledModel.create(ctx.assets, asset(int8), LiteRtSr.options(), LiteRtSr.environment(ctx))
+                model = LiteRtSr.load(ctx, asset(int8), LiteRtSr.options(), LiteRtSr.environment(ctx))
                 LiteRtAlign(model, k, sc).also {
                     Log.i(TAG, "align encoders compiled for the NPU in %.0f ms".format((System.nanoTime() - t0) / 1e6))
                 }
