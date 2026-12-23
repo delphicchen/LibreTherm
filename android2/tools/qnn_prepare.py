@@ -51,6 +51,11 @@ MODELS = [APP / 'src/main/assets/npu/thermal_sr_160x120_fp32.tflite',
           *(APP / f'src/main/assets/npu/thermal_sr_{tier}_{shape}_fp32.tflite'
             for tier in ('medium', 'lite')
             for shape in ('160x120', '120x160', '256x192', '192x256')),
+          # the int8-weight ones (2.19, sr_train/scripts/export_qat.py); not align: two of its
+          # layers would stay on the CPU
+          *(APP / f'src/main/assets/npu/thermal_sr_{tier}{shape}_a16w8.tflite'
+            for tier in ('', 'medium_', 'lite_')
+            for shape in ('160x120', '120x160', '256x192', '192x256')),
           APP / 'src/main/assets/npu/align_30x40_fp32.tflite']      # AI 對齊's encoders
 
 

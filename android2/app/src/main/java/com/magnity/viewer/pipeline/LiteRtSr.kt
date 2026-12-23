@@ -108,11 +108,12 @@ internal class LiteRtSr private constructor(
             "thermal_sr_" + (if (tier == SrTier.FULL) "" else "${tier.name.lowercase()}_") + "${w}x$h"
 
         fun asset(w: Int, h: Int, tier: SrTier = SrTier.FULL) =
-            if (vendor == Vendor.QUALCOMM) "$DIR/qnn/${stem(tier, w, h)}_fp32_$soc.tflite"
-            else "$DIR/${stem(tier, w, h)}_${if (int8For(tier, w, h)) "a16w8" else "fp32"}.tflite"
+            (if (int8For(tier, w, h)) "a16w8" else "fp32").let { q ->
+                if (vendor == Vendor.QUALCOMM) "$DIR/qnn/${stem(tier, w, h)}_${q}_$soc.tflite"
+                else "$DIR/${stem(tier, w, h)}_$q.tflite"
+            }
 
-        /** Use the int8-weight models where there are some (full size, not on Snapdragon: those
-         *  are compiled ahead of time). Render thread, before [obtain]. */
+        /** Use the int8-weight models where there are some. Render thread, before [obtain]. */
         @Volatile var int8 = false
 
         /** Input / output steps of the int8-weight models by file stem and tensor
@@ -131,7 +132,7 @@ internal class LiteRtSr private constructor(
 
         /** Whether [int8] holds for this model: not once it failed here (fp32 then). */
         private fun int8For(tier: SrTier, w: Int, h: Int): Boolean {
-            if (!int8 || tier != SrTier.FULL || vendor == Vendor.QUALCOMM) return false
+            if (!int8) return false
             val k = "${w}x$h$INT8"
             return k !in refused && k !in slower
         }
@@ -219,8 +220,12 @@ internal class LiteRtSr private constructor(
             val quant = int8For(tier, w, h)
             if (key in refused || (key in slower && !evenIfSlower)) return null
             models[key]?.let { return it }
-            if (runCatching { ctx.assets.open(asset(w, h, tier)).close() }.isFailure) return null
             if (!npuAvailable(ctx)) return null
+            if (runCatching { ctx.assets.open(asset(w, h, tier)).close() }.isFailure) {
+                if (!quant) return null
+                refuse(w, h, tier, "no int8 model")
+                return obtain(ctx, w, h, tier, evenIfSlower)            // the fp32 model
+            }
             val t0 = System.nanoTime()
             var model: CompiledModel? = null
             return try {

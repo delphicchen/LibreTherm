@@ -64,6 +64,25 @@ def v8c_inputs(path, every, F=3, warm=12, turn=False):
     return out
 
 
+def v6_inputs(path, every, F=3, warm=12, turn=False):
+    """The v6 / micro sizes' input: the IIR's frames (current, t-1, t-2) on the current one's range."""
+    fr = read_mgt(path)
+    if turn:
+        fr = [np.ascontiguousarray(f.T) for f in fr]
+    out, avg, past = [], fr[0].copy(), [fr[0]]
+    for i, f in enumerate(fr):
+        if i:
+            d = f - avg
+            s = max(1.4826 * np.median(np.abs(d)), 0.01)
+            avg = f - 2 / 3 * np.exp(-np.minimum((d / (3 * s)) ** 2, 6)) * d
+            past = [avg] + past[:F - 1]
+        if i < warm or (i - warm) % every:
+            continue
+        lo, hi = np.percentile(avg, 1), np.percentile(avg, 99)
+        out.append(np.stack([np.clip((a - lo) / max(hi - lo, 0.01), 0, 1) for a in past], -1).astype(np.float32))
+    return out
+
+
 def stats(a, b):
     d = np.abs(a - b).ravel() * 255
     return f'mean {d.mean():6.3f}  p99 {np.percentile(d, 99):6.2f}  p99.99 {np.percentile(d, 99.99):6.2f}  max {d.max():6.2f}'
