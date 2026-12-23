@@ -361,14 +361,18 @@ class Player(private val scope: CoroutineScope) {
 
     private var hik: Result<Boolean> = Result.success(false)
 
-    /** The cameras on this computer: a MAG160 (Mag160), a HIK 4117, then UVC ones, thermal first. */
+    /** The cameras on this computer: a MAG160 (Mag160), a HIK 4117, Seek Compact/PRO, then UVC ones, thermal first. */
     fun scanCameras() {
         scope.launch {
-            val (mag, uvc) = withContext(Dispatchers.IO) {
+            val (magUvc, hikSeek) = withContext(Dispatchers.IO) {
                 // no helper for this OS: no MAG160 entry, and nothing to say about it
                 val m = Mag160.helper.map { runCatching { Mag160.present() } }.getOrNull()
-                Triple(m, runCatching { UvcSource.choices() }, runCatching { HikSource.present() })
-            }.let { (m, u, h) -> hik = h; m to u }
+                (m to runCatching { UvcSource.choices() }) to
+                    (runCatching { HikSource.present() } to runCatching { SeekDesktopSource.present() })
+            }
+            val (mag, uvc) = magUvc
+            val (h, seek) = hikSeek
+            hik = h
             val list = mutableListOf<CameraChoice>()
             val notes = mutableListOf<String>()
             mag?.onSuccess { pr ->
@@ -377,6 +381,9 @@ class Player(private val scope: CoroutineScope) {
                     needsSdk = true) { Mag160Source() }
             }?.onFailure { notes += S.cameraFailed("MAG160: ${it.message ?: it.javaClass.simpleName}") }
             if (hik.getOrDefault(false)) list += CameraChoice("HIK 4117", S.hikDetail) { HikSource() }
+            for (model in seek.getOrDefault(emptyList())) {
+                list += CameraChoice(model.displayName, S.seekDetail) { SeekDesktopSource(model.pid) }
+            }
             uvc.onSuccess { list += it }.onFailure { notes += S.cameraFailed(it.message ?: it.javaClass.simpleName) }
             cameras = list
             cameraNote = (notes + listOfNotNull(S.noCamera.takeIf { list.isEmpty() && notes.isEmpty() })).joinToString("\n").ifEmpty { null }

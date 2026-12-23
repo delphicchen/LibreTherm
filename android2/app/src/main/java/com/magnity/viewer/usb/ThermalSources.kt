@@ -11,7 +11,7 @@ object ThermalSources {
     /** A camera the viewer connects to without asking first (known VID/PID). */
     fun isKnown(device: UsbDevice): Boolean =
         MagDeviceWrapper.isMagnity(device) || Hik4117Source.isKnown(device) ||
-            ThermalMasterSource.isKnown(device) ||
+            ThermalMasterSource.isKnown(device) || SeekSource.isKnown(device) ||
             MobirSource.isKnown(device) || Tiny1Source.isKnown(device) || Tiny2cSource.isKnown(device) || (device.vendorId to device.productId) in learned
 
     /** [isKnown], or a UVC device that may be a Tiny2C under another id — Android's USB
@@ -30,6 +30,7 @@ object ThermalSources {
         Tiny1Source.isKnown(device) -> "Tiny1C"
         ThermalMasterSource.isKnown(device) ->
             if (ThermalMasterSource.isP1(device)) "Thermal Master P1" else "Thermal Master P3"
+        SeekSource.isKnown(device) -> SeekSource.modelOf(device)?.displayName ?: "Seek Compact"
         isKnown(device) -> "Tiny2C"
         Tiny2cSource.isUvc(device) -> "UVC"
         else -> null
@@ -46,6 +47,8 @@ object ThermalSources {
             (current as? Tiny1Source)?.takeIf { it.device == device } ?: Tiny1Source(device)
         ThermalMasterSource.isKnown(device) ->
             (current as? ThermalMasterSource)?.takeIf { it.device == device } ?: ThermalMasterSource(device)
+        SeekSource.isKnown(device) ->
+            (current as? SeekSource)?.takeIf { it.device == device } ?: SeekSource(device)
         else -> (current as? Tiny2cSource)?.takeIf { it.device == device } ?: Tiny2cSource(device)
     }
 }

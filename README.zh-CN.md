@@ -45,6 +45,7 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
 | 海康 **TB-4117-3/S**（USB） | 160×120 | ✅ 支持（2.9）— 新版固件约 23 fps，旧版 V5.x 约 3 fps | 🧪 沿用手机版协议（libusb），尚未实机测试；Windows 要 WinUSB（Zadig） |
 | 高德智感 **MobIR 2S** / **2T**（USB） | 256×192 | 🧪 实验性 — 2S 实机可出图；不控制对焦（原厂 ZM11A SDK） | — 不支持 |
 | Thermal Master **P3** / **P1**（USB） | 256×192 / 160×120 | 🧪 测试版（2.17.16，无需厂商 SDK）——P3 由用户实机测过；只有高增益（−20…150 °C）；P1 未测试 | — 尚未支持 |
+| Seek Thermal **Compact** / **Compact PRO**（USB） | 206×154 / 320×240 | 🧪 测试版（无需厂商 SDK）——Compact 已实机测试；近似温度（原始计数）；PRO 未测试 | 🧪 沿用手机版协议（libusb）——Compact 已于 Linux 实测；Windows 要 WinUSB（Zadig）；PRO 未测试 |
 
 ## ✨ 特色
 
@@ -69,7 +70,7 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
 |---|---|
 | 📱 **支持 Android 15+** | 原厂 MAG-Cx / MAG-Mx 跑不动的地方，它可以。 |
 | 🌡️ **真实绝对温度** | 直接取自原厂 SDK，已完整校正，免手动标定。 |
-| 📷 **一个 App 多款模组** | Magnity MAG160 / MAG-Mx、InfiRay **Tiny2C**、**Tiny1C** / **Tiny1B**、Topdon **TC001**、高德 **MobIR 2S**、Thermal Master **P3**（256×192），以及海康 **TB-4117** — 插哪台都会自动识别。 |
+| 📷 **一个 App 多款模组** | Magnity MAG160 / MAG-Mx、InfiRay **Tiny2C**、**Tiny1C** / **Tiny1B**、Topdon **TC001**、高德 **MobIR 2S**、Thermal Master **P3**（256×192）、Seek Thermal **Compact** / **PRO**，以及海康 **TB-4117** — 插哪台都会自动识别。 |
 | 🎯 **MIN / MAX / CTR 标记与多点、方框、线段测温** | 一眼找出最热、最冷点，中心十字直接读温；开启 SPOT 后最多同时放 6 个测量——点一下是测温点，拖动画方框或线段——温度直接标在画面上（框显示平均，框与线另标出各自的最高与最低点），拍照与录像也会带上；配合实时色条与平滑跟随的自动范围。 |
 | 🤏 **丝滑缩放** | 双指缩放放大热像画面的任何位置，最高 8×，并可拖动查看（SPOT 关闭时单指即可）；透明的 1× 键平滑回到全画面；捏合时显示倍率，可见光融合的广域搜索也能捏合 — 只影响画面，读数与录像仍是整张画面。 |
 | 🔄 **旋转、镜像、全屏** | 用画面右上角的图标把画面左转或右转 90°、左右镜像（每台热像仪各自记住，录像照画面方向保存）；增益和录像时间也叠在画面上。双击画面切换全屏：只留画面和色条，左右铺满。 |
@@ -184,6 +185,8 @@ Magnity **MAG-Mx / MAG-Cx** USB 热像仪（VID `0x833C`）硬件很好，但原
 - [@user-42](https://github.com/user-42)：Thermal Master P3 的移植，并在 P3 上实测（在 Reddit 分享）。
 - ferrolho 的 [thermal-master-viewer](https://github.com/ferrolho/thermal-master-viewer) 与 jvdillon 的 [p3-ir-camera](https://github.com/jvdillon/p3-ir-camera)：
   Thermal Master P3 / P1 的 USB 协议（Apache-2.0）。
+- [libseek-thermal](https://github.com/OpenThermal/libseek-thermal)（MIT）与 [seek-thermal-documentation](https://github.com/lod/seek-thermal-documentation)：
+  Seek Thermal Compact / Compact PRO 的 USB 协议。
 - 每一位在 issue、EEVblog、Reddit 反馈、测试和讨论的人。
 - 本项目用到的开源成果：ncnn、Real-ESRGAN、Anime4K、LiteRT、Dynarmic、libusb、Compose Multiplatform；
   训练数据来自 FLIR ADAS 和 CIDIS——详见 [`THIRD_PARTY_NOTICES.md`](android2/THIRD_PARTY_NOTICES.md)。

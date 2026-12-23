@@ -23,4 +23,7 @@
     <!-- Thermal Master P3 (0x3474:0x45A2) and P1 (0x3474:0x45C2), vendor class, no SDK -->
     <usb-device vendor-id="13428" product-id="17826" />
     <usb-device vendor-id="13428" product-id="17858" />
+    <!-- Seek Thermal Compact / XR (0x289D:0x0010) and Compact PRO (0x289D:0x0011), vendor class, no SDK -->
+    <usb-device vendor-id="10397" product-id="16" />
+    <usb-device vendor-id="10397" product-id="17" />
 </resources>

@@ -62,6 +62,11 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   ~1 frame/s meanwhile). Linux: the kernel's UVC driver is set aside while it runs; the .deb's
   udev rule gives the user the camera. Windows: it needs the WinUSB driver (Zadig), like the
   MAG160 — the vendor's software then no longer sees it until its driver is put back.
+- **Seek Compact / Compact PRO**: the phone app's own `SeekSource.kt` on the same libusb
+  stand-ins (no vendor SDK; Compact `289d:0010` tested on Linux, PRO `289d:0011` untested).
+  Linux: the .deb's udev rule gives the user access. Windows: needs WinUSB (Zadig).
+  Temperatures are approximate (relative to an assumed 42 °C housing shutter, not factory
+  calibrated).
 - **Layout**: a toolbar (open, camera menu, FFC, spot / box / line, palette, AI SR,
   interpolation, snapshot, record, the side panel's switch); the readouts in a bar right under
   the picture; the side panel's cards **Display / Measure / Quality / Settings** (each folds, and the panel

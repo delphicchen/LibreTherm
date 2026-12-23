@@ -50,6 +50,7 @@ permission — you're streaming.
 | Hikvision **TB-4117-3/S** (USB) | 160×120 | ✅ Supported (2.9) — ~23 fps on newer firmware, ~3 fps on older V5.x | 🧪 The phone's own code over libusb, untested on a unit; Windows needs WinUSB (Zadig) |
 | Guide Sensmart **MobIR 2S** / **2T** (USB) | 256×192 | 🧪 Experimental — picture works on a 2S; no focus control (vendor ZM11A SDK) | — Not planned |
 | Thermal Master **P3** / **P1** (USB) | 256×192 / 160×120 | 🧪 Beta (2.17.16, no vendor SDK) — P3 tested by a user; high gain only (−20…150 °C); P1 untested | — Not yet |
+| Seek Thermal **Compact** / **Compact PRO** (USB) | 206×154 / 320×240 | 🧪 Beta (no vendor SDK) — Compact tested on a unit; approximate °C (raw counts relative to an assumed 42 °C shutter); PRO untested | 🧪 The phone's own code over libusb — Compact tested on Linux; Windows needs WinUSB (Zadig); PRO untested |
 
 ## ✨ Highlights
 
@@ -77,7 +78,7 @@ permission — you're streaming.
 |---|---|
 | 📱 **Works on Android 15+** | Runs where the factory MAG-Cx / MAG-Mx apps no longer do. |
 | 🌡️ **Real absolute temperature** | Straight from the factory SDK — fully corrected, no manual calibration. |
-| 📷 **Several modules, one app** | Magnity MAG160 / MAG-Mx, InfiRay **Tiny2C**, **Tiny1C** / **Tiny1B**, Topdon **TC001**, Guide **MobIR 2S**, Thermal Master **P3** (256×192) and Hikvision **TB-4117** — plug one in and LibreTherm recognises it. |
+| 📷 **Several modules, one app** | Magnity MAG160 / MAG-Mx, InfiRay **Tiny2C**, **Tiny1C** / **Tiny1B**, Topdon **TC001**, Guide **MobIR 2S**, Thermal Master **P3** (256×192), Seek Thermal **Compact** / **PRO** and Hikvision **TB-4117** — plug one in and LibreTherm recognises it. |
 | 🎯 **MIN / MAX / CTR markers, points, boxes and lines** | Find the hottest and coldest point instantly and read the centre crosshair; switch SPOT on to place up to 6 measurements at once — tap for a point, drag for a box or a line — each labelled on the picture (a box with its mean, boxes and lines with their own hottest and coldest pixel), in photos and recordings too; plus a live colour bar and a smoothly tracking auto range. |
 | 🤏 **Smooth zoom** | Pinch the thermal picture to zoom in on any spot, up to 8×, and drag to look around (one finger while SPOT is off); a see-through 1× button glides back; the zoom shows while pinching, and wide-search fusion pinches too — display only, readouts and recordings keep the whole frame. |
 | 🔄 **Rotate, mirror, full screen** | Icons on the picture's top right turn it 90° left or right or mirror it (remembered per camera; recordings are saved as shown); gain and the REC timer sit on the picture too. Double-tap the picture for full screen: the picture and its colour bar edge to edge. |
@@ -204,6 +205,8 @@ What changed in every version: [`CHANGELOG.md`](CHANGELOG.md). Downloads and rel
 - [@user-42](https://github.com/user-42) — the Thermal Master P3 port, tested on a P3 (shared on Reddit).
 - [thermal-master-viewer](https://github.com/ferrolho/thermal-master-viewer) by ferrolho and [p3-ir-camera](https://github.com/jvdillon/p3-ir-camera) by jvdillon — the
   Thermal Master P3 / P1 USB protocol (Apache-2.0).
+- [libseek-thermal](https://github.com/OpenThermal/libseek-thermal) (MIT) and [seek-thermal-documentation](https://github.com/lod/seek-thermal-documentation) — the
+  Seek Thermal Compact / Compact PRO USB protocol.
 - Everyone who reported, tested and discussed on the issues, EEVblog and Reddit.
 - Open-source work this builds on: ncnn, Real-ESRGAN, Anime4K, LiteRT, Dynarmic, libusb, Compose
   Multiplatform; training data from FLIR ADAS and CIDIS — see
