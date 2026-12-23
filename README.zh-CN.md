@@ -23,7 +23,7 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
 
 | | |
 |---|---|
-| 📱 **Android 10 及以上**（arm64） | 到 [Releases](https://github.com/delphicchen/LibreTherm/releases) 下载最新的 `android-v…`：<br>• **`LibreTherm-<版本>-arm64.apk`**（约 65 MB）：适用大多数手机。**不确定就下载这个。**<br>• **`LibreTherm-<版本>-arm64-snapdragon.apk`**（约 252 MB）：只适用 **骁龙 8 Gen 2、8 Gen 3、8 Elite、8 Gen 5、8 Elite Gen 5** 手机，多了用 NPU 加速超分和 AI 对齐。 |
+| 📱 **Android 10 及以上**（arm64） | 到 [Releases](https://github.com/delphicchen/LibreTherm/releases) 下载最新的 `android-v…`：<br>• **`LibreTherm-<版本>-arm64.apk`**（约 66 MB）：适用大多数手机。**不确定就下载这个。**<br>• **`LibreTherm-<版本>-arm64-snapdragon.apk`**（约 109 MB）：只适用 **骁龙 8 Gen 2、8 Gen 3、8 Elite、8 Gen 5、8 Elite Gen 5** 手机，多了用 NPU 加速超分和 AI 对齐。 |
 | 🖥️ **Windows 10 / 11、Linux**（x64，预览） | 最新的 `desktop-v…`：Windows 有单个 `.exe` 或免安装 `.zip`，Linux 有 `.deb` 或 `.tar.gz`——细节见[下方](#️-电脑版windows--linux-预览)。 |
 
 用 **USB-C OTG 转接头**把热像仪接到手机（电脑直接插），打开 LibreTherm、允许 USB 权限，画面就出来了。
@@ -132,7 +132,7 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
   [`REVERSE_ENGINEERING.md`](android2/REVERSE_ENGINEERING.md)）；其他模组则通过各家原厂自己的 SDK。
   电脑版用模拟器（Dynarmic）运行手机上的 ARM64 Magnity 库，所以 MAG160 在 Linux 和 Windows 上也能出图。
 - **Thermal SR** 以 Real-ESRGAN 为起点，用热像数据（FLIR ADAS、CIDIS）训练成跟得上相机的小型网络
-  （[`sr_train/`](sr_train/README.md)），可以运行在手机的 NPU（骁龙；联发科用 int8 量化模型）、GPU（ncnn + Vulkan）或 CPU。
+  （[`sr_train/`](sr_train/README.md)），可以运行在手机的 NPU（联发科、骁龙，int8 量化模型）、GPU（ncnn + Vulkan）或 CPU。
 - **融合**根据镜头间距和物体距离，把热像放进手机镜头的画面，剩下的偏差由对齐网络测出来，所以要先校准。
 - **补帧**在 160×120 的温度场上计算光流，中间那张由 GPU 绘制（Android 13 及以上）。
 

@@ -5,6 +5,15 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## 2.19 — 2026-12-24
+- **Quantized NPU models for every Thermal SR size**: medium, lite and micro on MediaTek; full, medium
+  and lite on Snapdragon 8 Gen 2 and later. No visible difference on recorded frames; not yet run on a
+  Snapdragon phone.
+- **Smaller Snapdragon APK**: 252 → 109 MB. It no longer holds the original NPU models or MediaTek's: a model
+  that fails its check falls back to the GPU, and MediaTek phones need the general APK.
+- Fixed: a quantized medium, lite or micro model that failed did not fall back to the original one; the
+  AI speed test's NPU part works again (it now runs the medium model).
+
 ## 2.18 — 2026-12-23
 - **Quantized NPU models (MediaTek)**: the full Thermal SR and AI align now run as int8/int16 on the NPU.
   On a Xiaomi 14T Pro, 23 → 19 ms per frame, with no visible difference. If a phone refuses them, the

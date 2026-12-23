@@ -72,7 +72,7 @@
   才打包，沒有就和以前一樣（只有聯發科 NPU）。
 - **預先編譯（AOT）**：手機上編譯要 90 MB 的 `libQnnHtpPrepare.so`，不採用。
   `qnn_prepare.py models` 用 `ai-edge-litert-sdk-qualcomm`（QAIRT 2.52.0.261104，和 LiteRT
-  2.4.1 配對）在電腦上逐 SoC 編好 → `assets/npu/qnn/<name>_<SOC>.tflite`。
+  2.4.1 配對）在電腦上逐 SoC 編好 → `assets/npu/qnn/<name>_<SOC>.qnn`（2.19 起；壓縮放入 APK）。
 - **打包**：`libQnnHtp.so`、`libQnnSystem.so`、各代 `Stub`（ARM）與 `Skel`（Hexagon DSP，
   `keepDebugSymbols` 不 strip）。LiteRT 的高通 dispatch 改名 `libqc_litert_dispatch.so`：
   LiteRT 會在目錄裡遞迴找 `libLiteRtDispatch*`，和聯發科的放同一目錄時載入哪個不一定。

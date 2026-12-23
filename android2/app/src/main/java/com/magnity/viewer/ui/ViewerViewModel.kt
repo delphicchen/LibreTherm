@@ -2081,7 +2081,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         val ctx = getApplication<Application>()
         val tier = srTier
         val dev = srDevice
-        LiteRtSr.int8 = npuInt8
+        LiteRtSr.int8 = npuInt8 || LiteRtSr.vendor == LiteRtSr.Vendor.QUALCOMM
         snapdragonApkHint(ctx)
         fun open(t: SrTier) = NcnnUpscaler.open(ctx, w, h, t,
             useNpu = dev == SrDevice.AUTO || dev == SrDevice.NPU, v6Full = srFullV6,

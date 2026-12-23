@@ -26,7 +26,9 @@ import java.io.File
  * Two NPU makers ([Vendor]). MediaTek: the phone's NeuroPilot compiles the plain model on
  * the phone. Snapdragon (stage 2): Qualcomm's libraries come with the app (only when it was
  * built with android2/tools/qnn_prepare.py) and the model was compiled ahead of time for the
- * phone's SoC, `npu/qnn/thermal_sr_<w>x<h>_fp32_<SOC>.tflite`; a SoC without one gets ncnn.
+ * phone's SoC, `npu/qnn/thermal_sr_<w>x<h>_a16w8_<SOC>.qnn`; a SoC without one gets ncnn.
+ * These are deflated in the APK and unpacked the first time they are used ([load]); from 2.19
+ * they are the int8-weight models only, so one that fails its check leaves Thermal SR to ncnn.
  *
  * Compiling for the NPU takes most of a second (test13: 768 ms), so a compiled model is kept
  * for the life of the process, one per frame shape: turning the picture does not compile it
@@ -109,9 +111,35 @@ internal class LiteRtSr private constructor(
 
         fun asset(w: Int, h: Int, tier: SrTier = SrTier.FULL) =
             (if (int8For(tier, w, h)) "a16w8" else "fp32").let { q ->
-                if (vendor == Vendor.QUALCOMM) "$DIR/qnn/${stem(tier, w, h)}_${q}_$soc.tflite"
+                if (vendor == Vendor.QUALCOMM) qnnAsset("${stem(tier, w, h)}_$q")
                 else "$DIR/${stem(tier, w, h)}_$q.tflite"
             }
+
+        /** The model [name] compiled for this Snapdragon (tools/qnn_prepare.py). */
+        fun qnnAsset(name: String) = "$DIR/qnn/${name}_$soc.qnn"
+
+        /** [asset] as a compiled model: mapped straight from the APK, or, for the Snapdragon
+         *  ones (deflated there), from the app's copy of the file. */
+        fun load(ctx: Context, asset: String, opts: CompiledModel.Options, env: Environment?): CompiledModel =
+            if (asset.endsWith(".qnn")) CompiledModel.create(unpacked(ctx, asset).path, opts, env)
+            else CompiledModel.create(ctx.assets, asset, opts, env)
+
+        /** The app's copy of [asset], made at its first use; one directory per install of the
+         *  app, the older ones deleted. */
+        @Synchronized
+        private fun unpacked(ctx: Context, asset: String): File {
+            val root = File(ctx.noBackupFilesDir, "npu_qnn")
+            val dir = File(root, ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime.toString())
+            root.listFiles()?.forEach { if (it != dir) it.deleteRecursively() }
+            val f = File(dir, asset.substringAfterLast('/'))
+            if (f.isFile) return f
+            dir.mkdirs()
+            // renamed when complete: an interrupted copy is never taken for the model
+            val part = File(dir, f.name + ".part")
+            ctx.assets.open(asset).use { i -> part.outputStream().use { o -> i.copyTo(o) } }
+            check(part.renameTo(f)) { "cannot unpack ${f.name}" }
+            return f
+        }
 
         /** Use the int8-weight models where there are some. Render thread, before [obtain]. */
         @Volatile var int8 = false
@@ -133,15 +161,16 @@ internal class LiteRtSr private constructor(
         /** Whether [int8] holds for this model: not once it failed here (fp32 then). */
         private fun int8For(tier: SrTier, w: Int, h: Int): Boolean {
             if (!int8) return false
-            val k = "${w}x$h$INT8"
+            val k = baseKey(tier, w, h) + INT8
             return k !in refused && k !in slower
         }
         private const val INT8 = " int8"
 
         /** One compiled model, verdict and refusal per model size and frame shape. */
         private fun key(tier: SrTier, w: Int, h: Int) =
-            "${w}x$h" + (if (tier == SrTier.FULL) "" else " ${tier.name.lowercase()}") +
-                (if (int8For(tier, w, h)) INT8 else "")
+            baseKey(tier, w, h) + (if (int8For(tier, w, h)) INT8 else "")
+        private fun baseKey(tier: SrTier, w: Int, h: Int) =
+            "${w}x$h" + (if (tier == SrTier.FULL) "" else " ${tier.name.lowercase()}")
 
         /** Snapdragon: keep the NPU clocked for a live stream. */
         fun options(): CompiledModel.Options = CompiledModel.Options(Accelerator.NPU).also {
@@ -229,7 +258,7 @@ internal class LiteRtSr private constructor(
             val t0 = System.nanoTime()
             var model: CompiledModel? = null
             return try {
-                model = CompiledModel.create(ctx.assets, asset(w, h, tier), options(), environment(ctx))
+                model = load(ctx, asset(w, h, tier), options(), environment(ctx))
                 val name = runCatching {
                     ctx.assets.open("$DIR/${stem(tier, w, h)}.json").bufferedReader().use { r ->
                         org.json.JSONObject(r.readText()).optString("model", "v7")
