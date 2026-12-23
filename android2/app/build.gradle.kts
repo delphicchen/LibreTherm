@@ -18,8 +18,8 @@ android {
         applicationId = "io.github.delphicchen.openthermal"
         minSdk = 29
         targetSdk = 35
-        versionCode = 122
-        versionName = "2.19"
+        versionCode = 123
+        versionName = "2.19.1"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             cmake { arguments += listOf("-DANDROID_STL=c++_shared") }
@@ -36,7 +36,7 @@ android {
 
     androidResources {
         // model files stay stored: ncnn and LiteRT map them straight from the APK. The per-SoC
-        // Snapdragon ones (`.qnn`) are deflated, 94 → 35 MB, and unpacked at first use (LiteRtSr.load).
+        // Snapdragon ones (`.qnn`) are deflated to under half and unpacked at first use (LiteRtSr.load).
         // Native libraries are deflated since 2.17.20 (useLegacyPackaging below extracts them
         // at install anyway; storing them was for a 7z'd test APK's 30 MB upload limit).
         noCompress += listOf("param", "bin", "tflite")

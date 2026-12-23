@@ -82,8 +82,7 @@ internal fun AccelPanel(vm: ViewerViewModel, onClose: () -> Unit) {
             Header(vm, onClose)
             val st = vm.accelStats
             SrRow(vm, st)
-            // the Snapdragon APK carries the int8 models only (2.19): nothing to pick
-            if (SrDevice.NPU in vm.srDevicesPresent && LiteRtSr.vendor != LiteRtSr.Vendor.QUALCOMM) NpuModelRow(vm)
+            if (SrDevice.NPU in vm.srDevicesPresent) NpuModelRow(vm)
             if (vm.fusionOn && vm.wideAi && vm.fusionMode == Fusion.Mode.SEARCH) AiColourRow(vm, st)
             if (vm.frameInterp) InterpRow(vm, st)
         }

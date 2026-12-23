@@ -5,6 +5,10 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## 2.19.1 — 2026-12-24
+- **Snapdragon APK: the original NPU models are back**, compressed (193 MB; 2.18 was 252 MB). A quantized model that fails
+  its check falls back to the original one; *Processor panel → NPU model* switches by hand.
+
 ## 2.19 — 2026-12-24
 - **Quantized NPU models for every Thermal SR size**: medium, lite and micro on MediaTek; full, medium
   and lite on Snapdragon 8 Gen 2 and later. No visible difference on recorded frames; not yet run on a

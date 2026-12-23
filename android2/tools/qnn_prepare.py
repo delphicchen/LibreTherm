@@ -42,11 +42,12 @@ SOCS = {'SM8550': 'v73',   # 8 Gen 2
         'SM8850': 'v81'}   # 8 Elite Gen 5
 APP = pathlib.Path(__file__).resolve().parents[1] / 'app'
 OUT = APP / 'qnn'
-# From 2.19 the int8-weight SR models only (the fp32 ones were 159 MB): full, medium and lite; not
-# micro — the Snapdragon APK leaves it out (app/build.gradle.kts)
+# Full, medium and lite SR, fp32 and int8-weight; not micro — the Snapdragon APK leaves it out
+# (app/build.gradle.kts)
 MODELS = [
           # sr_train/scripts/export_qat.py; align stays fp32: two int8 layers would run on the CPU
-          *(APP / f'src/main/assets/npu/thermal_sr_{tier}{shape}_a16w8.tflite'
+          *(APP / f'src/main/assets/npu/thermal_sr_{tier}{shape}_{q}.tflite'
+            for q in ('fp32', 'a16w8')
             for tier in ('', 'medium_', 'lite_')
             for shape in ('160x120', '120x160', '256x192', '192x256')),
           APP / 'src/main/assets/npu/align_30x40_fp32.tflite']      # AI 對齊's encoders

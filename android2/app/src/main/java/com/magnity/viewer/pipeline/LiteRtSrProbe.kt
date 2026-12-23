@@ -28,7 +28,7 @@ import kotlin.math.roundToInt
  * 8-bit levels. It also says what the app's own SR made of the NPU ([LiteRtSr.verdicts]).
  *
  * Snapdragon (stage 2): the NPU runs the models compiled ahead of time for this SoC
- * (`npu/qnn/<name>_<SOC>.qnn`, int8 weights only) — once per HTP performance mode — and the CPU
+ * (`npu/qnn/<name>_<SOC>.qnn`) — once per HTP performance mode — and the CPU
  * reference the plain ones; a SoC without compiled models is said so and skipped.
  *
  * Render thread (the speed test's). Each line goes to [log] as soon as it is known: should
@@ -92,7 +92,7 @@ object LiteRtSrProbe {
             log("NPU: no model compiled for this SoC (${LiteRtSr.soc}) — ${path(land, "a16w8", Accelerator.NPU)} missing")
             return
         }
-        val npuName = npuModels.first()              // fp32, or a16w8 where only that is bundled
+        val npuName = npuModels.first()              // fp32 when bundled
         var failed = npuModels.count { runOne(ctx, env, land, it, Accelerator.NPU, true, input, ref, log) == null }
         if (LiteRtSr.vendor == LiteRtSr.Vendor.QUALCOMM) {
             // the app runs SUSTAINED_HIGH_PERFORMANCE (LiteRtSr.options); the plain run above is DEFAULT
