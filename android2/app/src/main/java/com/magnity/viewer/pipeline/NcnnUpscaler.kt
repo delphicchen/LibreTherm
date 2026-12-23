@@ -79,7 +79,9 @@ class NcnnUpscaler private constructor() : AutoCloseable {
     /** The network runs on the NPU (LiteRT), not ncnn. */
     val npu: Boolean get() = npuSr != null
     /** The NPU's network (v6 / v7, see [LiteRtSr]); "" when on ncnn. */
-    val npuModel: String get() = npuSr?.modelName ?: ""
+    val npuModel: String get() = npuSr?.let { it.modelName + if (it.int8) " int8" else "" } ?: ""
+    /** …with int8 weights. */
+    val npuInt8: Boolean get() = npuSr?.int8 == true
 
     companion object {
         private const val TAG = "MagViewer"
@@ -293,6 +295,8 @@ class NcnnUpscaler private constructor() : AutoCloseable {
             npuSr = null
             LiteRtSr.refuse(w, h, tier, "check failed: ${e.message}")
         }
+        // the int8 model did not pass (it is not offered again): the fp32 one
+        if (npuSr == null && sr.int8) attachNpu(ctx, w, h, evenIfSlower)
     }
 
     /** The current field and its history, packed for a multi-frame model (reused). */

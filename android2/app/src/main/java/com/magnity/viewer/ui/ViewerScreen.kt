@@ -140,10 +140,10 @@ fun ViewerScreen(vm: ViewerViewModel = viewModel()) {
         view.keepScreenOn = vm.connected
         onDispose { view.keepScreenOn = false }
     }
-    // 60 Hz is plenty for at most 30 new pictures a second (ScreenRate); the processor panel
-    // can leave the rate to the system instead
+    // 60 Hz is plenty for at most 30 new pictures a second (ScreenRate); a request only,
+    // some phones keep their own rate
     val activity = LocalContext.current as? android.app.Activity
-    LaunchedEffect(activity, vm.screen60) { activity?.let { ScreenRate.request(it, vm.screen60) } }
+    LaunchedEffect(activity) { activity?.let { ScreenRate.request(it, true) } }
     vm.playback?.let { pb ->
         PlaybackPane(vm, pb)
         return

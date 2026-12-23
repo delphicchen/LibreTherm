@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.magnity.viewer.R
 import com.magnity.viewer.pipeline.Fusion
+import com.magnity.viewer.pipeline.LiteRtSr
 import com.magnity.viewer.pipeline.SrDevice
 import com.magnity.viewer.pipeline.TempUnit
 
@@ -76,14 +77,14 @@ internal fun AccelPanel(vm: ViewerViewModel, onClose: () -> Unit) {
                 .clickable(interactionSource = inside, indication = null) {}   // taps stay here
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp).padding(top = 8.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                .padding(horizontal = 12.dp).padding(top = 4.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Header(vm, onClose)
             val st = vm.accelStats
             SrRow(vm, st)
+            if (SrDevice.NPU in vm.srDevicesPresent && LiteRtSr.vendor == LiteRtSr.Vendor.MEDIATEK) NpuModelRow(vm)
             if (vm.fusionOn && vm.wideAi && vm.fusionMode == Fusion.Mode.SEARCH) AiColourRow(vm, st)
             if (vm.frameInterp) InterpRow(vm, st)
-            ScreenRow(vm, st)
         }
     }
 }
@@ -92,12 +93,12 @@ internal fun AccelPanel(vm: ViewerViewModel, onClose: () -> Unit) {
 private fun Header(vm: ViewerViewModel, onClose: () -> Unit) {
     val st = vm.accelStats
     val l = st?.load
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.accel_title), color = FG, fontSize = 16.sp,
                  fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 4.dp))
             Text("✕", color = DIM, fontSize = 18.sp,
-                 modifier = Modifier.clip(CircleShape).clickable(onClick = onClose).padding(horizontal = 12.dp, vertical = 6.dp))
+                 modifier = Modifier.clip(CircleShape).clickable(onClick = onClose).padding(horizontal = 12.dp, vertical = 4.dp))
         }
         val draw = when {
             l == null -> "…"
@@ -150,6 +151,19 @@ private fun SrRow(vm: ViewerViewModel, st: AccelStats?) {
     ) { vm.chooseSrDevice(it) }
 }
 
+/** The NPU models' weights: int8 or the original fp32; beside it what Thermal SR runs (fp32
+ *  with int8 picked = the int8 one failed its check here, or a smaller size is picked). */
+@Composable
+private fun NpuModelRow(vm: ViewerViewModel) {
+    AccelStep(
+        title = stringResource(R.string.accel_npu_model),
+        value = if (vm.accel != "NPU") "—" else if (vm.srInt8Now) "int8" else "fp32",
+        share = null,
+        options = listOf(true to stringResource(R.string.accel_npu_int8), false to stringResource(R.string.accel_npu_fp32)),
+        selected = vm.npuInt8,
+    ) { vm.chooseNpuInt8(it) }
+}
+
 /** Wide search's AI colouring (in place of Thermal SR there): GPU / CPU. */
 @Composable
 private fun AiColourRow(vm: ViewerViewModel, st: AccelStats?) {
@@ -184,18 +198,5 @@ private fun InterpRow(vm: ViewerViewModel, st: AccelStats?) {
 }
 
 private fun interpMs(st: AccelStats) = st.flowMs + if (st.warpGpu) 0f else st.warpMs
-
-/** The display's refresh rate: ask for 60 Hz, or leave it to the system; beside it the
- *  rate the display runs at (some phones keep theirs whatever an app asks). */
-@Composable
-private fun ScreenRow(vm: ViewerViewModel, st: AccelStats?) {
-    AccelStep(
-        title = stringResource(R.string.accel_screen),
-        value = st?.let { "%.0f Hz".format(it.load.refreshHz) },
-        share = null,
-        options = listOf(true to "60 Hz", false to stringResource(R.string.accel_screen_system)),
-        selected = vm.screen60,
-    ) { vm.screen60 = it }
-}
 
 private fun ms(v: Float) = "%.1f ms".format(v)

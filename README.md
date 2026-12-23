@@ -26,7 +26,7 @@ it is. No account, no ads, no watermark; free for non-commercial use.
 
 | | |
 |---|---|
-| 📱 **Android 10+** (arm64) | From [Releases](https://github.com/delphicchen/LibreTherm/releases), the newest `android-v…`:<br>• **`LibreTherm-<version>-arm64.apk`** (about 61 MB) — for most phones. **Not sure? Take this one.**<br>• **`LibreTherm-<version>-arm64-snapdragon.apk`** (about 248 MB) — only for **Snapdragon 8 Gen 2, 8 Gen 3, 8 Elite, 8 Gen 5 and 8 Elite Gen 5** phones: it adds their NPU for Thermal SR and AI align. |
+| 📱 **Android 10+** (arm64) | From [Releases](https://github.com/delphicchen/LibreTherm/releases), the newest `android-v…`:<br>• **`LibreTherm-<version>-arm64.apk`** (about 65 MB) — for most phones. **Not sure? Take this one.**<br>• **`LibreTherm-<version>-arm64-snapdragon.apk`** (about 252 MB) — only for **Snapdragon 8 Gen 2, 8 Gen 3, 8 Elite, 8 Gen 5 and 8 Elite Gen 5** phones: it adds their NPU for Thermal SR and AI align. |
 | 🖥️ **Windows 10 / 11, Linux** (x64, preview) | From the newest `desktop-v…`: a one-file `.exe` or a portable `.zip` for Windows, a `.deb` or a `.tar.gz` for Linux — details [below](#️-desktop-app-windows--linux--preview). |
 
 Connect the camera (to a phone with a **USB-C OTG adapter**), open LibreTherm and allow the USB
@@ -144,7 +144,7 @@ planned on the PC. Details and building:
   inside an emulator (Dynarmic), so the MAG160 streams on Linux and Windows too.
 - **Thermal SR** starts from Real-ESRGAN and is trained on thermal data (FLIR ADAS, CIDIS) into
   small networks that keep up with the camera ([`sr_train/`](sr_train/README.md)). It runs on the
-  phone's NPU (Snapdragon, MediaTek), on the GPU (ncnn + Vulkan) or on the CPU.
+  phone's NPU (Snapdragon; MediaTek with quantized int8 models), on the GPU (ncnn + Vulkan) or on the CPU.
 - **Fusion** places the thermal picture in the phone camera's view from the lens spacing and the
   object distance, and an alignment network measures what is left, which is why the calibration
   comes first.

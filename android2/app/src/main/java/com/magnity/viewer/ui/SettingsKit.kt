@@ -214,21 +214,21 @@ internal fun SettingsSwitch(label: String, on: Boolean, onChange: (Boolean) -> U
 }
 
 /** One of a few, side by side on one ground. Nothing lit when [selected] is not among them;
- *  those not [enabled] greyed out. */
+ *  those not [enabled] greyed out; [flat]: lower buttons, where height is short. */
 @Composable
 internal fun <T> Segmented(options: List<Pair<T, String>>, selected: T?, modifier: Modifier = Modifier,
-                           enabled: (T) -> Boolean = { true }, onPick: (T) -> Unit) {
+                           enabled: (T) -> Boolean = { true }, flat: Boolean = false, onPick: (T) -> Unit) {
     Row(modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(TRACK_BG)
-            .padding(3.dp).selectableGroup(),
+            .padding(if (flat) 2.dp else 3.dp).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         options.forEach { (v, label) ->
             val lit = v == selected
-            Box(Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(8.dp))
+            Box(Modifier.weight(1f).height(if (flat) 26.dp else 34.dp).clip(RoundedCornerShape(8.dp))
                     .background(if (lit) SELECTED_BG else Color.Transparent)
                     .selectable(lit, enabled = enabled(v), role = Role.RadioButton) { onPick(v) }
                     .padding(horizontal = 2.dp),
                 contentAlignment = Alignment.Center) {
-                Text(label, color = if (lit) Color.White else if (enabled(v)) FG.copy(alpha = 0.75f) else DIM.copy(alpha = 0.4f), fontSize = 12.sp,
+                Text(label, color = if (lit) Color.White else if (enabled(v)) FG.copy(alpha = 0.75f) else DIM.copy(alpha = 0.4f), fontSize = 12.sp, lineHeight = 16.sp,
                      fontWeight = if (lit) FontWeight.SemiBold else FontWeight.Normal,
                      maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

@@ -314,9 +314,10 @@
     <string name="accel_shown_fps">shown fps</string>
     <string name="accel_cpu_cores">CPU cores</string>
     <string name="accel_ai_colour">AI colouring</string>
+    <string name="accel_npu_model">NPU model</string>
+    <string name="accel_npu_int8">Quantized</string>
+    <string name="accel_npu_fp32">Original</string>
     <string name="accel_interp">Interpolation blend</string>
-    <string name="accel_screen">Screen refresh</string>
-    <string name="accel_screen_system">System</string>
     <!-- settings drawer cards -->
     <string name="sec_measure">Measuring</string>
     <string name="sec_picture">Picture</string>

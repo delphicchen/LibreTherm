@@ -169,7 +169,10 @@ private fun ViewerViewModel.alignRun(j: AlignJob) {
         val ctx = getApplication<Application>()
         val net = alignNet ?: NcnnAlignNet.open(ctx)?.also { alignNet = it }
         if (net == null) { alignFailed = true; return }
-        if (!alignNpuTried) { alignNpuTried = true; alignNpu = alignNpuCheck(ctx, net) }
+        if (!alignNpuTried) {
+            alignNpuTried = true
+            alignNpu = (if (npuInt8) alignNpuCheck(ctx, net, true) else null) ?: alignNpuCheck(ctx, net, false)
+        }
         alignNpu?.let { npu ->
             val r = runCatching { npu.run(j.t, j.v) }.onFailure { Log.e(TAG, "align NPU failed", it) }.getOrNull()
             if (r != null) { r.copyInto(j.out); j.ok = true; j.ms = npu.lastMs(); return }
@@ -190,9 +193,9 @@ private fun ViewerViewModel.alignRun(j: AlignJob) {
 /** Align thread: the NPU encoders when this phone has them and they agree with ncnn
  *  ([LiteRtAlign.compare]: same answer, faster), else null; the verdict goes to the AI
  *  speed test. Compiling and the check take about a second, once per process. */
-private fun ViewerViewModel.alignNpuCheck(ctx: Context, net: NcnnAlignNet): LiteRtAlign? {
+private fun ViewerViewModel.alignNpuCheck(ctx: Context, net: NcnnAlignNet, int8: Boolean): LiteRtAlign? {
     var why = ""
-    val npu = LiteRtAlign.open(ctx) { why = it } ?: run {
+    val npu = LiteRtAlign.open(ctx, int8) { why = it } ?: run {
         LiteRtAlign.verdict = "not used — $why"; return null
     }
     var note = ""
@@ -203,8 +206,8 @@ private fun ViewerViewModel.alignNpuCheck(ctx: Context, net: NcnnAlignNet): Lite
         Log.w(TAG, "align on the NPU: $refused ($note)")
         return null
     }
-    LiteRtAlign.verdict = "in use — $note"
-    Log.i(TAG, "align on the NPU: $note")
+    LiteRtAlign.verdict = "in use${if (int8) " (int8)" else ""} — $note"
+    Log.i(TAG, "align on the NPU${if (int8) " (int8)" else ""}: $note")
     alignOnNpu = true
     return npu
 }
