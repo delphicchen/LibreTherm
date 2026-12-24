@@ -81,6 +81,6 @@ every outside call is a stub of ours. What does run on this machine with your ri
 ## What this does not cover
 
 A static read finds the obvious, not a library that looks up its functions or its strings at
-run time. Maven dependencies (LiteRT, AndroidX) are fetched by Gradle without hash pinning,
+run time. Maven dependencies (LiteRT, AndroidX, XZ for Java) are fetched by Gradle without hash pinning,
 and the desktop app's MAG160 SDK is supplied by each user and runs under the emulator. The
 release key is not protected against a program that already runs with your rights (section 4).

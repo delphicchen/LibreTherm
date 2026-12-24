@@ -23,7 +23,7 @@ https://github.com/user-attachments/assets/e746394e-5896-42d5-a722-6e5bf1a623f8
 
 | | |
 |---|---|
-| 📱 **Android 10 以上**（arm64） | 到 [Releases](https://github.com/delphicchen/LibreTherm/releases) 下載最新的 `android-v…`：<br>• **`LibreTherm-<版本>-arm64.apk`**（約 66 MB）：適用大多數手機。**不確定就下載這個。**<br>• **`LibreTherm-<版本>-arm64-snapdragon.apk`**（約 193 MB）：只適用 **驍龍 8 Gen 2、8 Gen 3、8 Elite、8 Gen 5、8 Elite Gen 5** 手機，多了用 NPU 加速超分和 AI 對齊。 |
+| 📱 **Android 10 以上**（arm64） | 到 [Releases](https://github.com/delphicchen/LibreTherm/releases) 下載最新的 `android-v…`：<br>• **`LibreTherm-<版本>-arm64.apk`**（約 71 MB）：適用大多數手機。**不確定就下載這個。**<br>• **`LibreTherm-<版本>-arm64-snapdragon.apk`**（約 149 MB）：只適用 **驍龍 8 Gen 2、8 Gen 3、8 Elite、8 Gen 5、8 Elite Gen 5** 手機，多了用 NPU 加速超分和 AI 對齊。 |
 | 🖥️ **Windows 10 / 11、Linux**（x64，預覽） | 最新的 `desktop-v…`：Windows 有單一 `.exe` 或免安裝 `.zip`，Linux 有 `.deb` 或 `.tar.gz`——細節見[下方](#️-電腦版windows--linux-預覽)。 |
 
 用 **USB-C OTG 轉接頭**把熱像儀接到手機（電腦直接插），打開 LibreTherm、允許 USB 權限，畫面就出來了。
@@ -77,7 +77,7 @@ https://github.com/user-attachments/assets/e746394e-5896-42d5-a722-6e5bf1a623f8
 | 🔍 **細節增強（DDE）** | 可選的商用熱像儀風格：帶出局部對比與邊緣、平坦區更乾淨 — 只影響畫面，不影響讀值。 |
 | ⚙️ **處理器面板** | 點「加速」標籤：Thermal SR、AI 上色、補幀合成各自選 NPU、GPU 或 CPU，看每個步驟的每幀耗時、幀率和處理器負載，以及整機耗電和電池溫度的圖表。 |
 | 🎞️ **補幀 ×2** | 可選：以熱像溫度場的光流算出中間幀，畫面幀率加倍（Android 13 以上由 GPU 繪製），15 fps 相機的廣域搜尋融合也有 — 只影響畫面；讀值、截圖、錄影都用真實幀。 |
-| 🧠 **多幀 Thermal SR（v8c）** | 因果式多幀超解析（causal burst super-resolution）：手持時的自然微晃讓每幀錯開不到一個像素，目前和前兩幀以次像素精度對齊後，含有單張畫面沒有的真實細節。網路同時拿到時域降噪後的畫面，所以畫面維持乾淨：在 MAG160 實拍錄影上，邊緣比 v7 銳利約 6%。防過衝限制讓它畫不出比周圍實測更熱或更冷的點。所有 256×192 的相機（Tiny 系列、TC001…）有自己較小的 v8c，手機跑不動完整模型時會自動降到 medium。歷次訓練的模型與評估：[`sr_train/MODEL_HISTORY.md`](sr_train/MODEL_HISTORY.md)。 |
+| 🧠 **多幀 Thermal SR（v8c）** | 因果式多幀超解析（causal burst super-resolution）：手持時的自然微晃讓每幀錯開不到一個像素，目前和前兩幀以次像素精度對齊後，含有單張畫面沒有的真實細節。網路同時拿到時域降噪後的畫面，所以畫面維持乾淨：在 MAG160 實拍錄影上，邊緣比 v7 銳利約 6%。防過衝限制讓它畫不出比周圍實測更熱或更冷的點。所有 256×192 的相機（Tiny 系列、TC001…）有自己較小的 v8c，其他不超過 320×240 的相機共用一個 NPU 模型；手機跑不動完整模型時會自動降到 medium。歷次訓練的模型與評估：[`sr_train/MODEL_HISTORY.md`](sr_train/MODEL_HISTORY.md)。 |
 | 🎚️ **發射率可調** | ε 0.10–1.00 自由設定，皮膚、霧面塗漆、木材一鍵套用。 |
 | 🌡️ **°C 或 °F** | 所有溫度可用攝氏或華氏顯示；錄影檔仍存攝氏。 |
 | 🚀 **4× AI 超解析** | 針對熱影像微調的 Real-ESRGAN 模型，透過 **ncnn + Vulkan** 在 GPU 上執行，把 160×120 變成清晰的 640×480。 |

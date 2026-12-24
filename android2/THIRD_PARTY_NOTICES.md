@@ -69,6 +69,11 @@
   `libqc_litert_dispatch.so` (see `pipeline/LiteRtSr.kt`); its LICENSE and
   THIRD_PARTY_NOTICE.txt go into the app's `assets/licenses/`.
 
+## XZ for Java
+- Source: https://tukaani.org/xz/java.html — Maven `org.tukaani:xz` 1.10
+- BSD Zero Clause License (0BSD)
+- Use: unpacks the Snapdragon NPU models (`pipeline/ModelPack.kt`).
+
 ## Qualcomm AI Runtime (QAIRT / QNN) — Snapdragon builds only
 - Qualcomm AI Runtime Community SDK 2.52.0.261104 (https://softwarecenter.qualcomm.com)
 - Copyright Qualcomm Technologies, Inc. — Qualcomm AI Stack License: distributed in object

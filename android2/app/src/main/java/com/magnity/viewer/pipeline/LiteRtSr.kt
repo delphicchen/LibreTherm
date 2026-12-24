@@ -27,7 +27,12 @@ import java.io.File
  * the phone. Snapdragon (stage 2): Qualcomm's libraries come with the app (only when it was
  * built with android2/tools/qnn_prepare.py) and the model was compiled ahead of time for the
  * phone's SoC, `npu/qnn/thermal_sr_<w>x<h>_<fp32|a16w8>_<SOC>.qnn`; a SoC without one gets ncnn.
- * These are deflated in the APK and unpacked the first time they are used ([load]).
+ * These are packed in the APK ([ModelPack]) and unpacked the first time they are used ([load]).
+ *
+ * An NPU file has one fixed input shape. The common cameras' shapes ([NpuCanvas.EXACT]) have their own;
+ * every other frame up to 320×240 runs on the "canvas" files (sr_train/scripts/export_canvas.py,
+ * `thermal_sr_320x240_*.npu`, deflated too): laid in the top left corner, mirrored [NpuCanvas.MIRROR] px
+ * past its other two edges, and cut out of the result ([run]).
  *
  * Compiling for the NPU takes most of a second (test13: 768 ms), so a compiled model is kept
  * for the life of the process, one per frame shape: turning the picture does not compile it
@@ -41,15 +46,22 @@ internal class LiteRtSr private constructor(
     private val outs: List<TensorBuffer>,
     /** The int16 / int8 model's input and output steps; null = the fp32 model. */
     private val scales: Pair<Float, Float>?,
+    /** The network's own frame shape: the camera's, or the canvas. */
+    private val netW: Int,
+    private val netH: Int,
 ) {
+    private var canvas = FloatArray(0)
+    private var canvasW = 0
+    private var canvasH = 0
     /** The int16-activation, int8-weight model (sr_train/scripts/export_qat.py). */
     val int8: Boolean get() = scales != null
     private var inQ = ShortArray(0)
     private var outF = FloatArray(0)
 
-    /** One network run: [nhwc] in (h × w × frames, 0..1), the 4h × 4w output out (valid until
-     *  the next run). */
-    fun run(nhwc: FloatArray): FloatArray {
+    /** One network run on a [w] × [h] frame: [frame] in (h × w × channels, 0..1), the 4h × 4w
+     *  output out (valid until the next run). */
+    fun run(frame: FloatArray, w: Int, h: Int): FloatArray {
+        val nhwc = if (w == netW && h == netH) frame else onCanvas(frame, w, h)
         if (scales != null) {
             if (inQ.size != nhwc.size) inQ = ShortArray(nhwc.size)
             toInt16(nhwc, scales.first, inQ)
@@ -58,11 +70,34 @@ internal class LiteRtSr private constructor(
         val t0 = System.nanoTime()
         model.run(ins, outs)
         NpuClock.add(System.nanoTime() - t0)
-        if (scales == null) return outs[0].readFloat()
+        val ow = w * 4
+        val stride = netW * 4
+        if (scales == null) {
+            val o = outs[0].readFloat()
+            if (w == netW && h == netH) return o
+            if (outF.size != ow * h * 4) outF = FloatArray(ow * h * 4)
+            for (y in 0 until h * 4) o.copyInto(outF, y * ow, y * stride, y * stride + ow)
+            return outF
+        }
         val o = outs[0].readInt16()
-        if (outF.size != o.size) outF = FloatArray(o.size)
-        for (i in o.indices) outF[i] = o[i] * scales.second
+        if (outF.size != ow * h * 4) outF = FloatArray(ow * h * 4)
+        for (y in 0 until h * 4) {
+            val s = y * stride
+            val d = y * ow
+            for (x in 0 until ow) outF[d + x] = o[s + x] * scales.second
+        }
         return outF
+    }
+
+    /** [frame] on the canvas; [NpuCanvas.MIRROR] is past the network's reach, so what lies further out
+     *  (zeros) does not matter. */
+    private fun onCanvas(frame: FloatArray, w: Int, h: Int): FloatArray {
+        val c = frame.size / (w * h)
+        if (canvas.size != netW * netH * c || canvasW != w || canvasH != h) {
+            canvas = FloatArray(netW * netH * c); canvasW = w; canvasH = h
+        }
+        NpuCanvas.lay(frame, w, h, c, canvas, netW, netH)
+        return canvas
     }
 
     private fun close() {
@@ -110,17 +145,23 @@ internal class LiteRtSr private constructor(
 
         fun asset(w: Int, h: Int, tier: SrTier = SrTier.FULL) =
             (if (int8For(tier, w, h)) "a16w8" else "fp32").let { q ->
-                if (vendor == Vendor.QUALCOMM) qnnAsset("${stem(tier, w, h)}_$q")
-                else "$DIR/${stem(tier, w, h)}_$q.tflite"
+                val (nw, nh) = NpuCanvas.net(w, h)
+                if (vendor == Vendor.QUALCOMM) qnnAsset("${stem(tier, nw, nh)}_$q")
+                else "$DIR/${stem(tier, nw, nh)}_$q" + if ((nw to nh) in NpuCanvas.EXACT) ".tflite" else ".npu"
             }
 
         /** The model [name] compiled for this Snapdragon (tools/qnn_prepare.py). */
         fun qnnAsset(name: String) = "$DIR/qnn/${name}_$soc.qnn"
 
+        /** Whether the APK carries the model [asset] (a Snapdragon one: its pack, [ModelPack]). */
+        fun has(ctx: Context, asset: String): Boolean = runCatching {
+            ctx.assets.open(if (asset.endsWith(".qnn")) ModelPack.packOf(asset) else asset).close()
+        }.isSuccess
+
         /** [asset] as a compiled model: mapped straight from the APK, or, for the Snapdragon
-         *  ones (deflated there), from the app's copy of the file. */
+         *  and canvas ones (compressed there), from the app's copy of the file. */
         fun load(ctx: Context, asset: String, opts: CompiledModel.Options, env: Environment?): CompiledModel =
-            if (asset.endsWith(".qnn")) CompiledModel.create(unpacked(ctx, asset).path, opts, env)
+            if (!asset.endsWith(".tflite")) CompiledModel.create(unpacked(ctx, asset).path, opts, env)
             else CompiledModel.create(ctx.assets, asset, opts, env)
 
         /** The app's copy of [asset], made at its first use; one directory per install of the
@@ -135,7 +176,11 @@ internal class LiteRtSr private constructor(
             dir.mkdirs()
             // renamed when complete: an interrupted copy is never taken for the model
             val part = File(dir, f.name + ".part")
-            ctx.assets.open(asset).use { i -> part.outputStream().use { o -> i.copyTo(o) } }
+            part.outputStream().use { o ->
+                if (asset.endsWith(".qnn")) check(ctx.assets.open(ModelPack.packOf(asset)).use { ModelPack.extract(it, f.name, o) }) {
+                    "${f.name} is not in its pack"
+                } else ctx.assets.open(asset).use { it.copyTo(o) }
+            }
             check(part.renameTo(f)) { "cannot unpack ${f.name}" }
             return f
         }
@@ -246,10 +291,11 @@ internal class LiteRtSr private constructor(
                    evenIfSlower: Boolean = false): LiteRtSr? {
             val key = key(tier, w, h)
             val quant = int8For(tier, w, h)
+            val (nw, nh) = NpuCanvas.net(w, h)
             if (key in refused || (key in slower && !evenIfSlower)) return null
             models[key]?.let { return it }
             if (!npuAvailable(ctx)) return null
-            if (runCatching { ctx.assets.open(asset(w, h, tier)).close() }.isFailure) {
+            if (!has(ctx, asset(w, h, tier))) {
                 if (!quant) return null
                 refuse(w, h, tier, "no int8 model")
                 return obtain(ctx, w, h, tier, evenIfSlower)            // the fp32 model
@@ -259,13 +305,13 @@ internal class LiteRtSr private constructor(
             return try {
                 model = load(ctx, asset(w, h, tier), options(), environment(ctx))
                 val name = runCatching {
-                    ctx.assets.open("$DIR/${stem(tier, w, h)}.json").bufferedReader().use { r ->
+                    ctx.assets.open("$DIR/${stem(tier, nw, nh)}.json").bufferedReader().use { r ->
                         org.json.JSONObject(r.readText()).optString("model", "v7")
                     }
                 }.getOrDefault("v7")
-                val sc = if (!quant) null else checkNotNull(int8Scales(ctx, stem(tier, w, h))) { "no int8 scales" }
+                val sc = if (!quant) null else checkNotNull(int8Scales(ctx, stem(tier, nw, nh))) { "no int8 scales" }
                     .let { it.getDouble("args_0").toFloat() to it.getDouble("output_0").toFloat() }
-                LiteRtSr(name, model, model.createInputBuffers(), model.createOutputBuffers(), sc).also {
+                LiteRtSr(name, model, model.createInputBuffers(), model.createOutputBuffers(), sc, nw, nh).also {
                     models[key] = it
                     Log.i(TAG, "Thermal SR $key ($name) compiled for the NPU in %.0f ms".format((System.nanoTime() - t0) / 1e6))
                 }

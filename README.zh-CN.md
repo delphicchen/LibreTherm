@@ -23,7 +23,7 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
 
 | | |
 |---|---|
-| 📱 **Android 10 及以上**（arm64） | 到 [Releases](https://github.com/delphicchen/LibreTherm/releases) 下载最新的 `android-v…`：<br>• **`LibreTherm-<版本>-arm64.apk`**（约 66 MB）：适用大多数手机。**不确定就下载这个。**<br>• **`LibreTherm-<版本>-arm64-snapdragon.apk`**（约 193 MB）：只适用 **骁龙 8 Gen 2、8 Gen 3、8 Elite、8 Gen 5、8 Elite Gen 5** 手机，多了用 NPU 加速超分和 AI 对齐。 |
+| 📱 **Android 10 及以上**（arm64） | 到 [Releases](https://github.com/delphicchen/LibreTherm/releases) 下载最新的 `android-v…`：<br>• **`LibreTherm-<版本>-arm64.apk`**（约 71 MB）：适用大多数手机。**不确定就下载这个。**<br>• **`LibreTherm-<版本>-arm64-snapdragon.apk`**（约 149 MB）：只适用 **骁龙 8 Gen 2、8 Gen 3、8 Elite、8 Gen 5、8 Elite Gen 5** 手机，多了用 NPU 加速超分和 AI 对齐。 |
 | 🖥️ **Windows 10 / 11、Linux**（x64，预览） | 最新的 `desktop-v…`：Windows 有单个 `.exe` 或免安装 `.zip`，Linux 有 `.deb` 或 `.tar.gz`——细节见[下方](#️-电脑版windows--linux-预览)。 |
 
 用 **USB-C OTG 转接头**把热像仪接到手机（电脑直接插），打开 LibreTherm、允许 USB 权限，画面就出来了。
@@ -77,7 +77,7 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
 | 🔍 **细节增强（DDE）** | 可选的商用热像仪风格：带出局部对比与边缘、平坦区更干净 — 只影响画面，不影响读数。 |
 | ⚙️ **处理器面板** | 点「加速」标签：Thermal SR、AI 上色、补帧合成各自选 NPU、GPU 或 CPU，查看每个步骤的每帧耗时、帧率和处理器负载，以及整机功耗和电池温度的图表。 |
 | 🎞️ **补帧 ×2** | 可选：以热像温度场的光流算出中间帧，画面帧率加倍（Android 13 及以上由 GPU 绘制），15 fps 相机的广域搜索融合也有 — 只影响画面；读数、截图、录像都用真实帧。 |
-| 🧠 **多帧 Thermal SR（v8c）** | 因果式多帧超分辨率（causal burst super-resolution）：手持时的自然微晃让每帧错开不到一个像素，当前和前两帧以亚像素精度对齐后，含有单张画面没有的真实细节。网络同时拿到时域降噪后的画面，所以画面保持干净：在 MAG160 实拍录像上，边缘比 v7 锐利约 6%。防过冲限制让它画不出比周围实测更热或更冷的点。所有 256×192 的相机（Tiny 系列、TC001…）有自己较小的 v8c，手机跑不动完整模型时会自动降到 medium。历次训练的模型与评估：[`sr_train/MODEL_HISTORY.md`](sr_train/MODEL_HISTORY.md)。 |
+| 🧠 **多帧 Thermal SR（v8c）** | 因果式多帧超分辨率（causal burst super-resolution）：手持时的自然微晃让每帧错开不到一个像素，当前和前两帧以亚像素精度对齐后，含有单张画面没有的真实细节。网络同时拿到时域降噪后的画面，所以画面保持干净：在 MAG160 实拍录像上，边缘比 v7 锐利约 6%。防过冲限制让它画不出比周围实测更热或更冷的点。所有 256×192 的相机（Tiny 系列、TC001…）有自己较小的 v8c，其他不超过 320×240 的相机共用一个 NPU 模型；手机跑不动完整模型时会自动降到 medium。历次训练的模型与评估：[`sr_train/MODEL_HISTORY.md`](sr_train/MODEL_HISTORY.md)。 |
 | 🎚️ **发射率可调** | ε 0.10–1.00 自由设置，皮肤、哑光涂漆、木材一键套用。 |
 | 🌡️ **°C 或 °F** | 所有温度可用摄氏或华氏显示；录像文件仍存摄氏。 |
 | 🚀 **4× AI 超分辨率** | 针对热成像微调的 Real-ESRGAN 模型，通过 **ncnn + Vulkan** 在 GPU 上运行，把 160×120 变成清晰的 640×480。 |

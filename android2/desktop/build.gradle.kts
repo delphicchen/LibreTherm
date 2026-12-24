@@ -46,6 +46,8 @@ kotlin {
             "com/magnity/**/*Test.kt",
             "com/magnity/viewer/pipeline/FusionCalibration.kt",
             "com/magnity/viewer/pipeline/Measure.kt",
+            "com/magnity/viewer/pipeline/ModelPack.kt",      // the Snapdragon model packs
+            "com/magnity/viewer/pipeline/NpuCanvas.kt",      // which NPU model a frame shape runs on
             "com/magnity/viewer/usb/ThermalMasterProtocol.kt",   // Thermal Master P3 / P1 frames
         )
     }
@@ -70,6 +72,7 @@ dependencies {
     windowsRuntime(compose.desktop.windows_x64)
     windowsRuntime(compose.material3)
     testImplementation(kotlin("test"))
+    testImplementation("org.tukaani:xz:1.10")            // ModelPack.kt, as in the phone app
 }
 
 tasks.test {
