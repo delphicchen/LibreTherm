@@ -8,7 +8,6 @@ import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 /**
  * AI 對齊's net (search32d, [NcnnAlignNet]) with its two encoders on the NPU through LiteRT.
@@ -24,6 +23,9 @@ import kotlin.math.sqrt
  * `npu/qnn/align_30x40_fp32_<SOC>.qnn`. The NPU may run it in fp16: 6e-4 of the shift at
  * most on the phone dumps (fp16 emulated), well inside [MAX_SHIFT_DIFF].
  *
+ * The wide look (a window twice as far out) has its own model of the same weights,
+ * `align_wide_*` (export_align_wide.py); on Snapdragon not compiled yet: the CPU there.
+ *
  * Align thread only (ViewerViewModel), which checks it against ncnn with [compare] before use.
  */
 class LiteRtAlign private constructor(
@@ -31,6 +33,8 @@ class LiteRtAlign private constructor(
     private val k: Consts,
     /** The int16 / int8 model's steps: thermal in, visible in, their features out; null = fp32. */
     private val scales: FloatArray?,
+    /** For the wide look's window ([NcnnAlignNet.WIDE_W] × [NcnnAlignNet.WIDE_H]), else the usual one. */
+    val wide: Boolean,
 ) : AutoCloseable {
     val int8: Boolean get() = scales != null
 
@@ -51,7 +55,7 @@ class LiteRtAlign private constructor(
     private val ins = mapOf(k.tIn to tBuf, k.vIn to vBuf)
     private val outs = mapOf(k.ftOut to ftBuf, k.fvOut to fvBuf)
     private val ts = FloatArray(NcnnAlignNet.T_W * NcnnAlignNet.T_H)
-    private val vs = FloatArray(NcnnAlignNet.V_W * NcnnAlignNet.V_H)
+    private val vs = FloatArray(if (wide) NcnnAlignNet.WIDE_W * NcnnAlignNet.WIDE_H else NcnnAlignNet.V_W * NcnnAlignNet.V_H)
     private var timeMs = 0f
     private var npuMs = 0f
 
@@ -65,8 +69,8 @@ class LiteRtAlign private constructor(
     /** As [NcnnAlignNet.run]: [ddx, ddy, confidence], or null on failure. */
     fun run(tField: FloatArray, vLuma: FloatArray): FloatArray? {
         val t0 = System.nanoTime()
-        standardise(tField, ts)
-        standardise(vLuma, vs)
+        NpuIo.standardise(tField, ts)
+        NpuIo.standardise(vLuma, vs)
         write(tBuf, ts, 0)
         write(vBuf, vs, 1)
         val t1 = System.nanoTime()
@@ -105,8 +109,7 @@ class LiteRtAlign private constructor(
 
     companion object {
         private const val TAG = "MagViewer"
-        private const val NAME = "align_30x40_fp32"
-        private const val STEM = "align_30x40"
+        private fun stem(wide: Boolean) = if (wide) "align_wide" else "align_30x40"
         /** The check against ncnn: shift (footprint fractions) and confidence. fp16 on the NPU
          *  costs 6e-4 / 5e-4 at most; a broken run is off by tenths. */
         private const val MAX_SHIFT_DIFF = 0.005f
@@ -117,26 +120,27 @@ class LiteRtAlign private constructor(
         /** What the app's AI 對齊 made of the NPU, for the AI speed test. */
         @Volatile var verdict = ""
 
-        private fun asset(int8: Boolean) = if (int8) "npu/${STEM}_a16w8.tflite" else if (LiteRtSr.vendor == LiteRtSr.Vendor.QUALCOMM) LiteRtSr.qnnAsset(NAME)
-                              else "npu/$NAME.tflite"
+        private fun asset(int8: Boolean, wide: Boolean) = if (int8) "npu/${stem(wide)}_a16w8.tflite"
+            else if (LiteRtSr.vendor == LiteRtSr.Vendor.QUALCOMM) LiteRtSr.qnnAsset("${stem(wide)}_fp32")
+            else "npu/${stem(wide)}_fp32.tflite"
 
         /** The encoders compiled for this phone's NPU, or null (no NPU, no model, compile failed:
          *  the reason in [why]). Most of a second the first time. */
-        fun open(ctx: Context, int8: Boolean = false, why: (String) -> Unit = {}): LiteRtAlign? {
+        fun open(ctx: Context, int8: Boolean = false, wide: Boolean = false, why: (String) -> Unit = {}): LiteRtAlign? {
             if (int8 && LiteRtSr.vendor == LiteRtSr.Vendor.QUALCOMM) { why("no int8 model for Snapdragon"); return null }
-            if (!LiteRtSr.has(ctx, asset(int8))) {
-                why("no model for this phone (${asset(int8)})"); return null
+            if (!LiteRtSr.has(ctx, asset(int8, wide))) {
+                why("no model for this phone (${asset(int8, wide)})"); return null
             }
             if (!LiteRtSr.npuAvailable(ctx)) { why("no NPU runtime"); return null }
             var model: CompiledModel? = null
             return try {
-                val k = Consts(JSONObject(ctx.assets.open("npu/$NAME.json").bufferedReader().use { it.readText() }))
-                val sc = if (!int8) null else checkNotNull(LiteRtSr.int8Scales(ctx, STEM)) { "no int8 scales" }
+                val k = Consts(JSONObject(ctx.assets.open("npu/${stem(wide)}_fp32.json").bufferedReader().use { it.readText() }))
+                val sc = if (!int8) null else checkNotNull(LiteRtSr.int8Scales(ctx, stem(wide))) { "no int8 scales" }
                     .let { j -> FloatArray(4) { i -> j.getDouble(listOf(k.tIn, k.vIn, k.ftOut, k.fvOut)[i]).toFloat() } }
                 val t0 = System.nanoTime()
-                model = LiteRtSr.load(ctx, asset(int8), LiteRtSr.options(), LiteRtSr.environment(ctx))
-                LiteRtAlign(model, k, sc).also {
-                    Log.i(TAG, "align encoders compiled for the NPU in %.0f ms".format((System.nanoTime() - t0) / 1e6))
+                model = LiteRtSr.load(ctx, asset(int8, wide), LiteRtSr.options(), LiteRtSr.environment(ctx))
+                LiteRtAlign(model, k, sc, wide).also {
+                    Log.i(TAG, "align encoders${if (wide) " (wide)" else ""} compiled for the NPU in %.0f ms".format((System.nanoTime() - t0) / 1e6))
                 }
             } catch (e: Throwable) {
                 runCatching { model?.close() }
@@ -147,14 +151,17 @@ class LiteRtAlign private constructor(
 
         /** A fixed test pair: a smooth pattern in the thermal crop and the same pattern in the
          *  visible window, at its density (2×) and inside its margins — something to match. */
-        private fun testPair(): Pair<FloatArray, FloatArray> {
+        private fun testPair(wide: Boolean): Pair<FloatArray, FloatArray> {
             fun f(x: Float, y: Float) = sin(0.7f * x + 0.3f * y) + cos(0.4f * x - 0.9f * y) + 0.5f * sin(0.23f * x * y / 7f)
             val t = FloatArray(NcnnAlignNet.T_W * NcnnAlignNet.T_H) { i ->
                 f((i % NcnnAlignNet.T_W).toFloat(), (i / NcnnAlignNet.T_W).toFloat())
             }
-            val v = FloatArray(NcnnAlignNet.V_W * NcnnAlignNet.V_H) { i ->
-                // window pixel centre → thermal pixel: 28 / 20 px margins, two per thermal pixel
-                f(((i % NcnnAlignNet.V_W) - 28.5f) / 2f, ((i / NcnnAlignNet.V_W) - 20.5f) / 2f)
+            val w = if (wide) NcnnAlignNet.WIDE_W else NcnnAlignNet.V_W
+            val h = if (wide) NcnnAlignNet.WIDE_H else NcnnAlignNet.V_H
+            val v = FloatArray(w * h) { i ->
+                // window pixel centre → thermal pixel: the footprint is 80 × 60 in the window's
+                // middle (28 / 20 px margins, wide 56 / 40), two per thermal pixel
+                f(((i % w) - (w - 80) / 2 - 0.5f) / 2f, ((i / w) - (h - 60) / 2 - 0.5f) / 2f)
             }
             return t to v
         }
@@ -162,13 +169,13 @@ class LiteRtAlign private constructor(
         /** [npu] against [ncnn] on the test pair: null when it may be used, else why not;
          *  [note] gets the figures either way. Three runs each, the best time of the last two. */
         fun compare(npu: LiteRtAlign, ncnn: NcnnAlignNet, note: (String) -> Unit): String? {
-            val (t, v) = testPair()
+            val (t, v) = testPair(npu.wide)
             var a: FloatArray? = null; var b: FloatArray? = null
             var npuMs = Float.MAX_VALUE; var npuNet = 0f; var cpuMs = Float.MAX_VALUE
             for (i in 0 until 3) {
                 a = npu.run(t, v)?.copyOf()
                 if (i > 0 && a != null && npu.lastMs() < npuMs) { npuMs = npu.lastMs(); npuNet = npu.lastNpuMs() }
-                b = ncnn.run(t, v)?.copyOf()
+                b = ncnn.run(t, v, npu.wide)?.copyOf()
                 if (i > 0 && b != null) cpuMs = minOf(cpuMs, ncnn.lastMs())
             }
             if (a == null) return "no answer from the NPU"
@@ -184,17 +191,6 @@ class LiteRtAlign private constructor(
             }
         }
 
-        /** (x − mean) / sqrt(var + 1e-4), as the net's _std. */
-        private fun standardise(x: FloatArray, out: FloatArray) {
-            var m = 0.0
-            for (a in x) m += a
-            m /= x.size
-            var s = 0.0
-            for (a in x) { val d = a - m; s += d * d }
-            val inv = (1.0 / sqrt(s / x.size + 1e-4)).toFloat()
-            val mf = m.toFloat()
-            for (i in x.indices) out[i] = (x[i] - mf) * inv
-        }
     }
 }
 

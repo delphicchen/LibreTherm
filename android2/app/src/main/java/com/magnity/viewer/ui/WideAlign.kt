@@ -7,6 +7,7 @@ import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_ACQ_CROSS
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_ACQ_STEP
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_C0_MAX
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_C1_MAX
+import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_CALM
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_CONF_ACQ
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_CONF_HI
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_CONF_LO
@@ -33,6 +34,7 @@ import com.magnity.viewer.R
 import com.magnity.viewer.pipeline.Fusion
 import com.magnity.viewer.pipeline.NcnnAlignNet
 import com.magnity.viewer.pipeline.LiteRtAlign
+import com.magnity.viewer.pipeline.NpuIo
 import com.magnity.viewer.pipeline.LiteRtSrProbe
 import com.magnity.viewer.pipeline.NcnnGuidedSr
 import kotlin.math.abs
@@ -115,18 +117,15 @@ internal fun ViewerViewModel.runGuidedBench() {
  * far out, the whole parallax line at once) that points at a distance, and the usual one
  * there, which decides. The existing render() / Thermal SR / frame interp are unaffected.
  *
- * Render thread. The net runs on [alignExec]: this frame uses the answer that came in
- * (if any) and then hands the next crop over, placed with the state that answer left —
- * so each answer is measured against what the loop drew, as when it ran inline.
+ * Render thread. The net runs on [alignExec], beside this frame's upscaler: [alignCollect]
+ * takes its answer before the frame is composed, or the next frame does if it is not in yet.
+ * Each crop is placed with the state the last answer left, so every answer is measured
+ * against what the loop drew, as when it ran inline.
  */
 internal fun ViewerViewModel.alignRender(p: Prepared) {
     if (alignFailed) return
-    alignInFlight?.let { j ->
-        j.frames++
-        if (!alignDone.compareAndSet(j, null)) return        // still running
-        alignInFlight = null
-        if (j.gen == alignGen && j.ok) { alignLast = j; alignApply(j) }
-    }
+    alignInFlight?.let { it.frames++ }
+    if (!alignCollect()) return                              // still running
     // no line to search along (one calibrated distance), or the sliders in use: no wide looks
     val searching = !alignLock && !fusionAligning && alignHasLine()
     val now = System.nanoTime()
@@ -165,15 +164,13 @@ internal fun ViewerViewModel.alignRender(p: Prepared) {
     fun tRow(f: Float) = (f * oh).toInt().coerceIn(0, oh - 1) * ow
     val tXs = axisParts(NcnnAlignNet.T_W) { if (tr) tRow(it) else tCol(it) }
     val tYs = axisParts(NcnnAlignNet.T_H) { if (tr) tCol(it) else tRow(it) }
-    val shown = p.shown; val lo = p.lo
-    boxCells(NcnnAlignNet.T_W, NcnnAlignNet.T_H, j.t, tXs, tYs) { ((shown[it] - lo) / range).coerceIn(0f, 1f) }
+    NpuIo.boxField(p.shown, p.lo, range, tXs, tYs, NcnnAlignNet.T_W, NcnnAlignNet.T_H, j.t)
     // upright (ux, uy) → sensor index: rowPart(uy) + colPart(ux), as uprightLuma
     fun vCol(f: Float) = Fusion.colPart((cropL + f * cropW).toInt().coerceIn(0, uw - 1), rot, lw, lh)
     fun vRow(f: Float) = Fusion.rowPart((cropT + f * cropH).toInt().coerceIn(0, uh - 1), rot, lw, lh)
     val vXs = axisParts(vw) { if (tr) vRow(it) else vCol(it) }
     val vYs = axisParts(vh) { if (tr) vCol(it) else vRow(it) }
-    val luma = fr.data
-    boxCells(vw, vh, j.visible, vXs, vYs) { (luma[it].toInt() and 0xFF) / 255f }
+    NpuIo.boxLuma(fr.data, vXs, vYs, vw, vh, j.visible)
     j.invZ = invZ; j.z = z; j.tr = tr; j.gen = alignGen; j.frames = 0; j.ok = false
     alignNextJob = 1 - alignNextJob
     alignInFlight = j
@@ -181,6 +178,31 @@ internal fun ViewerViewModel.alignRender(p: Prepared) {
         alignExec.execute { alignRun(j) }
     } catch (_: java.util.concurrent.RejectedExecutionException) {
         alignInFlight = null                                 // closing
+    }
+    alignWideOnNpu()
+}
+
+/** Render thread: take the answer of the run in flight, if it is in. False = still running. */
+internal fun ViewerViewModel.alignCollect(): Boolean {
+    val j = alignInFlight ?: return true
+    if (!alignDone.compareAndSet(j, null)) return false
+    alignInFlight = null
+    if (j.gen == alignGen && j.ok) { alignLast = j; alignApply(j) }
+    return true
+}
+
+/** Render thread: get the wide look onto the NPU too, once the usual window runs there and
+ *  the loop has nothing to do (the picture sits still, or nothing matches). */
+private fun ViewerViewModel.alignWideOnNpu() {
+    if (alignWideTried || !alignOnNpu || (alignCalm < ALIGN_CALM && alignLow < ALIGN_IDLE)) return
+    alignWideTried = true
+    runCatching {
+        alignExec.execute {
+            val ctx = getApplication<Application>()
+            val net = alignNet ?: return@execute
+            alignNpuWide = (if (npuInt8) alignNpuCheck(ctx, net, true, wide = true) else null)
+                ?: alignNpuCheck(ctx, net, false, wide = true)
+        }
     }
 }
 
@@ -190,7 +212,13 @@ private fun ViewerViewModel.alignRun(j: AlignJob) {
         val ctx = getApplication<Application>()
         val net = alignNet ?: NcnnAlignNet.open(ctx)?.also { alignNet = it }
         if (net == null) { alignFailed = true; return }
-        if (j.wide) {                    // another input size: not the NPU's model
+        j.npu = false
+        if (j.wide) {                    // another input size: a model of its own
+            alignNpuWide?.let { npu ->
+                val r = runCatching { npu.run(j.t, j.vWide) }.onFailure { Log.e(TAG, "align NPU (wide) failed", it) }.getOrNull()
+                if (r != null) { r.copyInto(j.out); j.ok = true; j.npu = true; j.ms = npu.lastMs(); return }
+                npu.close(); alignNpuWide = null
+            }
             net.run(j.t, j.vWide, wide = true)?.let { it.copyInto(j.out); j.ok = true }
             j.ms = net.lastMs()
             return
@@ -201,7 +229,7 @@ private fun ViewerViewModel.alignRun(j: AlignJob) {
         }
         alignNpu?.let { npu ->
             val r = runCatching { npu.run(j.t, j.v) }.onFailure { Log.e(TAG, "align NPU failed", it) }.getOrNull()
-            if (r != null) { r.copyInto(j.out); j.ok = true; j.ms = npu.lastMs(); return }
+            if (r != null) { r.copyInto(j.out); j.ok = true; j.npu = true; j.ms = npu.lastMs(); return }
             // a failure in use: ncnn from now on (this answer too)
             LiteRtAlign.verdict = "dropped — failed while in use; ncnn since"
             npu.close(); alignNpu = null; alignOnNpu = false
@@ -219,22 +247,23 @@ private fun ViewerViewModel.alignRun(j: AlignJob) {
 /** Align thread: the NPU encoders when this phone has them and they agree with ncnn
  *  ([LiteRtAlign.compare]: same answer, faster), else null; the verdict goes to the AI
  *  speed test. Compiling and the check take about a second, once per process. */
-private fun ViewerViewModel.alignNpuCheck(ctx: Context, net: NcnnAlignNet, int8: Boolean): LiteRtAlign? {
+private fun ViewerViewModel.alignNpuCheck(ctx: Context, net: NcnnAlignNet, int8: Boolean, wide: Boolean = false): LiteRtAlign? {
     var why = ""
-    val npu = LiteRtAlign.open(ctx, int8) { why = it } ?: run {
-        LiteRtAlign.verdict = "not used — $why"; return null
+    val npu = LiteRtAlign.open(ctx, int8, wide) { why = it } ?: run {
+        if (!wide) LiteRtAlign.verdict = "not used — $why"; return null
     }
     var note = ""
     val refused = runCatching { LiteRtAlign.compare(npu, net) { note = it } }.getOrElse { "check failed: ${it.message}" }
     if (refused != null) {
         npu.close()
-        LiteRtAlign.verdict = "not used — $refused ($note)"
-        Log.w(TAG, "align on the NPU: $refused ($note)")
+        if (!wide) LiteRtAlign.verdict = "not used — $refused ($note)"
+        Log.w(TAG, "align${if (wide) " (wide)" else ""} on the NPU: $refused ($note)")
         return null
     }
-    LiteRtAlign.verdict = "in use${if (int8) " (int8)" else ""} — $note"
-    Log.i(TAG, "align on the NPU${if (int8) " (int8)" else ""}: $note")
-    alignOnNpu = true
+    if (wide) LiteRtAlign.verdict += "; wide look: $note"
+    else LiteRtAlign.verdict = "in use${if (int8) " (int8)" else ""} — $note"
+    Log.i(TAG, "align${if (wide) " (wide)" else ""} on the NPU${if (int8) " (int8)" else ""}: $note")
+    if (!wide) alignOnNpu = true
     return npu
 }
 
@@ -283,6 +312,7 @@ private fun ViewerViewModel.alignApply(j: AlignJob) {
     if (f.usable && kk > 1e-6f) {
         // parallax is linear in 1/Z along (kx, ky): that part of the residual is distance
         val du = (px * f.kx + py * f.ky) / kk
+        alignCalm = if (abs(du) * kotlin.math.sqrt(kk) * z < ALIGN_ERR_LO) alignCalm + 1 else 0
         val g = sure * alignGain(abs(du) * kotlin.math.sqrt(kk) * z)
         imgInvZ = (invZ + g * du).coerceIn(0f, IMG_MAX_INVZ)
         // across it: calibration error, c0 + c1·(1/Z) along the normal — NLMS on [1, 1/Z],
@@ -321,20 +351,6 @@ internal fun ViewerViewModel.imageRanging() =
 /** One net axis of n cells, 4 point samples each at (k + 0.5) / 4n: [part] of the
  *  source index there. */
 private inline fun ViewerViewModel.axisParts(n: Int, part: (Float) -> Int) = IntArray(n * 4) { part((it + 0.5f) / (n * 4)) }
-
-/** Box-filter into an nw×nh net input, 4×4 point samples per cell (training: area
- *  resize); sample (i, j) reads source index xs[i] + ys[j]. */
-private inline fun ViewerViewModel.boxCells(nw: Int, nh: Int, out: FloatArray, xs: IntArray, ys: IntArray,
-                            value: (Int) -> Float) {
-    for (ny in 0 until nh) for (nx in 0 until nw) {
-        var s = 0f
-        for (j in 0 until 4) {
-            val y = ys[ny * 4 + j]
-            for (i in 0 until 4) s += value(xs[nx * 4 + i] + y)
-        }
-        out[ny * nw + nx] = s / 16
-    }
-}
 
 /**
  * AI colouring of this frame: the thermal field and the visible frame over the

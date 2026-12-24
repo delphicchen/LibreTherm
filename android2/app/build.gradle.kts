@@ -61,7 +61,7 @@ android {
         // fp32 ones stay as the AI speed test's reference.
         if (file("qnn/jniLibs").exists())
             androidResources.ignoreAssetsPatterns += listOf("model-micro", "thermal_sr_micro_*",
-                "*.npu", "*_a16w8.tflite", "align_30x40_fp32.tflite", "*x192_fp32.tflite", "*x256_fp32.tflite",
+                "*.npu", "*_a16w8.tflite", "align_30x40_fp32.tflite", "align_wide_fp32.tflite", "*x192_fp32.tflite", "*x256_fp32.tflite",
                 "*light_160x120_fp32.tflite", "*light_120x160_fp32.tflite", "thermal_sr_160x120_fp32.tflite", "thermal_sr_120x160_fp32.tflite",
                 "*lite_160x120_fp32.tflite", "*lite_120x160_fp32.tflite")
     }

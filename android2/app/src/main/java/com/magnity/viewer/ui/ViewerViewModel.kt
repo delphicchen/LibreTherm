@@ -185,6 +185,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         /** Nothing found for ALIGN_IDLE answers: from then on one look per ALIGN_IDLE_MS. */
         internal const val ALIGN_IDLE = 24
         internal const val ALIGN_IDLE_MS = 200L
+        /** Quiet answers before the wide look's NPU model is compiled. */
+        internal const val ALIGN_CALM = 30
         /** 2 Hz ticks out of the calibrated range before the align panel opens (1.5 s). */
         internal const val PROMPT_TICKS = 3
         /** Share of the previous smoothed edge map kept per visible frame — kills
@@ -389,7 +391,10 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         npuInt8 = on
         ncnnReload = true
         // the align thread opens its net again, as the first time
-        runCatching { alignExec.execute { alignNpu?.close(); alignNpu = null; alignOnNpu = false; alignNpuTried = false } }
+        runCatching { alignExec.execute {
+            alignNpu?.close(); alignNpu = null; alignOnNpu = false; alignNpuTried = false
+            alignNpuWide?.close(); alignNpuWide = null; alignWideTried = false
+        } }
     }
     /** What the processor menu can offer here; NPU and GPU are looked for when it first opens
      *  ([findSrDevices]), not at start: that loads their runtimes. */
@@ -1036,7 +1041,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         streamGen++
         runCatching { renderExec.execute { anime4k?.close(); ncnn?.close(); guided?.close() } }
         renderExec.shutdown()
-        runCatching { alignExec.execute { alignNet?.close(); alignNet = null; alignNpu?.close(); alignNpu = null } }
+        runCatching { alignExec.execute { alignNet?.close(); alignNet = null; alignNpu?.close(); alignNpu = null; alignNpuWide?.close(); alignNpuWide = null } }
         alignExec.shutdown()
         presentExec.shutdownNow()
         runCatching { sdk.close() }
@@ -1715,6 +1720,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             v8 -> render(p.shown, ow, oh, slo, shi)
             else -> render(p.shown, ow, oh, slo, shi, p.history)
         }
+        // the align net ran beside the upscaler: its answer already counts for this frame
+        if (gd == null && imageRanging()) alignCollect()
         t = lap(ST_UP, t)
         var inset: android.graphics.RectF? = null
         var afWindow: android.graphics.RectF? = null
@@ -2017,6 +2024,12 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
      *  against [alignNet] (which stays loaded to fall back on); tried once per process. */
     internal var alignNpu: LiteRtAlign? = null
     internal var alignNpuTried = false
+    /** The same for the wide look's window. Compiled in a quiet moment ([alignWideOnNpu]) — it
+     *  takes about a second —, the CPU until then. */
+    internal var alignNpuWide: LiteRtAlign? = null
+    @Volatile internal var alignWideTried = false
+    /** Render thread: answers in a row that left the picture where it was. */
+    internal var alignCalm = 0
     /** The answers come from the NPU (Debug overlay, fusion dump). */
     @Volatile internal var alignOnNpu = false
     @Volatile internal var alignFailed = false
@@ -2048,6 +2061,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         val visible get() = if (wide) vWide else v
         val out = FloatArray(3)
         var ok = false
+        /** Ran on the NPU. */
+        var npu = false
         var invZ = 0f; var z = 1f; var tr = false
         /** [alignGen] at submit: an older one's answer is dropped. */
         var gen = 0
