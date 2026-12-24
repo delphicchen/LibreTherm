@@ -86,6 +86,25 @@ class HikFrmiTest {
     }
 
     @Test
+    fun calibratedFrame() {
+        // 2BDF:0102, coding 8: 201,248 B — head 4636 + 4, u16 (°C + 50) × 64, then a YUY2 picture
+        val px = 256 * 192
+        val b = ByteBuffer.allocate(4640 + px * 4).order(ByteOrder.LITTLE_ENDIAN)
+        b.putInt(0, 0x70827773); b.putInt(4, 4636); b.putInt(64, 256); b.putInt(68, 192)
+        for (i in 0 until px) b.putShort(4640 + i * 2, ((20 + 50) * 64).toShort())
+        b.putShort(4640 + (7 * 256 + 5) * 2, 5561)                     // 36.890625 °C
+        val a = b.array()
+        assertEquals(201_248, a.size)
+        assertEquals(a.size, Hik4117Source.calibratedSize(a, 8, px))
+        val m = assertNotNull(Hik4117Source.calibratedTemps(a, a.size, 192, 256))
+        assertEquals(36_891, m[5 * 192 + (191 - 7)])
+        assertEquals(px - 1, m.count { it == 20_000 })
+        assertNull(Hik4117Source.calibratedTemps(a, 200_704, 192, 256))  // cut at the probe's size
+        b.putInt(64, 0); b.putInt(68, 0)                               // the first one after the switch
+        assertNull(Hik4117Source.calibratedTemps(a, a.size, 192, 256))
+    }
+
+    @Test
     fun notATemperatureFrame() {
         assertNull(parse(frame(100, 80, 0, 1, 0, FloatArray(100 * 80) { 20f })))           // wrong size
         assertNull(parse(frame(pw, ph, 0, 1, 0, FloatArray(pw * ph) { Float.NaN })))       // not °C-like
