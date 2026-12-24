@@ -5,6 +5,11 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## Desktop 0.3.11 — 2026-12-25 (preview)
+- **Thermal Master P3 / P1** over USB, live (P3 tested on Windows 11 at ~25 fps; P1 untested). Thanks to Antoled (#89).
+- **Seek Thermal Compact / Compact PRO**, live, approximate °C (Compact tested on Linux; PRO untested). Thanks to CoRfr (#85).
+- **Dark rings around warm objects** in AI SR are fainter (#88), as in the phone's 2.22.
+
 ## 2.22 — 2026-12-24
 - **Blocky, slow Thermal SR on some GPUs** (Snapdragon 765G, *medium*; #93): the old Vulkan engine is now checked
   against the CPU, so one that draws wrong is no longer used, nor allowed to rule out the faster GPU engine.
