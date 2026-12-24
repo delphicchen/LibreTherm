@@ -45,6 +45,8 @@ import java.util.zip.ZipInputStream
  * must draw what ncnn draws and be faster. The normalisation, range guard and palette stay
  * here, and ncnn stays loaded: should the NPU fail on a frame, ncnn takes over for good.
  * Without the NPU, [open]'s `useGpu` tries LiteRT's GPU engine in the same way, before ncnn's Vulkan.
+ * ncnn's Vulkan is itself checked against ncnn on the CPU first ([checkVulkan]): on an Adreno 620
+ * it drew the medium model as blocks, and as the reference it also ruled LiteRT out (issue #93).
  */
 class NcnnUpscaler private constructor() : AutoCloseable {
 
@@ -98,6 +100,9 @@ class NcnnUpscaler private constructor() : AutoCloseable {
          *  off. */
         private const val NPU_MAX_DIFF = 2.5f
         private const val NPU_MAX_TIME_SHARE = 0.9f
+
+        /** Models (file × frame shape) and whether ncnn's Vulkan draws them right on this phone. */
+        private val vulkanOk = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
         init {
             System.loadLibrary("magviewer_ncnn")
@@ -198,12 +203,13 @@ class NcnnUpscaler private constructor() : AutoCloseable {
                 p = any.first; b = any.second; fromFiles = true
             }
             val u = NcnnUpscaler()
-            u.vulkan = useGpu && u.nativeGpuAvailable()
-            u.handle = if (asset == null) {
-                u.nativeInit(p.absolutePath, b.absolutePath, u.vulkan)
-            } else {
-                u.nativeInitAsset(ctx.assets, asset.first, asset.second, u.vulkan)
+            val vkKey = "${asset?.first ?: "${p.absolutePath}:${p.lastModified()}"} ${w}x$h"
+            u.vulkan = useGpu && u.nativeGpuAvailable() && vulkanOk[vkKey] != false
+            val load = { vk: Boolean ->
+                if (asset == null) u.nativeInit(p.absolutePath, b.absolutePath, vk)
+                else u.nativeInitAsset(ctx.assets, asset.first, asset.second, vk)
             }
+            u.handle = load(u.vulkan)
             if (u.handle == 0L) {
                 Log.e(TAG, "ncnn model failed to load")
                 return null
@@ -227,6 +233,7 @@ class NcnnUpscaler private constructor() : AutoCloseable {
             Log.i(TAG, "ncnn model ${w}x$h (${asset?.first ?: p.name}): " +
                 (if (u.frames > 1) "${u.frames}-frame${if (u.iirLead) " aligned+IIR" else if (u.aligned) " aligned" else ""}" else "${u.inChannels}-channel") +
                 " input, ${u.tier.name}")
+            if (u.vulkan && !vulkanOk.containsKey(vkKey)) u.checkVulkan(vkKey, w, h, load)
             if (useNpu && asset != null && u.frames > 1)
                 u.attachLiteRt(ctx, w, h, npuEvenIfSlower, gpu = false)
             if (useGpu && !u.npu && asset != null && u.frames > 1) {
@@ -263,6 +270,41 @@ class NcnnUpscaler private constructor() : AutoCloseable {
     ): Boolean
 
     /**
+     * Once per model and frame shape: ncnn's Vulkan must draw a made-up frame as ncnn's CPU
+     * does (within [NPU_MAX_DIFF]), or this upscaler goes on with the CPU. One CPU frame's
+     * time, plus loading the model again.
+     */
+    private fun checkVulkan(key: String, w: Int, h: Int, load: (Boolean) -> Long) {
+        val vk = handle
+        val cpu = load(false)
+        if (cpu == 0L) return
+        val planes = testFrames(w, h, frames)
+        val lut = IntArray(256) { it }
+        fun draw(on: Long): IntArray? {
+            handle = on
+            return runCatching { render(planes[0], w, h, 0f, 1f, lut, planes.drop(1)); out.copyOf() }.getOrNull()
+        }
+        val ref = draw(cpu)
+        val got = draw(vk)
+        val diff = if (ref == null || got == null) null else levelsApart(got, ref)
+        val ok = ref == null || (diff != null && diff <= NPU_MAX_DIFF)      // no reference: as before
+        vulkanOk[key] = ok
+        val note = diff?.let { "%.2f levels from the CPU".format(it) } ?: "a run failed"
+        Log.i(TAG, "ncnn Vulkan $key: ${if (ok) "ok" else "NOT used"}, $note")
+        if (!ok) LiteRtSr.note("ncnn Vulkan ${tier.name.lowercase()} ${w}x$h", "not used — $note")
+        handle = if (ok) vk else cpu
+        vulkan = ok
+        nativeRelease(if (ok) cpu else vk)
+    }
+
+    /** Mean difference of two grey pictures, 8-bit levels. */
+    private fun levelsApart(a: IntArray, b: IntArray): Float {
+        var sum = 0.0
+        for (i in a.indices) sum += kotlin.math.abs((a[i] and 0xff) - (b[i] and 0xff))
+        return (sum / a.size).toFloat()
+    }
+
+    /**
      * Run on the NPU ([gpu]: LiteRT's GPU engine) from now on if [LiteRtSr] has a model for this frame shape and, the
      * first time in this process, it passes on a made-up frame: within [NPU_MAX_DIFF] of
      * ncnn and at most [NPU_MAX_TIME_SHARE] of its time per frame ([evenIfSlower], picked by
@@ -296,9 +338,7 @@ class NcnnUpscaler private constructor() : AutoCloseable {
             check(lastOnNpu) { "the first run fell back to ncnn" }
             val npuMs = FloatArray(3) { timed() }.sorted()[1]
             check(lastOnNpu) { "a run fell back to ncnn" }
-            var sum = 0.0
-            for (i in ref.indices) sum += kotlin.math.abs((out[i] and 0xff) - (ref[i] and 0xff))
-            val diff = (sum / ref.size).toFloat()
+            val diff = levelsApart(out, ref)
             val note = "%.1f ms vs ncnn %s %.1f ms a frame, %.2f levels apart"
                 .format(npuMs, if (vulkan) "Vulkan" else "CPU", ncnnMs, diff)
             when {

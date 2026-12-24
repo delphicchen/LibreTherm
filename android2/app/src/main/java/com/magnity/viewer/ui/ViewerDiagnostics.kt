@@ -40,6 +40,8 @@ internal fun ViewerViewModel.debugText(): String {
     if (srFrame) {
         sb.append("\n").append(srLabel)
             .append("\nnet %.1f · pre %.1f · post %.1f ms".format(srMs[1], srMs[0], srMs[2]))
+        // engines that failed their check on this phone, and why (issue #93)
+        com.magnity.viewer.pipeline.LiteRtSr.notUsed().forEach { sb.append("\n").append(it.take(90)) }
     }
     interpNote.takeIf { it.isNotEmpty() }?.let { sb.append("\n").append(it) }
     // AI 對齊: where its net runs, its time per answer, how sure the last one was

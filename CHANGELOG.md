@@ -5,6 +5,13 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## 2.22 — 2026-12-24
+- **Blocky, slow Thermal SR on some GPUs** (Snapdragon 765G, *medium*; #93): the old Vulkan engine is now checked
+  against the CPU, so one that draws wrong is no longer used, nor allowed to rule out the faster GPU engine.
+- **Dark rings around warm objects** in Thermal SR are fainter (#88).
+- **New camera, experimental**: Hikvision 256×192 modules with USB id `2BDF:0102` (JS-P20). Protocol from
+  [ht-203u-linux](https://github.com/Krastanov/ht-203u-linux).
+
 ## Desktop 0.3.10 — 2026-12-24 (preview)
 - **AMD graphics**: turning AI SR on no longer crashes the app; they use Vulkan again. Thanks to
   Antoled (#87).

@@ -277,6 +277,12 @@ internal class LiteRtSr private constructor(
         /** What happened with the NPU (and GPU engine) per frame shape, for the AI speed test. */
         val verdicts = LinkedHashMap<String, String>()
 
+        @Synchronized
+        fun notUsed(): List<String> = verdicts.filterValues { it.startsWith("not used") }.map { "${it.key}: ${it.value}" }
+
+        @Synchronized
+        fun note(key: String, verdict: String) { verdicts[key] = verdict }
+
         /** Where LiteRT looks for this phone's NPU runtime (for the speed test's log). */
         var runtimeDir: String? = null
             private set
