@@ -22,7 +22,7 @@ interface ThermalSource {
     val height: Int
     val fps: Int
     /** Short id keeping per-camera settings apart ("mag160", "tiny2c", "tiny1c", "tiny1b",
-     *  "hik4117", "mobir2s", "tm-p3", "tm-p1"). */
+     *  "hik4117", "hik0102", "mobir2s", "tm-p3", "tm-p1"). */
     val kind: String
     /** Thermal lens focal length in native pixels — fusion's starting zoom. */
     val focalPx: Float

@@ -43,6 +43,7 @@ https://github.com/user-attachments/assets/e746394e-5896-42d5-a722-6e5bf1a623f8
 | InfiRay **Tiny1C** / **Tiny1B**（USB） | 256×192 | ✅ 支援（2.9，原廠 IRUVC SDK） | 🧪 即時影像，尚未實機測試 |
 | Topdon **TC001**（USB） | 256×192 | ✅ 當成 Tiny1C 使用（使用者回報，issue #45）——第一次請關掉畫面右上角的「**鏡像**」圖示，之後會記住 | 🧪 即時影像，尚未實機測試 |
 | 海康 **TB-4117-3/S**（USB） | 160×120 | ✅ 支援（2.9）— 新版韌體約 23 fps，舊版 V5.x 約 3 fps | 🧪 沿用手機版協定（libusb），尚未實機測試；Windows 要 WinUSB（Zadig） |
+| 海康 **`2BDF:0102`** 模組（USB）：夜貓 JS-P20；HTI HT-203U、Topdon TC001 Mini 代碼相同 | 256×192 | 🧪 2.22 新增 — JS-P20 實測 25 fps，其他型號未測；發射率用相機自己的設定 | — |
 | 高德智感 **MobIR 2S** / **2T**（USB） | 256×192 | 🧪 實驗性 — 2S 實機可出圖；不控制對焦（原廠 ZM11A SDK） | — 不支援 |
 | Thermal Master **P3** / **P1**（USB） | 256×192 / 160×120 | 🧪 測試版（2.17.16，不需廠商 SDK）——P3 由使用者實機測過；只有高增益（−20…150 °C）；P1 未測試 | 🧪 沿用手機版程式（libusb）——P3 已在 Windows 11 實測（約 25 fps）；P1 未測試；Windows 需要 WinUSB 驅動（原廠電腦軟體會安裝） |
 
@@ -182,6 +183,7 @@ Magnity **MAG-Mx / MAG-Cx** USB 熱像儀（VID `0x833C`）硬體很好，但原
 
 - [@NilsSei](https://github.com/NilsSei)：Topdon TC001 的回報，以及 Tiny1 模組資訊的程式（#45、#47）。
 - [@user-42](https://github.com/user-42)：Thermal Master P3 的移植，並在 P3 上實測（在 Reddit 分享）。
+- Krastanov 的 [ht-203u-linux](https://github.com/Krastanov/ht-203u-linux) — 海康 `2BDF:0102` 的溫度串流協定（CC0）。
 - ferrolho 的 [thermal-master-viewer](https://github.com/ferrolho/thermal-master-viewer) 與 jvdillon 的 [p3-ir-camera](https://github.com/jvdillon/p3-ir-camera)：
   Thermal Master P3 / P1 的 USB 協定（Apache-2.0）。
 - 每一位在 issue、EEVblog、Reddit 回報、測試和討論的人。

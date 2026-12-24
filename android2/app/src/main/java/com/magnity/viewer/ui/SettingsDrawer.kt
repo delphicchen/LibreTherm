@@ -274,7 +274,7 @@ private fun CameraSettings(vm: ViewerViewModel) {
                        enabled = vm.flatField != null && !vm.flatCapturing) { vm.clearFlatField() }
     }
     // the HIK 4117 diagnostic (PLAN_HIK4117.md): always here, its report is asked for
-    if (vm.cameraKind == "hik4117") {
+    if (vm.cameraKind.startsWith("hik")) {
         SettingsItem(stringResource(R.string.hik_test_title), info = stringResource(R.string.hik_test_hint)) {
             SettingsButton(stringResource(if (vm.sdkBusy) R.string.running else R.string.run_hik_test),
                            enabled = vm.connected && !vm.sdkBusy) { vm.runHik4117Test() }

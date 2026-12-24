@@ -48,6 +48,7 @@ permission — you're streaming.
 | InfiRay **Tiny1C** / **Tiny1B** (USB) | 256×192 | ✅ Supported (2.9, vendor IRUVC SDK) | 🧪 Live view, untested on a unit |
 | Topdon **TC001** (USB) | 256×192 | ✅ Works as a Tiny1C (user report, issue #45) — turn **Mirror** (the icon at the picture's top right) off once; it is remembered | 🧪 Live view, untested on a unit |
 | Hikvision **TB-4117-3/S** (USB) | 160×120 | ✅ Supported (2.9) — ~23 fps on newer firmware, ~3 fps on older V5.x | 🧪 The phone's own code over libusb, untested on a unit; Windows needs WinUSB (Zadig) |
+| Hikvision **`2BDF:0102`** modules (USB): JS-P20; HTI HT-203U and Topdon TC001 Mini share the id | 256×192 | 🧪 New in 2.22 — 25 fps on a JS-P20; the others untested. The camera keeps its own ε | — |
 | Guide Sensmart **MobIR 2S** / **2T** (USB) | 256×192 | 🧪 Experimental — picture works on a 2S; no focus control (vendor ZM11A SDK) | — Not planned |
 | Thermal Master **P3** / **P1** (USB) | 256×192 / 160×120 | 🧪 Beta (2.17.16, no vendor SDK) — P3 tested by a user; high gain only (−20…150 °C); P1 untested | 🧪 The phone's own code over libusb — P3 tested on Windows 11 (~25 fps); P1 untested; Windows needs WinUSB (the vendor's PC software installs it) |
 
@@ -202,6 +203,7 @@ What changed in every version: [`CHANGELOG.md`](CHANGELOG.md). Downloads and rel
 
 - [@NilsSei](https://github.com/NilsSei) — the Topdon TC001 report and the Tiny1 module-info code (#45, #47).
 - [@user-42](https://github.com/user-42) — the Thermal Master P3 port, tested on a P3 (shared on Reddit).
+- [ht-203u-linux](https://github.com/Krastanov/ht-203u-linux) by Krastanov — the Hikvision `2BDF:0102` temperature stream (CC0).
 - [thermal-master-viewer](https://github.com/ferrolho/thermal-master-viewer) by ferrolho and [p3-ir-camera](https://github.com/jvdillon/p3-ir-camera) by jvdillon — the
   Thermal Master P3 / P1 USB protocol (Apache-2.0).
 - Everyone who reported, tested and discussed on the issues, EEVblog and Reddit.

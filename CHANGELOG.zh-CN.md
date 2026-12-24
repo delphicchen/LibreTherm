@@ -5,6 +5,13 @@
 完整说明与各版本 APK 都在
 [Releases](https://github.com/delphicchen/LibreTherm/releases)。
 
+## 2.22 — 2026-12-24
+- **部分手机 GPU 的超分画面成块、又很慢**（骁龙 765G 的“中量”；#93）：旧的 Vulkan 引擎现在会先和 CPU 比对，
+  画错就不再使用，也不会再挡下更快的新 GPU 引擎。
+- **热物体旁的暗边**变淡了（#88）。
+- **新相机（实验性）**：USB 代码 `2BDF:0102` 的海康 256×192 模组（夜猫 JS-P20）。协议来自
+  [ht-203u-linux](https://github.com/Krastanov/ht-203u-linux)。
+
 ## 电脑版 0.3.10 — 2026-12-24（预览）
 - **AMD 显卡**：打开 AI 超分不再闪退，改回使用 Vulkan。感谢 Antoled（#87）。
 - **Linux 用 CPU 跑超分**：256×192 相机在 2 或 3 个线程时画面可能出错，已修复。

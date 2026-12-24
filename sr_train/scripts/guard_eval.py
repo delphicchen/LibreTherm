@@ -2,7 +2,8 @@
 """The acceptance numbers with the app's range guard (MagViewer 2.13.2, `ncnn_upscaler.cpp`):
 every output pixel clamped to [min, max] of the current frame's 3×3 input neighbourhood,
 bilinearly upsampled, ± margin — the net may sharpen an edge but cannot draw heat hotter or
-colder than what the sensor read around it. The app runs `b01`; `guard()` below is the Python
+colder than what the sensor read around it. The app runs `b01`
+(after 2.21 with the lower margin at 0.002: sr_core.h); `guard()` below is the Python
 reference of its C++. Each model × guard variant is scored the way PLAN_V6 accepts a model:
 
   PSNR      eval_burst.py's degraded bursts, plain + second-order chain, still + handheld
