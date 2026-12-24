@@ -3,6 +3,8 @@ package com.magnity.viewer.ui
 import com.magnity.viewer.ui.ViewerViewModel.Prepared
 import com.magnity.viewer.ui.ViewerViewModel.AlignJob
 import com.magnity.viewer.ui.ViewerViewModel.Guided
+import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_ACQ_CROSS
+import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_ACQ_STEP
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_C0_MAX
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_C1_MAX
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_CONF_ACQ
@@ -10,10 +12,12 @@ import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_CONF_HI
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_CONF_LO
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_DECAY
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_GAIN
-import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_LADDER
+import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_IDLE
+import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_IDLE_MS
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_LOST
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_OFF_GAIN
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_SCAN
+import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_WIDE_INVZ
 import com.magnity.viewer.ui.ViewerViewModel.Companion.IMG_MAX_INVZ
 import com.magnity.viewer.ui.ViewerViewModel.Companion.STAGE_EMA
 import com.magnity.viewer.ui.ViewerViewModel.Companion.TAG
@@ -45,6 +49,9 @@ private fun ViewerViewModel.alignNormal(): Pair<Float, Float> {
     val l = kotlin.math.sqrt(kk)
     return -f.ky / l to f.kx / l
 }
+
+private fun ViewerViewModel.alignHasLine() =
+    calibFit.usable && calibFit.kx * calibFit.kx + calibFit.ky * calibFit.ky > 1e-6f
 
 /** The AI 對齊 correction added to the calibration's registration at [invZ]. */
 internal fun ViewerViewModel.alignOffXAt(invZ: Float) = alignOffX + alignNormal().first * (alignC0 + alignC1 * invZ)
@@ -102,7 +109,9 @@ internal fun ViewerViewModel.runGuidedBench() {
  * search window around where the overlay is drawn now, turns what is still off into
  * registration units and splits it: along the calibration's parallax line it moves
  * [imgInvZ] (the distance), across it [alignC0] + [alignC1]·(1/Z); gain by confidence.
- * The existing render() / Thermal SR / frame interp are unaffected.
+ * Without a lock it takes two looks in turn: a wide one (the same net on a window twice as
+ * far out, the whole parallax line at once) that points at a distance, and the usual one
+ * there, which decides. The existing render() / Thermal SR / frame interp are unaffected.
  *
  * Render thread. The net runs on [alignExec]: this frame uses the answer that came in
  * (if any) and then hands the next crop over, placed with the state that answer left —
@@ -116,13 +125,20 @@ internal fun ViewerViewModel.alignRender(p: Prepared) {
         alignInFlight = null
         if (j.gen == alignGen && j.ok) { alignLast = j; alignApply(j) }
     }
+    // no line to search along (one calibrated distance), or the sliders in use: no wide looks
+    val searching = !alignLock && !fusionAligning && alignHasLine()
+    val now = System.nanoTime()
+    if (searching && alignLow >= ALIGN_IDLE && now - alignLookNs < ALIGN_IDLE_MS * 1_000_000L) return
     val fr = rgbCamera.nearest(p.t0 - wideAiLagMs * 1_000_000L) ?: return
+    alignLookNs = now
     val j = alignJobs[alignNextJob]
+    j.wide = searching && alignProbe == null
     // closed loop: the crop sits where the overlay is drawn (image distance + off-line
     // offset), so the net measures what is still off — near zero, where it is sharpest.
-    // While nothing matches it sits at a probe distance instead (see the scan below);
-    // never nearer than IMG_MAX_INVZ — a focus reading of ~10 cm put it off the frame (test9)
-    val invZ = (alignProbe ?: currentInvZ()).coerceIn(0f, IMG_MAX_INVZ)
+    // Without a lock it sits where the wide look pointed; never nearer than IMG_MAX_INVZ —
+    // a focus reading of ~10 cm put it off the frame (test9)
+    val invZ = (if (j.wide) ALIGN_WIDE_INVZ else alignProbe.takeIf { searching } ?: currentInvZ())
+        .coerceIn(0f, IMG_MAX_INVZ)
     val reg = registration(invZ).let { it.copy(dx = it.dx + alignOffXAt(invZ), dy = it.dy + alignOffYAt(invZ)) }
     val rot = fusionRotation
     val lw = fr.width; val lh = fr.height
@@ -132,8 +148,11 @@ internal fun ViewerViewModel.alignRender(p: Prepared) {
     // the net is landscape: a portrait frame goes in transposed (net x = upright y)
     val tr = p.oh > p.ow
     // its visible input is a search window: the footprint grown by the net's margins
-    val mx = if (tr) NcnnAlignNet.MARGIN_Y else NcnnAlignNet.MARGIN_X
-    val my = if (tr) NcnnAlignNet.MARGIN_X else NcnnAlignNet.MARGIN_Y
+    val vw = if (j.wide) NcnnAlignNet.WIDE_W else NcnnAlignNet.V_W
+    val vh = if (j.wide) NcnnAlignNet.WIDE_H else NcnnAlignNet.V_H
+    val mnx = if (j.wide) NcnnAlignNet.WIDE_MARGIN_X else NcnnAlignNet.MARGIN_X
+    val mny = if (j.wide) NcnnAlignNet.WIDE_MARGIN_Y else NcnnAlignNet.MARGIN_Y
+    val mx = if (tr) mny else mnx; val my = if (tr) mnx else mny
     val cropW = uw / z * (1 + 2 * mx); val cropH = uh / z * (1 + 2 * my)
     val cropL = (0.5f + reg.dx) * uw - cropW / 2; val cropT = (0.5f + reg.dy) * uh - cropH / 2
     val range = (p.hi - p.lo).coerceAtLeast(0.01f)
@@ -149,10 +168,10 @@ internal fun ViewerViewModel.alignRender(p: Prepared) {
     // upright (ux, uy) → sensor index: rowPart(uy) + colPart(ux), as uprightLuma
     fun vCol(f: Float) = Fusion.colPart((cropL + f * cropW).toInt().coerceIn(0, uw - 1), rot, lw, lh)
     fun vRow(f: Float) = Fusion.rowPart((cropT + f * cropH).toInt().coerceIn(0, uh - 1), rot, lw, lh)
-    val vXs = axisParts(NcnnAlignNet.V_W) { if (tr) vRow(it) else vCol(it) }
-    val vYs = axisParts(NcnnAlignNet.V_H) { if (tr) vCol(it) else vRow(it) }
+    val vXs = axisParts(vw) { if (tr) vRow(it) else vCol(it) }
+    val vYs = axisParts(vh) { if (tr) vCol(it) else vRow(it) }
     val luma = fr.data
-    boxCells(NcnnAlignNet.V_W, NcnnAlignNet.V_H, j.v, vXs, vYs) { (luma[it].toInt() and 0xFF) / 255f }
+    boxCells(vw, vh, j.visible, vXs, vYs) { (luma[it].toInt() and 0xFF) / 255f }
     j.invZ = invZ; j.z = z; j.tr = tr; j.gen = alignGen; j.frames = 0; j.ok = false
     alignNextJob = 1 - alignNextJob
     alignInFlight = j
@@ -169,6 +188,11 @@ private fun ViewerViewModel.alignRun(j: AlignJob) {
         val ctx = getApplication<Application>()
         val net = alignNet ?: NcnnAlignNet.open(ctx)?.also { alignNet = it }
         if (net == null) { alignFailed = true; return }
+        if (j.wide) {                    // another input size: not the NPU's model
+            net.run(j.t, j.vWide, wide = true)?.let { it.copyInto(j.out); j.ok = true }
+            j.ms = net.lastMs()
+            return
+        }
         if (!alignNpuTried) {
             alignNpuTried = true
             alignNpu = (if (npuInt8) alignNpuCheck(ctx, net, true) else null) ?: alignNpuCheck(ctx, net, false)
@@ -220,23 +244,34 @@ private fun ViewerViewModel.alignApply(j: AlignJob) {
     val invZ = j.invZ; val z = j.z; val tr = j.tr
     // net: where thermal content sits from the footprint, in footprint fractions of its
     // own axes; the footprint is 1/zoom of the visible frame → registration moves pred / zoom
-    val lim = 0.4f
+    val lim = if (j.wide) 0.8f else 0.4f
     val px = (if (tr) pred[1] else pred[0]).coerceIn(-lim, lim) / z
     val py = (if (tr) pred[0] else pred[1]).coerceIn(-lim, lim) / z
     val c = pred[2]
     alignPred[0] = px; alignPred[1] = py; alignTransposed = tr; alignConf = c
     if (fusionAligning) return                     // the sliders rule while aligning
-    // nothing matched: hold what is drawn, and look at other distances in turn — the
-    // focus reading the loop starts from can be far off. Long enough → the source's again
-    // a lock is taken only from ALIGN_CONF_ACQ (a wrong match reaches ~0.27) and kept
-    // down to ALIGN_CONF_LO; while nothing matches the cross-line correction fades
+    // no lock yet: the wide look only points at a distance, the usual window there decides
+    if (!alignLock && alignHasLine()) {
+        val f = calibFit
+        val (nx, ny) = alignNormal()
+        val du = (px * f.kx + py * f.ky) / (f.kx * f.kx + f.ky * f.ky)
+        val near = abs(px * nx + py * ny) <= ALIGN_ACQ_CROSS
+        if (j.wide) {
+            alignMissed()
+            if (near) alignProbe = (invZ + du).coerceIn(0f, IMG_MAX_INVZ)
+            return
+        }
+        alignProbe = null
+        if (c < ALIGN_CONF_ACQ || !near || abs(du) > ALIGN_ACQ_STEP) { alignMissed(); return }
+        alignLow = 0; alignLock = true
+        imgInvZ = (invZ + du).coerceIn(0f, IMG_MAX_INVZ)
+        return
+    }
+    // nothing matched: hold what is drawn; long enough → the distance source's again. A
+    // lock is kept down to ALIGN_CONF_LO; while nothing matches the cross-line correction fades
     if (c < (if (alignLock) ALIGN_CONF_LO else ALIGN_CONF_ACQ)) {
-        if (++alignLow >= ALIGN_LOST) imgInvZ = null
+        alignMissed()
         if (alignLow >= ALIGN_SCAN) alignLock = false
-        if (alignLow % ALIGN_SCAN == 0)
-            alignProbe = ALIGN_LADDER[(alignLow / ALIGN_SCAN - 1) % ALIGN_LADDER.size]
-        alignC0 *= ALIGN_DECAY; alignC1 *= ALIGN_DECAY
-        alignOffX *= ALIGN_DECAY; alignOffY *= ALIGN_DECAY
         return
     }
     alignLow = 0; alignProbe = null; alignLock = true
@@ -260,6 +295,13 @@ private fun ViewerViewModel.alignApply(j: AlignJob) {
         alignOffX = (alignOffX + g * px).coerceIn(-lim / z, lim / z)
         alignOffY = (alignOffY + g * py).coerceIn(-lim / z, lim / z)
     }
+}
+
+/** Render thread: an answer that matched nothing (or a wide look, which does not decide). */
+private fun ViewerViewModel.alignMissed() {
+    if (++alignLow >= ALIGN_LOST) imgInvZ = null
+    alignC0 *= ALIGN_DECAY; alignC1 *= ALIGN_DECAY
+    alignOffX *= ALIGN_DECAY; alignOffY *= ALIGN_DECAY
 }
 
 /** AI 對齊 in wide search: the net's distance replaces the distance source once locked. */

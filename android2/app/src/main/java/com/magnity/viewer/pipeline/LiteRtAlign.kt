@@ -99,7 +99,7 @@ class LiteRtAlign private constructor(
         runCatching { model.close() }
     }
 
-    /** ncnn_align_net.cpp: L2-normalise, correlate, softmax, soft-argmax → [out] (3). */
+    /** align_match.h: L2-normalise, correlate, softmax, the shift around its peak → [out] (3). */
     private external fun nativeMatch(ft: FloatArray, fv: FloatArray, fh: Int, fw: Int, ry: Int, rx: Int,
                                      c: Int, temp: Float, out: FloatArray): Boolean
 

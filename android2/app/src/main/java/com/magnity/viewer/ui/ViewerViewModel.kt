@@ -144,21 +144,25 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         internal const val FUSED_PROVIDER = "fused"
         /** AUTO 1/Z smoothing factor per thermal frame (~0.3 s time constant). */
         internal const val AUTO_INVZ_ALPHA = 0.15f
-        /** AI 對齊 loop gain per frame at full confidence (the net's slope ≈ −0.9: ~10 frames). */
+        /** AI 對齊 loop gain per frame at full confidence (~10 frames). */
         internal const val ALIGN_GAIN = 0.3f
         /** Gain across the parallax line: calibration error does not move with the scene. */
         internal const val ALIGN_OFF_GAIN = 0.05f
         /** Confidence (softmax peak over 165 shifts): below LO no update, full gain from HI,
-         *  and a lock is only taken from ACQ. search32d on the phone dumps: a blank visible
-         *  ≤ 0.09, another burst's visible (a wrong match) median 0.18, max 0.27; matched
-         *  scenes 0.5–0.8. 2.16 updated from 0.05, so close-up false matches (0.07–0.10)
-         *  drove the distance to the 0.4 m limit; a probe at ∞ in a close-up found the
-         *  background at ~0.2 (fusion_train/scripts/sim_ranging.py). */
+         *  and a lock is only taken from ACQ. search32d on the phone dumps: matched scenes
+         *  0.3–0.8, a wrong visible p99 ~0.45 — so a lock also needs to be close to the
+         *  parallax line (ALIGN_ACQ_*): 1 wrong lock in 612, right scenes in 2 answers
+         *  (fusion_train/scripts/sim_twostage.py). 2.16 updated from 0.05, so close-up false
+         *  matches (0.07–0.10) drove the distance to the 0.4 m limit. */
         internal const val ALIGN_CONF_LO = 0.2f
         internal const val ALIGN_CONF_HI = 0.45f
-        internal const val ALIGN_CONF_ACQ = 0.4f
+        internal const val ALIGN_CONF_ACQ = 0.35f
+        /** Taking a lock: at most this far across the parallax line (visible-frame fraction),
+         *  and the second look this close along it (m⁻¹) to where the wide one pointed. */
+        internal const val ALIGN_ACQ_CROSS = 0.04f
+        internal const val ALIGN_ACQ_STEP = 0.25f
         /** Answers in a row below ALIGN_CONF_LO (~5 s) before the image distance is dropped. */
-        internal const val ALIGN_LOST = 65
+        internal const val ALIGN_LOST = 40
         /** Image ranging: nearest 0.4 m — nearer, the thermal footprint leaves the visible
          *  frame (MAG160 on the 14T Pro). */
         internal const val IMG_MAX_INVZ = 2.5f
@@ -167,12 +171,15 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
          *  line grows as the object comes closer — 2.16's fixed ±0.05 ran out close up. */
         internal const val ALIGN_C0_MAX = 0.05f
         internal const val ALIGN_C1_MAX = 0.04f
-        /** Per unmatched answer, the cross-line correction fades (half in ~65 answers, ~5 s). */
+        /** Per unmatched answer, the cross-line correction fades (half in ~65 answers). */
         internal const val ALIGN_DECAY = 0.989f
-        /** Unmatched answers per probe step, and the 1/Z the probe steps through: the net
-         *  sees ±1.6 m⁻¹ around where it looks, so 0.8 apart leaves no gap. */
+        /** Unmatched answers before the lock is given up. */
         internal const val ALIGN_SCAN = 8
-        internal val ALIGN_LADDER = floatArrayOf(0f, 0.8f, 1.6f, 2.4f)
+        /** The wide look is centred here (1/Z): its ±0.7 of the footprint covers 0…2.5 m⁻¹. */
+        internal const val ALIGN_WIDE_INVZ = 1.2f
+        /** Nothing found for ALIGN_IDLE answers: from then on one look per ALIGN_IDLE_MS. */
+        internal const val ALIGN_IDLE = 24
+        internal const val ALIGN_IDLE_MS = 200L
         /** 2 Hz ticks out of the calibrated range before the align panel opens (1.5 s). */
         internal const val PROMPT_TICKS = 3
         /** Share of the previous smoothed edge map kept per visible frame — kills
@@ -2018,8 +2025,11 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
      *  [ALIGN_SCAN] unmatched answers. */
     internal var alignLock = false
 
-    /** Where the net looks while nothing matches (1/Z off [ALIGN_LADDER]); null = at the overlay. */
+    /** Without a lock: the 1/Z the last wide look pointed at, for the usual window to confirm;
+     *  null = take a wide look next. */
     internal var alignProbe: Float? = null
+    /** When the last look was submitted (elapsed ns), for [ALIGN_IDLE_MS]. */
+    internal var alignLookNs = 0L
 
     /** One run of the align net: its inputs, the 1/Z and geometry its crop was placed
      *  with, its answer. Two, used in turn: one on [alignExec], the other the last answer
@@ -2027,6 +2037,10 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     internal class AlignJob {
         val t = FloatArray(NcnnAlignNet.T_W * NcnnAlignNet.T_H)
         val v = FloatArray(NcnnAlignNet.V_W * NcnnAlignNet.V_H)
+        /** The wide look's window, and whether this run was one (else [v]). */
+        val vWide by lazy { FloatArray(NcnnAlignNet.WIDE_W * NcnnAlignNet.WIDE_H) }
+        var wide = false
+        val visible get() = if (wide) vWide else v
         val out = FloatArray(3)
         var ok = false
         var invZ = 0f; var z = 1f; var tr = false

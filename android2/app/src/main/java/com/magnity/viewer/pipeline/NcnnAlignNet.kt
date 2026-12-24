@@ -40,6 +40,12 @@ class NcnnAlignNet private constructor() : AutoCloseable {
         /** How far the visible window reaches past the footprint on each side, in
          *  footprint fractions, along the net's x / y: 7/20, 5/15 feature cells. */
         const val MARGIN_X = 0.35f; const val MARGIN_Y = 1f / 3
+        /** The wide look, while nothing is locked: the same net on a bigger window, 14/20 and
+         *  10/15 cells past the footprint (the encoders are convolutions — any size runs). */
+        const val WIDE_W = 192; const val WIDE_H = 140
+        const val WIDE_MARGIN_X = 0.7f; const val WIDE_MARGIN_Y = 2f / 3
+        /** SearchAlignNet's softmax temperature (search32d; `temp` in assets/npu/align_30x40_fp32.json). */
+        private const val TEMP = 39.03965f
 
         init { System.loadLibrary("magviewer_ncnn") }
 
@@ -55,12 +61,12 @@ class NcnnAlignNet private constructor() : AutoCloseable {
         fun open(ctx: Context): NcnnAlignNet? {
             val a = NcnnAlignNet()
             val dir = modelDir(ctx)
-            val fromFiles = File(dir, PARAM).isFile && File(dir, BIN).isFile
-            val ok = if (fromFiles)
+            // an imported net of another kind (no pair of feature maps) does not load
+            val fromFiles = File(dir, PARAM).isFile && File(dir, BIN).isFile &&
                 a.nativeInitFile(File(dir, PARAM).absolutePath, File(dir, BIN).absolutePath)
-            else
-                a.nativeInitAsset(ctx.assets, "$DIR/$PARAM", "$DIR/$BIN")
-            if (!ok) { a.close(); Log.w(TAG, "NcnnAlignNet: failed to load"); return null }
+            if (!fromFiles && !a.nativeInitAsset(ctx.assets, "$DIR/$PARAM", "$DIR/$BIN")) {
+                a.close(); Log.w(TAG, "NcnnAlignNet: failed to load"); return null
+            }
             Log.i(TAG, "NcnnAlignNet: loaded (${if (fromFiles) "files" else "assets"})")
             return a
         }
@@ -69,12 +75,12 @@ class NcnnAlignNet private constructor() : AutoCloseable {
     /**
      * Run the network.
      * @param tField  thermal, [T_H × T_W] floats
-     * @param vLuma   visible crop luma, [V_H × V_W] floats
+     * @param vLuma   visible crop luma, [V_H × V_W] floats; [wide]: [WIDE_H × WIDE_W]
      * @return [ddx, ddy, confidence] (footprint fractions, softmax peak), or null on failure
      */
-    fun run(tField: FloatArray, vLuma: FloatArray): FloatArray? {
+    fun run(tField: FloatArray, vLuma: FloatArray, wide: Boolean = false): FloatArray? {
         val t0 = System.nanoTime()
-        val ok = nativeRun(tField, T_W, T_H, vLuma, V_W, V_H, lastOut)
+        val ok = nativeRun(tField, T_W, T_H, vLuma, if (wide) WIDE_W else V_W, if (wide) WIDE_H else V_H, TEMP, lastOut)
         timeMs = (System.nanoTime() - t0) / 1e6f
         return if (ok) lastOut else null
     }
@@ -87,6 +93,6 @@ class NcnnAlignNet private constructor() : AutoCloseable {
                                          paramName: String, binName: String): Boolean
     private external fun nativeRun(tField: FloatArray, tW: Int, tH: Int,
                                    vLuma: FloatArray, vW: Int, vH: Int,
-                                   out: FloatArray): Boolean
+                                   temp: Float, out: FloatArray): Boolean
     private external fun nativeClose()
 }

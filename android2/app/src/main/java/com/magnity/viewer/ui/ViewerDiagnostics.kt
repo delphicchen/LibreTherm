@@ -46,7 +46,7 @@ internal fun ViewerViewModel.debugText(): String {
     interpNote.takeIf { it.isNotEmpty() }?.let { sb.append("\n").append(it) }
     // AI 對齊: where its net runs, its time per answer, how sure the last one was
     if (wideAiAlign) alignLast?.let { j ->
-        sb.append("\nalign ${if (alignOnNpu) "NPU" else "CPU"} %.1f ms · conf %.2f${if (alignLock) " · lock" else ""}"
+        sb.append("\nalign ${if (j.wide) "wide CPU" else if (alignOnNpu) "NPU" else "CPU"} %.1f ms · conf %.2f${if (alignLock) " · lock" else ""}"
             .format(j.ms, alignConf))
     }
     sb.append("\n").append(systemLoad.text())

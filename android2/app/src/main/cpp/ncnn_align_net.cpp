@@ -2,9 +2,11 @@
 // to add on top of FusionCalibration so the existing SR pipeline runs unchanged.
 //
 // in0  thermal frame, 30×40
-// in1  visible search window around the calibrated footprint, 100×136 (sizes come from
-//      NcnnAlignNet.kt: T_W/T_H, V_W/V_H)
+// in1  visible search window around the calibrated footprint, 100×136, or the wide look's
+//      140×192 (sizes come from NcnnAlignNet.kt)
 // out  3 floats: [ddx, ddy, confidence] — footprint fractions, softmax peak
+// The graph is run up to its two normalised feature maps (convolutions: any window size);
+// the match itself is align_match.h, as after the NPU's encoders.
 
 #include <android/asset_manager.h>
 #include <android/asset_manager_jni.h>
@@ -17,6 +19,8 @@
 #include <string>
 #include <vector>
 
+#include "align_match.h"
+#include "layer.h"
 #include "net.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO,  "MagViewerAlign", __VA_ARGS__)
@@ -26,9 +30,30 @@ namespace {
 
 struct AlignSession {
     ncnn::Net net;
+    int ft = -1, fv = -1;          // blobs: thermal / visible features, normalised
 };
 
-// the soft-argmax over 165 displacements is too touchy for fp16; the net costs ~nothing
+// the two Normalize layers' outputs, thermal first (the order of SearchAlignNet.forward)
+bool findFeatures(AlignSession& s) {
+    for (const ncnn::Layer* l : s.net.layers()) {
+        if (l->type != "Normalize" || l->tops.empty()) continue;
+        if (s.ft < 0) s.ft = l->tops[0];
+        else if (s.fv < 0) s.fv = l->tops[0];
+        else return false;
+    }
+    return s.fv >= 0;
+}
+
+// ncnn's c planes of h×w → channels last
+void channelsLast(const ncnn::Mat& m, std::vector<float>& out) {
+    out.resize(size_t(m.w) * m.h * m.c);
+    for (int k = 0; k < m.c; k++) {
+        const float* p = m.channel(k);
+        for (int i = 0; i < m.w * m.h; i++) out[size_t(i) * m.c + k] = p[i];
+    }
+}
+
+// the soft-argmax is too touchy for fp16; the net costs ~nothing
 void fp32(ncnn::Option& o) {
     o.use_fp16_packed = false;
     o.use_fp16_storage = false;
@@ -55,6 +80,7 @@ Java_com_magnity_viewer_pipeline_NcnnAlignNet_nativeInitFile(
     env->ReleaseStringUTFChars(jParamPath, p);
     env->ReleaseStringUTFChars(jBinPath,   b);
     if (rp || rb) { LOGE("load_param/model failed %d/%d", rp, rb); delete s; return JNI_FALSE; }
+    if (!findFeatures(*s)) { LOGE("not a search align net"); delete s; return JNI_FALSE; }
     auto* f = reinterpret_cast<jfieldID>(env->GetFieldID(env->GetObjectClass(thiz), "handle", "J"));
     env->SetLongField(thiz, f, (jlong)s);
     LOGI("loaded from files");
@@ -78,6 +104,7 @@ Java_com_magnity_viewer_pipeline_NcnnAlignNet_nativeInitAsset(
     env->ReleaseStringUTFChars(jParamName, p);
     env->ReleaseStringUTFChars(jBinName,   b);
     if (rp || rb) { LOGE("asset load failed %d/%d", rp, rb); delete s; return JNI_FALSE; }
+    if (!findFeatures(*s)) { LOGE("not a search align net"); delete s; return JNI_FALSE; }
     auto* f = reinterpret_cast<jfieldID>(env->GetFieldID(env->GetObjectClass(thiz), "handle", "J"));
     env->SetLongField(thiz, f, (jlong)s);
     LOGI("loaded from assets");
@@ -90,7 +117,7 @@ Java_com_magnity_viewer_pipeline_NcnnAlignNet_nativeRun(
         JNIEnv* env, jobject thiz,
         jfloatArray jTField, jint tW, jint tH,
         jfloatArray jVLuma, jint vW, jint vH,
-        jfloatArray jOut) {
+        jfloat temp, jfloatArray jOut) {
     auto* f = reinterpret_cast<jfieldID>(env->GetFieldID(env->GetObjectClass(thiz), "handle", "J"));
     auto* s = reinterpret_cast<AlignSession*>(env->GetLongField(thiz, f));
     if (!s) return JNI_FALSE;
@@ -112,25 +139,28 @@ Java_com_magnity_viewer_pipeline_NcnnAlignNet_nativeRun(
     ex.input("in0", inT);
     ex.input("in1", inV);
 
-    ncnn::Mat outMat;
-    int rc = ex.extract("out0", outMat);
+    ncnn::Mat mt, mv;
+    int rc = ex.extract(s->ft, mt);
+    if (rc == 0) rc = ex.extract(s->fv, mv);
 
     env->ReleaseFloatArrayElements(jTField, tData, JNI_ABORT);
     env->ReleaseFloatArrayElements(jVLuma,  vData, JNI_ABORT);
 
-    if (rc != 0 || outMat.total() < 2) { LOGE("extract failed %d", rc); return JNI_FALSE; }
-
-    // third: the match confidence (softmax peak); a net without one counts as sure
-    jfloat out[3] = { outMat[0], outMat[1], outMat.total() >= 3 ? outMat[2] : 1.f };
+    if (rc != 0 || mt.c != mv.c || mv.w < mt.w || mv.h < mt.h || (mv.w - mt.w) % 2 || (mv.h - mt.h) % 2) {
+        LOGE("extract failed %d", rc);
+        return JNI_FALSE;
+    }
+    std::vector<float> ft, fv;
+    channelsLast(mt, ft);
+    channelsLast(mv, fv);
+    jfloat out[3];
+    if (!alignMatch(ft, fv, mt.h, mt.w, (mv.h - mt.h) / 2, (mv.w - mt.w) / 2, mt.c, temp, out)) return JNI_FALSE;
     env->SetFloatArrayRegion(jOut, 0, 3, out);
     return JNI_TRUE;
 }
 
 // ── LiteRtAlign: the match after the NPU's encoders ──────────────────────────
-// ft (fh, fw, c) and fv (fh+2ry, fw+2rx, c), channels last, not normalised. As
-// SearchAlignNet.forward after its encoders: L2-normalise every cell, at each of the
-// (2ry+1)(2rx+1) shifts the mean over the fh×fw cells of ft·fv, × temp, softmax;
-// out = [Σp·dx/fw, Σp·dy/fh, max p]. ~3 M MACs.
+// ft (fh, fw, c) and fv (fh+2ry, fw+2rx, c), channels last, not normalised.
 JNIEXPORT jboolean JNICALL
 Java_com_magnity_viewer_pipeline_LiteRtAlign_nativeMatch(
         JNIEnv* env, jobject /*thiz*/,
@@ -146,44 +176,8 @@ Java_com_magnity_viewer_pipeline_LiteRtAlign_nativeMatch(
     std::vector<float> ft(fh * fw * c), fv(vh * vw * c);
     env->GetFloatArrayRegion(jFt, 0, fh * fw * c, ft.data());
     env->GetFloatArrayRegion(jFv, 0, vh * vw * c, fv.data());
-    auto norm = [c](std::vector<float>& f) {
-        for (size_t o = 0; o < f.size(); o += c) {
-            float s = 0.f;
-            for (int k = 0; k < c; k++) s += f[o + k] * f[o + k];
-            const float inv = 1.f / std::max(std::sqrt(s), 1e-12f);
-            for (int k = 0; k < c; k++) f[o + k] *= inv;
-        }
-    };
-    norm(ft);
-    norm(fv);
-    const int ns = (2 * ry + 1) * (2 * rx + 1);
-    std::vector<float> sc(ns);
-    const float scale = temp / float(fh * fw);
-    for (int i = 0; i <= 2 * ry; i++) {
-        for (int j = 0; j <= 2 * rx; j++) {
-            float acc = 0.f;
-            for (int y = 0; y < fh; y++) {
-                const float* a = &ft[(y * fw) * c];
-                const float* b = &fv[((y + i) * vw + j) * c];
-                for (int n = 0; n < fw * c; n++) acc += a[n] * b[n];   // cells x..x+fw are contiguous
-            }
-            sc[i * (2 * rx + 1) + j] = acc * scale;
-        }
-    }
-    const float mx = *std::max_element(sc.begin(), sc.end());
-    double sum = 0.0;
-    for (float& v : sc) { v = std::exp(v - mx); sum += v; }
-    double dx = 0.0, dy = 0.0, peak = 0.0;
-    for (int i = 0; i <= 2 * ry; i++) {
-        for (int j = 0; j <= 2 * rx; j++) {
-            const double p = sc[i * (2 * rx + 1) + j] / sum;
-            dx += p * (j - rx);
-            dy += p * (i - ry);
-            peak = std::max(peak, p);
-        }
-    }
-    jfloat out[3] = { float(dx / fw), float(dy / fh), float(peak) };
-    if (!std::isfinite(out[0]) || !std::isfinite(out[1]) || !std::isfinite(out[2])) return JNI_FALSE;
+    jfloat out[3];
+    if (!alignMatch(ft, fv, fh, fw, ry, rx, c, temp, out)) return JNI_FALSE;
     env->SetFloatArrayRegion(jOut, 0, 3, out);
     return JNI_TRUE;
 }

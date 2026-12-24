@@ -75,12 +75,12 @@ internal fun ViewerViewModel.dumpFusion(raw: FloatArray, dn: FloatArray, ow: Int
     // alignment-only mode: the net's own inputs (net geometry) and its correction
     // (the last answer's job: the one in flight is the other)
     val aj = if (gd == null && wideAiAlign) alignLast else null
-    val alIn = aj?.let { it.t.copyOf() to it.v.copyOf() }
+    val alIn = aj?.let { it.t.copyOf() to it.visible.copyOf() }
     val al = if (aj == null) "" else
         ",\"align\":{\"pred\":[${alignPred[0]},${alignPred[1]}],\"off\":[${alignOffXAt(aj.invZ)},${alignOffYAt(aj.invZ)}]," +
             "\"c0\":$alignC0,\"c1\":$alignC1,\"lock\":$alignLock,\"npu\":$alignOnNpu," +
             "\"conf\":$alignConf,\"img_invz\":${imgInvZ},\"src_invz\":${sourceInvZ()},\"job_invz\":${aj.invZ}," +
-            "\"transpose\":$alignTransposed,\"bad\":$alignBad,\"v_size\":[${NcnnAlignNet.V_W},${NcnnAlignNet.V_H}]," +
+            "\"transpose\":$alignTransposed,\"bad\":$alignBad,\"v_size\":[${if (aj.wide) NcnnAlignNet.WIDE_W else NcnnAlignNet.V_W},${if (aj.wide) NcnnAlignNet.WIDE_H else NcnnAlignNet.V_H}]," +
             "\"ms\":${aj.ms},\"frames\":${aj.frames}}"
     val meta = "{\"thermal_w\":$ow,\"thermal_h\":$oh,\"visible_w\":$uw,\"visible_h\":$uh," +
         "\"fusion_rotation\":$rot,\"thermal_rotation\":$rotation,\"thermal_mirror\":$mirror," +
