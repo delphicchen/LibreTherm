@@ -144,8 +144,13 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         internal const val FUSED_PROVIDER = "fused"
         /** AUTO 1/Z smoothing factor per thermal frame (~0.3 s time constant). */
         internal const val AUTO_INVZ_ALPHA = 0.15f
-        /** AI 對齊 loop gain per frame at full confidence (~10 frames). */
-        internal const val ALIGN_GAIN = 0.3f
+        /** AI 對齊 loop gain per answer at full confidence: small while the picture sits right
+         *  (no shaking), growing to 1 as the error goes from ERR_LO to ERR_HI of the thermal
+         *  frame — a real change of distance is followed in 1–3 answers. A fixed 0.3 took ~9
+         *  and the overlay slid along the parallax line (fusion_train/scripts/sim_step.py). */
+        internal const val ALIGN_GAIN = 0.15f
+        internal const val ALIGN_ERR_LO = 0.01f
+        internal const val ALIGN_ERR_HI = 0.04f
         /** Gain across the parallax line: calibration error does not move with the scene. */
         internal const val ALIGN_OFF_GAIN = 0.05f
         /** Confidence (softmax peak over 165 shifts): below LO no update, full gain from HI,

@@ -39,7 +39,8 @@ def loop(P, fr, up, seed, new, acq, xlim, n=60):
         if first is None: first = a + 1
         low, probe, lock = 0, None, True
         g = min(max((c - LO) / (HI - LO), 0), 1)
-        img = min(max(u + G * g * (q @ k) / kk, 0), MAXZ); e = q @ nk; w = 1 + u * u
+        t = min(max((abs(q @ k) / np.sqrt(kk) * j['zoom'] - .01) / .03, 0), 1)      # new: alignGain
+        img = min(max(u + (.15 + .85 * t * t * (3 - 2 * t) if new else G) * g * (q @ k) / kk, 0), MAXZ); e = q @ nk; w = 1 + u * u
         c0 = float(np.clip(c0 + GO * g * e / w, -.05, .05)); c1 = float(np.clip(c1 + GO * g * e * u / w, -.04, .04))
     return (img if lock else None), c0 + c1 * (img or 0), first
 

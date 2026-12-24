@@ -11,6 +11,8 @@ import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_CONF_ACQ
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_CONF_HI
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_CONF_LO
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_DECAY
+import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_ERR_HI
+import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_ERR_LO
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_GAIN
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_IDLE
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_IDLE_MS
@@ -275,26 +277,34 @@ private fun ViewerViewModel.alignApply(j: AlignJob) {
         return
     }
     alignLow = 0; alignProbe = null; alignLock = true
-    val g = ALIGN_GAIN * ((c - ALIGN_CONF_LO) / (ALIGN_CONF_HI - ALIGN_CONF_LO)).coerceIn(0f, 1f)
+    val sure = ((c - ALIGN_CONF_LO) / (ALIGN_CONF_HI - ALIGN_CONF_LO)).coerceIn(0f, 1f)
     val f = calibFit
     val kk = f.kx * f.kx + f.ky * f.ky
     if (f.usable && kk > 1e-6f) {
         // parallax is linear in 1/Z along (kx, ky): that part of the residual is distance
         val du = (px * f.kx + py * f.ky) / kk
+        val g = sure * alignGain(abs(du) * kotlin.math.sqrt(kk) * z)
         imgInvZ = (invZ + g * du).coerceIn(0f, IMG_MAX_INVZ)
         // across it: calibration error, c0 + c1·(1/Z) along the normal — NLMS on [1, 1/Z],
         // so close up (large 1/Z) mostly the slope learns, far off the constant
         val (nx, ny) = alignNormal()
         val e = px * nx + py * ny
-        val go = g / ALIGN_GAIN * ALIGN_OFF_GAIN
+        val go = sure * ALIGN_OFF_GAIN
         val w = 1f + invZ * invZ
         alignC0 = (alignC0 + go * e / w).coerceIn(-ALIGN_C0_MAX, ALIGN_C0_MAX)
         alignC1 = (alignC1 + go * e * invZ / w).coerceIn(-ALIGN_C1_MAX, ALIGN_C1_MAX)
     } else {
         // a single calibrated distance: no parallax line, a plain 2-D correction
+        val g = sure * alignGain(kotlin.math.sqrt(px * px + py * py) * z)
         alignOffX = (alignOffX + g * px).coerceIn(-lim / z, lim / z)
         alignOffY = (alignOffY + g * py).coerceIn(-lim / z, lim / z)
     }
+}
+
+/** Loop gain for an error of [err] (thermal-frame fraction): [ALIGN_GAIN] … 1. */
+private fun alignGain(err: Float): Float {
+    val t = ((err - ALIGN_ERR_LO) / (ALIGN_ERR_HI - ALIGN_ERR_LO)).coerceIn(0f, 1f)
+    return ALIGN_GAIN + (1f - ALIGN_GAIN) * t * t * (3f - 2f * t)
 }
 
 /** Render thread: an answer that matched nothing (or a wide look, which does not decide). */
