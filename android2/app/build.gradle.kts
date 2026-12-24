@@ -18,8 +18,8 @@ android {
         applicationId = "io.github.delphicchen.openthermal"
         minSdk = 29
         targetSdk = 35
-        versionCode = 123
-        versionName = "2.19.1"
+        versionCode = 124
+        versionName = "2.20"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             cmake { arguments += listOf("-DANDROID_STL=c++_shared") }
@@ -36,10 +36,11 @@ android {
 
     androidResources {
         // model files stay stored: ncnn and LiteRT map them straight from the APK. The per-SoC
-        // Snapdragon ones (`.qnn`) are deflated to under half and unpacked at first use (LiteRtSr.load).
+        // Snapdragon ones (packed as xz) and the 320x240 canvas ones (`.npu`, deflated) are
+        // unpacked at first use (LiteRtSr.load).
         // Native libraries are deflated since 2.17.20 (useLegacyPackaging below extracts them
         // at install anyway; storing them was for a 7z'd test APK's 30 MB upload limit).
-        noCompress += listOf("param", "bin", "tflite")
+        noCompress += listOf("param", "bin", "tflite", "xz")
     }
 
     defaultConfig.manifestPlaceholders["appLabel"] = "LibreTherm"
@@ -56,11 +57,11 @@ android {
         // no micro SR model in the Snapdragon APK (2.17.19): it is for phones too slow for lite
         // at 256×192, and an 8 Gen 2+ never is — the size menu greys it out there. Only when
         // app/qnn/ is there, so a build from source without it keeps micro.
-        // Nor the plain .tflite models, which only MediaTek phones compile (2.19): the two medium
+        // Nor the plain .tflite / .npu models, which only MediaTek phones compile (2.19): the two medium
         // fp32 ones stay as the AI speed test's reference.
         if (file("qnn/jniLibs").exists())
             androidResources.ignoreAssetsPatterns += listOf("model-micro", "thermal_sr_micro_*",
-                "*_a16w8.tflite", "align_30x40_fp32.tflite", "*x192_fp32.tflite", "*x256_fp32.tflite",
+                "*.npu", "*_a16w8.tflite", "align_30x40_fp32.tflite", "*x192_fp32.tflite", "*x256_fp32.tflite",
                 "thermal_sr_160x120_fp32.tflite", "thermal_sr_120x160_fp32.tflite",
                 "*lite_160x120_fp32.tflite", "*lite_120x160_fp32.tflite")
     }
@@ -259,5 +260,6 @@ dependencies {
     // NPU probe (PLAN_NPU_SR.md): LiteRT CompiledModel + the MediaTek NeuroPilot runtime
     // (dispatch + on-device compiler plugin; it uses the phone's own NeuroPilot libraries)
     implementation("com.google.ai.edge.litert:litert:2.4.1")
+    implementation("org.tukaani:xz:1.10")          // XZ for Java (0BSD): the Snapdragon model packs
     implementation("com.google.ai.edge.litert:litert-npu-runtime-mediatek:2.4.1")
 }

@@ -5,6 +5,12 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## 2.20 — 2026-12-24
+- **Universal NPU models**: a camera of any other size up to 320×240 now gets NPU Thermal SR too, on a shared
+  320×240 model. 160×120 and 256×192 cameras keep their own models and speed. Not yet run on a phone.
+- **Snapdragon APK 193 → 149 MB** with more models inside: they are packed with xz and unpacked at first use,
+  so the first start of Thermal SR takes a little longer.
+
 ## 2.19.1 — 2026-12-24
 - **Snapdragon APK: the original NPU models are back**, compressed (193 MB; 2.18 was 252 MB). A quantized model that fails
   its check falls back to the original one; *Processor panel → NPU model* switches by hand.

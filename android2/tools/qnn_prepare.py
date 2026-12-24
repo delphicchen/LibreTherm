@@ -6,8 +6,11 @@ which the app build picks up when it is there and which is never committed (.git
   libs    Qualcomm AI Runtime (QAIRT) device libraries + LiteRT's Qualcomm dispatch library
           → app/qnn/jniLibs/arm64-v8a/, notices → app/qnn/assets/licenses/
   models  the Thermal SR and AI 對齊 LiteRT models compiled ahead of time for each supported SoC
-          → app/qnn/assets/npu/qnn/<name>_<SOC>.qnn (needs the litert venv with
+          → app/qnn/models/<name>_<SOC>.qnn, then `pack` (needs the litert venv with
           ai-edge-litert-sdk-qualcomm installed: run with that python)
+  pack    those → app/qnn/assets/npu/qnn/<tier>_<fp32|a16w8>_<SOC>.xz: one xz stream per network,
+          all its frame shapes together (they repeat the weights: a third of deflate's size);
+          read by the app's ModelPack.kt
 
 Why the files stay out of git: the QAIRT libraries are under the Qualcomm AI Stack License,
 which allows distributing them only in object code inside an application — not standalone,
@@ -24,7 +27,7 @@ picks a vendor's dispatch library by listing a directory for libLiteRtDispatch*.
 app's native library directory already holds MediaTek's. LiteRtSr.kt links it back under its
 own name in a directory of the app's for Snapdragon phones.
 """
-import argparse, glob, io, os, pathlib, shutil, sys, urllib.request, zipfile
+import argparse, glob, io, lzma, multiprocessing, os, pathlib, re, shutil, struct, sys, urllib.request, zipfile
 
 QAIRT = '2.52.0.261104'
 QAIRT_URL = ('https://softwarecenter.qualcomm.com/api/download/software/sdks/'
@@ -50,6 +53,11 @@ MODELS = [
             for q in ('fp32', 'a16w8')
             for tier in ('', 'medium_', 'lite_')
             for shape in ('160x120', '120x160', '256x192', '192x256')),
+          # the canvas every other frame shape runs on (LiteRtSr.net)
+          *(APP / f'src/main/assets/npu/thermal_sr_{tier}{shape}_{q}.npu'
+            for q in ('fp32', 'a16w8')
+            for tier in ('', 'medium_', 'lite_')
+            for shape in ('320x240', '240x320')),
           APP / 'src/main/assets/npu/align_30x40_fp32.tflite']      # AI 對齊's encoders
 
 
@@ -125,21 +133,48 @@ def models(a):
         os.environ['LD_LIBRARY_PATH'] = f'{host}:' + os.environ.get('LD_LIBRARY_PATH', '')
     from ai_edge_litert.aot import aot_compile as aot
     from ai_edge_litert.aot.vendors.qualcomm import target as qualcomm
-    out = OUT / 'assets/npu/qnn'
+    out = OUT / 'models'
     out.mkdir(parents=True, exist_ok=True)
     tmp = pathlib.Path(a.work)
     for src in map(pathlib.Path, a.model or MODELS):
         for soc in a.soc or SOCS:
             work = tmp / f'{src.stem}_{soc}'
             shutil.rmtree(work, ignore_errors=True)
-            res = aot.aot_compile(str(src), output_dir=str(work),
+            plain = tmp / f'{src.stem}_{soc}_in.tflite'         # the compiler wants the extension
+            shutil.copyfile(src, plain)
+            res = aot.aot_compile(str(plain), output_dir=str(work),
                                   target=qualcomm.Target(soc_model=getattr(qualcomm.SocModel, soc)))
             got = sorted(work.glob('*.tflite'))
             if len(got) != 1 or got[0].stat().st_size == 0:
                 sys.exit(f'{src.name} {soc}: compile failed ({res})')
-            dst = out / f'{src.stem}_{soc}.qnn'          # not .tflite: deflated in the APK
+            dst = out / f'{src.stem}_{soc}.qnn'
             shutil.copyfile(got[0], dst)
             print(f'{dst.stat().st_size / 2**20:6.2f} MB  {dst.relative_to(APP)}')
+    pack(a)
+
+
+def pack_one(job):
+    dst, files = job
+    # per file: name length (u16), name, size (u32), bytes — big-endian; the biggest set is
+    # ~26 MB, so 32 MB of dictionary sees all of it (and is what the phone allocates)
+    raw = b''.join(struct.pack('>H', len(f.name)) + f.name.encode() + struct.pack('>I', f.stat().st_size) + f.read_bytes()
+                   for f in files)
+    dst.write_bytes(lzma.compress(raw, format=lzma.FORMAT_XZ, check=lzma.CHECK_CRC32, filters=[
+        {'id': lzma.FILTER_LZMA2, 'preset': 9 | lzma.PRESET_EXTREME, 'dict_size': 32 << 20}]))
+    return f'{len(raw) / 2**20:6.2f} → {dst.stat().st_size / 2**20:5.2f} MB  {dst.name}'
+
+
+def pack(a):
+    out = OUT / 'assets/npu/qnn'
+    out.mkdir(parents=True, exist_ok=True)
+    sets = {}
+    for f in sorted((OUT / 'models').glob('*.qnn')):
+        sets.setdefault(re.sub(r'_\d+x\d+', '', f.stem, count=1), []).append(f)
+    for old in out.glob('*'):
+        old.unlink()
+    with multiprocessing.Pool(3) as pool:
+        for line in pool.imap(pack_one, [(out / f'{k}.xz', v) for k, v in sets.items()]):
+            print(line)
 
 
 if __name__ == '__main__':
@@ -153,5 +188,6 @@ if __name__ == '__main__':
     m.add_argument('--libcxx', help='directory with LLVM libc++.so.1, libc++abi.so.1, libunwind.so (default: the Android NDK\'s host ones)')
     m.add_argument('--work', default=str(pathlib.Path.home() / '.cache/mv_work/qnn/aot'),
                    help='scratch directory (on disk: the compiler writes big temporaries)')
+    sub.add_parser('pack')
     a = p.parse_args()
-    {'libs': libs, 'models': models}[a.cmd](a)
+    {'libs': libs, 'models': models, 'pack': pack}[a.cmd](a)

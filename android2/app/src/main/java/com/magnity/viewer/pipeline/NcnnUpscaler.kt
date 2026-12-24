@@ -134,11 +134,13 @@ class NcnnUpscaler private constructor() : AutoCloseable {
         /** The APK carries v6 next to the full v7 (for [open]'s `v6Full`). */
         fun hasV6Full(ctx: Context): Boolean = inAssets(ctx, V6_FULL)
 
-        /** The bundled model for this size in either orientation, else the bundled 160×120
-         *  one (size-agnostic). */
+        /** The bundled model for this size in either orientation, else (they are size-agnostic)
+         *  the 256×192 one for a bigger frame than 160×120 — the lighter full model, and the one
+         *  the NPU's canvas files hold ([LiteRtSr]) — or the 160×120 one. */
         private fun assetFor(ctx: Context, tier: SrTier, w: Int, h: Int): Pair<String, String>? =
             assetNames(tier, w, h).takeIf { inAssets(ctx, it) }
                 ?: assetNames(tier, h, w).takeIf { inAssets(ctx, it) }
+                ?: assetNames(tier, 256, 192).takeIf { w * h > 160 * 120 && inAssets(ctx, it) }
                 ?: assetNames(tier, 160, 120).takeIf { inAssets(ctx, it) }
 
         /** An imported model of [tier] for another frame size — the graph has no fixed
@@ -337,7 +339,7 @@ class NcnnUpscaler private constructor() : AutoCloseable {
                 if (nhwc.size != n * ic) nhwc = FloatArray(n * ic)
                 check(nativePrepNhwc(handle, input, planes, w, h, lo, hi, ic, alignMode, nhwc)) { "NPU input fill failed" }
                 val t0 = System.nanoTime()
-                val o = sr.run(nhwc)
+                val o = sr.run(nhwc, w, h)
                 npuNetMs = (System.nanoTime() - t0) / 1e6f
                 check(nativePost(handle, o, w, h, lut, out)) { "NPU output failed" }
                 lastOnNpu = true

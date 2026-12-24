@@ -140,7 +140,7 @@ object LiteRtSrProbe {
             LiteRtSr.qnnAsset("${m.prefix}_${m.w}x${m.h}_$name")
         else "$DIR/${m.prefix}_${m.w}x${m.h}_$name.tflite"
 
-    private fun has(ctx: Context, asset: String) = runCatching { ctx.assets.open(asset).close() }.isSuccess
+    private fun has(ctx: Context, asset: String) = LiteRtSr.has(ctx, asset)
 
     /** AI 對齊's encoders on the NPU against its ncnn net, as the app checks them, on
      *  instances of its own (the app's align thread may be using its pair). */

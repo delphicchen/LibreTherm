@@ -124,7 +124,7 @@ class LiteRtAlign private constructor(
          *  the reason in [why]). Most of a second the first time. */
         fun open(ctx: Context, int8: Boolean = false, why: (String) -> Unit = {}): LiteRtAlign? {
             if (int8 && LiteRtSr.vendor == LiteRtSr.Vendor.QUALCOMM) { why("no int8 model for Snapdragon"); return null }
-            if (runCatching { ctx.assets.open(asset(int8)).close() }.isFailure) {
+            if (!LiteRtSr.has(ctx, asset(int8))) {
                 why("no model for this phone (${asset(int8)})"); return null
             }
             if (!LiteRtSr.npuAvailable(ctx)) { why("no NPU runtime"); return null }

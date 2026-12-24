@@ -7,7 +7,7 @@ a=${1:-app/src/main/assets}
 echo '<details><summary>Model SHA-256</summary>'
 echo
 echo '```'
-( cd "$a" && find . -type f \( -name '*.bin' -o -name '*.param' -o -name '*.tflite' \) \
+( cd "$a" && find . -type f \( -name '*.bin' -o -name '*.param' -o -name '*.tflite' -o -name '*.npu' \) \
       ! -path './anime4k/*' | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum )
 echo '```'
 echo
