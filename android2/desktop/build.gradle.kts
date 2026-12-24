@@ -36,10 +36,12 @@ kotlin {
             // the HIK 4117 (Hik), on the Android USB stand-ins (android/hardware/usb)
             "com/magnity/viewer/usb/ThermalSource.kt",
             "com/magnity/viewer/usb/Hik4117Source.kt",
+            "com/magnity/viewer/usb/ThermalMasterSource.kt",     // Thermal Master P3 / P1 (TmSource)
+            "com/magnity/viewer/usb/ThermalMasterProtocol.kt",
         )
     }
     // Tests (`./gradlew test`, src/test/kotlin): the shared pipeline as compiled above, plus
-    // phone-only files that are plain Kotlin (fusion calibration, measurements, the P3 protocol).
+    // phone-only files that are plain Kotlin (fusion calibration, measurements).
     sourceSets["test"].kotlin.apply {
         srcDir(phoneSrc)
         include(
@@ -48,7 +50,6 @@ kotlin {
             "com/magnity/viewer/pipeline/Measure.kt",
             "com/magnity/viewer/pipeline/ModelPack.kt",      // the Snapdragon model packs
             "com/magnity/viewer/pipeline/NpuCanvas.kt",      // which NPU model a frame shape runs on
-            "com/magnity/viewer/usb/ThermalMasterProtocol.kt",   // Thermal Master P3 / P1 frames
         )
     }
 }
@@ -189,7 +190,7 @@ tasks.register<Tar>("linuxTarGz") {
  *   which Debian 12 / Ubuntu 22.04 call libasound2 / libpng16-16; either now satisfies it;
  * - its scripts ran xdg-desktop-menu, which fails (and leaves the package half installed) where
  *   there is no menu folder yet: the menu entry is a plain file of the package instead;
- * - the MAG160 (magbridge) and the HIK 4117 (ltusb): libusb, and a udev rule giving the
+ * - the MAG160 (magbridge) and the HIK 4117 / Thermal Master (ltusb): libusb, and a udev rule giving the
  *   logged-in user those cameras.
  */
 tasks.register<Exec>("linuxDeb") {
@@ -206,11 +207,13 @@ tasks.register<Exec>("linuxDeb") {
         sed -i '/xdg-desktop-menu/d' "$1/DEBIAN/postinst" "$1/DEBIAN/prerm"
         sed -i -E '/^Depends:/ s/$/, libusb-1.0-0/; /^Depends:/ s/(, )?ocl-icd-libopencl1( \| [a-z0-9.-]+)*//; /^Depends:/ a Recommends: ocl-icd-libopencl1, intel-opencl-icd' "$1/DEBIAN/control"
         mkdir -p "$1/usr/lib/udev/rules.d"
-        printf '%s\n' '# LibreTherm: the logged-in user may open a Magnity MAG160 (USB 833c) and a HIK 4117 (2bdf:0101)' \
+        printf '%s\n' '# LibreTherm: the logged-in user may open a Magnity MAG160 (USB 833c), a HIK 4117 (2bdf:0101) and a Thermal Master P3 / P1 (3474)' \
             'SUBSYSTEM=="usb", ATTR{idVendor}=="833c", MODE="0660", TAG+="uaccess"' \
             'SUBSYSTEM=="usb", ATTR{idVendor}=="2bdf", ATTR{idProduct}=="0101", MODE="0660", TAG+="uaccess"' \
+            'SUBSYSTEM=="usb", ATTR{idVendor}=="3474", ATTR{idProduct}=="45a2", MODE="0660", TAG+="uaccess"' \
+            'SUBSYSTEM=="usb", ATTR{idVendor}=="3474", ATTR{idProduct}=="45c2", MODE="0660", TAG+="uaccess"' \
             > "$1/usr/lib/udev/rules.d/70-libretherm-mag160.rules"
-        sed -i '1a command -v udevadm > /dev/null \&\& { udevadm control --reload-rules; udevadm trigger --subsystem-match=usb --attr-match=idVendor=833c; udevadm trigger --subsystem-match=usb --attr-match=idVendor=2bdf; } || true' "$1/DEBIAN/postinst"
+        sed -i '1a command -v udevadm > /dev/null \&\& { udevadm control --reload-rules; udevadm trigger --subsystem-match=usb --attr-match=idVendor=833c; udevadm trigger --subsystem-match=usb --attr-match=idVendor=2bdf; udevadm trigger --subsystem-match=usb --attr-match=idVendor=3474; } || true' "$1/DEBIAN/postinst"
         mkdir -p "$1/usr/share/applications"
         sed 's/^Exec=.*/& %f/' "$1/opt/libretherm/lib/libretherm-LibreTherm.desktop" > "$1/usr/share/applications/libretherm.desktop"
         chmod -R go-w "$1/usr"

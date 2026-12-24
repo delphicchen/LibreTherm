@@ -25,7 +25,7 @@ object Snapshot {
     }
 
     /**
-     * `--live-snapshot <camera # | mag160 | file.mgt> out.png [frames] [rec.mgt | -] [MAG160 SDK]`:
+     * `--live-snapshot <camera # | mag160 | tm | file.mgt> out.png [frames] [rec.mgt | -] [MAG160 SDK]`:
      * reads [frames] frames (default 50) from a camera (its number in the list printed, or the
      * MAG160 — its SDK file taken first when given) or a recording replayed as one, the way the
      * window does — optionally recording them — and draws the last.
@@ -98,10 +98,11 @@ object Snapshot {
     fun live(args: List<String>) {
         System.setProperty("java.awt.headless", "true")
         if (args.size < 2) {
-            System.err.println("usage: --live-snapshot <camera # | mag160 | file.mgt> out.png [frames] [rec.mgt | -] [MAG160 SDK]")
+            System.err.println("usage: --live-snapshot <camera # | mag160 | tm | file.mgt> out.png [frames] [rec.mgt | -] [MAG160 SDK]")
             exitProcess(2)
         }
         val src: LiveSource = if (args[0].endsWith(".${MgtFile.EXT}")) ReplaySource(File(args[0]))
+        else if (args[0] == "tm") TmSource(TmSource.present().firstOrNull() ?: run { System.err.println("no Thermal Master"); exitProcess(1) })
         else if (args[0] == "mag160") {
             args.getOrNull(4)?.let { sdk -> Mag160.importSdk(File(sdk))?.let { System.err.println(it); exitProcess(1) } }
             Mag160Source()

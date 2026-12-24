@@ -154,6 +154,7 @@ object S {
         t("the phone app's protocol over WinUSB — give it that driver with Zadig first",
           "沿用手機版協定（WinUSB）— 要先用 Zadig 把驅動換成 WinUSB", "沿用手机版协议（WinUSB）— 要先用 Zadig 把驱动换成 WinUSB")
     else t("the phone app's protocol over libusb", "沿用手機版協定（libusb）", "沿用手机版协议（libusb）")
+    val tmDetail get() = t("USB, −20…150 °C — starts in about 3 s", "USB，−20…150 °C — 約 3 秒後開始", "USB，−20…150 °C — 约 3 秒后开始")
     val hikTesting get() = t("finding its live stream (a few seconds)", "尋找即時溫度串流中（約數秒）", "寻找实时温度串流中（约数秒）")
 
     // Thermal SR model, frame interpolation

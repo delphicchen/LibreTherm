@@ -44,7 +44,7 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
 | Topdon **TC001**（USB） | 256×192 | ✅ 当作 Tiny1C 使用（用户反馈，issue #45）——第一次请关闭画面右上角的「**镜像**」图标，之后会记住 | 🧪 实时画面，尚未实机测试 |
 | 海康 **TB-4117-3/S**（USB） | 160×120 | ✅ 支持（2.9）— 新版固件约 23 fps，旧版 V5.x 约 3 fps | 🧪 沿用手机版协议（libusb），尚未实机测试；Windows 要 WinUSB（Zadig） |
 | 高德智感 **MobIR 2S** / **2T**（USB） | 256×192 | 🧪 实验性 — 2S 实机可出图；不控制对焦（原厂 ZM11A SDK） | — 不支持 |
-| Thermal Master **P3** / **P1**（USB） | 256×192 / 160×120 | 🧪 测试版（2.17.16，无需厂商 SDK）——P3 由用户实机测过；只有高增益（−20…150 °C）；P1 未测试 | — 尚未支持 |
+| Thermal Master **P3** / **P1**（USB） | 256×192 / 160×120 | 🧪 测试版（2.17.16，无需厂商 SDK）——P3 由用户实机测过；只有高增益（−20…150 °C）；P1 未测试 | 🧪 沿用手机版代码（libusb）——P3 已在 Windows 11 实测（约 25 fps）；P1 未测试；Windows 需要 WinUSB 驱动（原厂电脑软件会安装） |
 
 ## ✨ 特色
 
