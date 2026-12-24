@@ -6,3 +6,5 @@ tag=20260526
 [ -d third_party/ncnn/.git ] || git clone -q --depth 1 --branch $tag https://github.com/Tencent/ncnn.git third_party/ncnn
 cd third_party/ncnn
 git submodule update --init --depth 1 glslang
+# its thread runtime's fix (see the patch), once
+grep -q tls_region_guard src/simpleomp.cpp || git apply ../../ncnn_simpleomp.patch

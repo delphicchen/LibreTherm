@@ -5,6 +5,12 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## Desktop 0.3.10 — 2026-12-24 (preview)
+- **AMD graphics**: turning AI SR on no longer crashes the app; they use Vulkan again. Thanks to
+  Antoled (#87).
+- **Linux, SR on the CPU**: 256×192 cameras could get a wrong picture with 2 or 3 threads. Fixed.
+- **v8c light** is the retrained model of the phone's 2.21: fewer false hot dots after an FFC.
+
 ## 2.21 — 2026-12-24
 - **Faster on phones without a usable NPU**: Thermal SR on the GPU now runs on Google's LiteRT GPU engine, 1.4–2.5× faster
   than before on a Xiaomi 14T Pro. If a phone's GPU refuses it, draws differently or is not faster, the old

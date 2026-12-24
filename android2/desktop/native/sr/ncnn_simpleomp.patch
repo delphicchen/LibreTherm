@@ -1,0 +1,48 @@
+ncnn 20260526, simpleomp with GCC: a parallel region inside another left the calling thread as number 0,
+so the threads of the outer loop shared one work buffer (wrong pictures from the CPU, 2-3 threads, 256x192).
+
+diff --git a/src/simpleomp.cpp b/src/simpleomp.cpp
+index df40797..50cf44b 100644
+--- a/src/simpleomp.cpp
++++ b/src/simpleomp.cpp
+@@ -284,6 +284,22 @@ static ncnn::KMPGlobal g_kmp_global;
+ static ncnn::ThreadLocalStorage tls_num_threads;
+ static ncnn::ThreadLocalStorage tls_thread_num;
+ 
++// a nested region leaves the caller's thread number and count as they were
++struct tls_region_guard
++{
++    void* num_threads;
++    void* thread_num;
++    tls_region_guard()
++        : num_threads(tls_num_threads.get()), thread_num(tls_thread_num.get())
++    {
++    }
++    ~tls_region_guard()
++    {
++        tls_num_threads.set(num_threads);
++        tls_thread_num.set(thread_num);
++    }
++};
++
+ static void init_g_kmp_global()
+ {
+     g_kmp_global.init();
+@@ -726,6 +742,8 @@ void GOMP_parallel(void (*fn)(void*), void* data, unsigned num_threads, unsigned
+ {
+     g_kmp_global.try_init();
+ 
++    tls_region_guard guard;
++
+     // NCNN_LOGE("GOMP_parallel %p %p %u", fn, data, num_threads);
+     if (num_threads == 0)
+     {
+@@ -776,7 +794,7 @@ void GOMP_parallel(void (*fn)(void*), void* data, unsigned num_threads, unsigned
+     // wait for finished
+     {
+         finish_lock.lock();
+-        if (num_threads_to_wait != 0)
++        while (num_threads_to_wait != 0)
+         {
+             finish_condition.wait(finish_lock);
+         }
