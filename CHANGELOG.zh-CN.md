@@ -5,6 +5,12 @@
 完整说明与各版本 APK 都在
 [Releases](https://github.com/delphicchen/LibreTherm/releases)。
 
+## 2.23 — 2026-12-25
+- **AI 对齐更快、范围更大**（广角搜索）：找得到约两倍远的偏移，距离改变时一次到位，不再慢慢滑过去。
+  用录制数据模拟时，也不再锁到错误的画面。
+- AI 对齐更充分利用 NPU（大范围搜索也是）和 NEON。
+- **新相机（测试版）**：Seek Thermal Compact／Compact PRO 实时画面，温度为估算值。感谢 CoRfr（#85）。
+
 ## 电脑版 0.3.11 — 2026-12-25（预览）
 - **Thermal Master P3／P1** 可用 USB 看实时画面（P3 在 Windows 11 实测约 25 fps；P1 未测）。感谢 Antoled（#89）。
 - **Seek Thermal Compact／Compact PRO** 可看实时画面，温度为估算值（Compact 在 Linux 实测；PRO 未测）。感谢 CoRfr（#85）。

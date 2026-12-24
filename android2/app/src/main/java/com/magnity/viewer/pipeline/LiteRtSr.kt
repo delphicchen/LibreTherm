@@ -212,7 +212,7 @@ internal class LiteRtSr private constructor(
 
         /**
          * On a Snapdragon, unpack in the background what the camera is about to need: the picked
-         * size's models, the AI align one, then the other sizes', all of the picked kind (int8 or
+         * size's models, the AI align ones, then the other sizes', all of the picked kind (int8 or
          * original; the other kind only when it is used). Nothing to do once they are there.
          */
         fun unpackAhead(ctx: Context, tier: SrTier, int8: Boolean) {
@@ -221,7 +221,7 @@ internal class LiteRtSr private constructor(
             val sr = (listOf(tier) + SrTier.entries).distinct()
                 .map { qnnAsset("${stem(it, 256, 192)}_$q") } + qnnAsset("thermal_sr_light_160x120_$q")
             thread(name = "npu-unpack", priority = Thread.MIN_PRIORITY) {
-                for (a in listOf(sr[0], qnnAsset("align_30x40_fp32")) + sr.drop(1)) {
+                for (a in listOf(sr[0], qnnAsset("align_30x40_fp32"), qnnAsset("align_wide_fp32")) + sr.drop(1)) {
                     if (has(ctx, a)) runCatching { unpacked(ctx, a) }
                         .onFailure { Log.w(TAG, "NPU models: $a not unpacked ahead", it) }
                 }
