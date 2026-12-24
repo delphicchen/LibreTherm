@@ -244,6 +244,7 @@
     <string name="st_sdk_test">SDK smoke test…</string>
     <string name="st_sdk_test_done">SDK test finished — see log</string>
     <string name="n_emis_not_applied">Emissivity not applied</string>
+    <string name="n_seek_approx">Seek: approximate °C, not factory calibrated</string>
     <!-- gain chip (top of the main screen; Tiny1C/1B, Tiny2C, MobIR) -->
     <string name="gain_title">Gain &amp; temperature range</string>
     <string name="gain_high">High gain</string>

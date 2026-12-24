@@ -77,6 +77,10 @@ fun ViewerViewModel.connect(device: UsbDevice, permissionGranted: Boolean) {
                 is com.magnity.viewer.usb.Tiny1Source -> if (sdk.kind == "tiny1b") "Tiny1B" else "Tiny1C"
                 is com.magnity.viewer.usb.ThermalMasterSource ->
                     if (sdk.kind == "tm-p1") "Thermal Master P1" else "Thermal Master P3"
+                is com.magnity.viewer.usb.SeekSource -> {
+                    notice = str(R.string.n_seek_approx)
+                    if (sdk.kind == "seek-pro") "Seek Compact PRO" else "Seek Compact"
+                }
                 else -> "Tiny2C"
             }
             (sdk as? Hik4117Source)?.let { sdkLog = it.report() }
@@ -443,7 +447,7 @@ internal fun ViewerViewModel.switchCameraProfile(kind: String) {
         // first connect since mirror became per camera: the HIK 4117's own picture
         // is the right way round already (issue #4), the others keep what they had
         if (!prefs.contains("mirror@$kind")) {
-            if (kind.startsWith("hik")) mirror = false
+            if (kind.startsWith("hik") || kind.startsWith("seek-")) mirror = false
             prefs.edit().putBoolean("mirror@$kind", mirror).apply()
         }
         return
@@ -456,7 +460,7 @@ internal fun ViewerViewModel.switchCameraProfile(kind: String) {
         .putFloat("fusion_baseline_cm@$old", fusionBaselineCm)
         .putString("fusion_calib@$old", fusionCalibJson)
         .apply()
-    mirror = prefs.getBoolean("mirror@$kind", !kind.startsWith("hik"))
+    mirror = prefs.getBoolean("mirror@$kind", !kind.startsWith("hik") && !kind.startsWith("seek-"))
     fusionZoom = prefs.getFloat("fusion_zoom@$kind", DEFAULT_FUSION_ZOOM)
     fusionDx = prefs.getFloat("fusion_dx@$kind", 0f)
     fusionDy = prefs.getFloat("fusion_dy@$kind", 0f)

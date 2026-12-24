@@ -245,6 +245,7 @@
     <string name="st_sdk_test">SDK 测试中…</string>
     <string name="st_sdk_test_done">SDK 测试完成 —— 请看日志</string>
     <string name="n_emis_not_applied">发射率未应用</string>
+    <string name="n_seek_approx">Seek：温度是估算值，没有原厂校准</string>
     <!-- 增益芯片（主界面顶部；Tiny1C/1B、Tiny2C、MobIR） -->
     <string name="gain_title">增益与温度范围</string>
     <string name="gain_high">高增益</string>
