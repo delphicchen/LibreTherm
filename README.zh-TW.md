@@ -23,7 +23,7 @@ https://github.com/user-attachments/assets/e746394e-5896-42d5-a722-6e5bf1a623f8
 
 | | |
 |---|---|
-| 📱 **Android 10 以上**（arm64） | 到 [Releases](https://github.com/delphicchen/LibreTherm/releases) 下載最新的 `android-v…`：<br>• **`LibreTherm-<版本>-arm64.apk`**（約 71 MB）：適用大多數手機。**不確定就下載這個。**<br>• **`LibreTherm-<版本>-arm64-snapdragon.apk`**（約 149 MB）：只適用 **驍龍 8 Gen 2、8 Gen 3、8 Elite、8 Gen 5、8 Elite Gen 5** 手機，多了用 NPU 加速超分和 AI 對齊。 |
+| 📱 **Android 10 以上**（arm64） | 到 [Releases](https://github.com/delphicchen/LibreTherm/releases) 下載最新的 `android-v…`：<br>• **`LibreTherm-<版本>-arm64.apk`**（約 77 MB）：適用大多數手機。**不確定就下載這個。**<br>• **`LibreTherm-<版本>-arm64-snapdragon.apk`**（約 149 MB）：只適用 **驍龍 8 Gen 2、8 Gen 3、8 Elite、8 Gen 5、8 Elite Gen 5** 手機，多了用 NPU 加速超分和 AI 對齊。 |
 | 🖥️ **Windows 10 / 11、Linux**（x64，預覽） | 最新的 `desktop-v…`：Windows 有單一 `.exe` 或免安裝 `.zip`，Linux 有 `.deb` 或 `.tar.gz`——細節見[下方](#️-電腦版windows--linux-預覽)。 |
 
 用 **USB-C OTG 轉接頭**把熱像儀接到手機（電腦直接插），打開 LibreTherm、允許 USB 權限，畫面就出來了。
