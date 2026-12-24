@@ -41,7 +41,6 @@ internal fun ViewerViewModel.debugText(): String {
         sb.append("\n").append(srLabel)
             .append("\nnet %.1f · pre %.1f · post %.1f ms".format(srMs[1], srMs[0], srMs[2]))
     }
-    perfHint.state.takeIf { it.isNotEmpty() }?.let { sb.append("\nperf hints: ").append(it) }
     interpNote.takeIf { it.isNotEmpty() }?.let { sb.append("\n").append(it) }
     // AI 對齊: where its net runs, its time per answer, how sure the last one was
     if (wideAiAlign) alignLast?.let { j ->

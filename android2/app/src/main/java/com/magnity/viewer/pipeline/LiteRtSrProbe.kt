@@ -187,8 +187,8 @@ object LiteRtSrProbe {
     }
 
     /**
-     * LiteRT's own GPU engine (OpenCL) against the app's ncnn (Vulkan), the same networks: is it
-     * worth having on phones without an NPU? Only in a build with the library (-PgpuProbe).
+     * LiteRT's own GPU engine (OpenCL) against the app's ncnn (Vulkan), the same networks:
+     * the reason phones without an NPU run it (2.21). Not in the Snapdragon APK.
      */
     private fun gpu(ctx: Context, input: FloatArray, log: (String) -> Unit) {
         if (!File(ctx.applicationInfo.nativeLibraryDir, "libLiteRtClGlAccelerator.so").isFile) return

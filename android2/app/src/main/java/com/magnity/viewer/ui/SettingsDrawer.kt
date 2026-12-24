@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.sp
 import com.magnity.viewer.R
 import com.magnity.viewer.pipeline.Fusion
 import com.magnity.viewer.pipeline.FusionCalibration
-import com.magnity.viewer.pipeline.PerfHint
 import com.magnity.viewer.pipeline.SrTier
 import com.magnity.viewer.pipeline.TempUnit
 import kotlinx.coroutines.launch
@@ -374,13 +373,6 @@ private fun DebugTools(vm: ViewerViewModel) {
     // the networks timed on this phone's processors (runs with the next camera frame)
     SettingsButton(stringResource(R.string.guided_bench)) { vm.requestGuidedBench() }
     if (vm.guidedBenchText.isNotEmpty()) HintText(vm.guidedBenchText)
-    // ADPF: off / on / on and preferring to save power
-    SettingsItem(stringResource(R.string.perf_hint), info = stringResource(R.string.perf_hint_info)) {
-        Segmented(listOf(PerfHint.Mode.OFF to stringResource(R.string.accel_off),
-                         PerfHint.Mode.ON to stringResource(R.string.perf_hint_on),
-                         PerfHint.Mode.SAVE to stringResource(R.string.perf_hint_save)),
-                  vm.perfHintMode) { vm.perfHintMode = it }
-    }
     if (vm.fusionOn) {
         // B1 data collection for image-based triangulation (PLAN_TRIANGULATION.md)
         SettingsButton(stringResource(R.string.fusion_dump, vm.fusionDumpCount)) { vm.requestFusionDump() }

@@ -28,7 +28,6 @@ import com.magnity.viewer.camera.RgbCamera
 import com.magnity.viewer.media.ThermalStream
 import com.magnity.viewer.media.VideoRecorder
 import com.magnity.viewer.pipeline.LiteRtSr
-import com.magnity.viewer.pipeline.PerfHint
 import com.magnity.viewer.pipeline.Anime4kGpu
 import com.magnity.viewer.pipeline.ArgbImage
 import com.magnity.viewer.pipeline.GpuWarp
@@ -1023,7 +1022,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         // ncnn and Anime4K belong to the render thread: close them there, after whatever
         // frame it is still finishing
         streamGen++
-        runCatching { renderExec.execute { anime4k?.close(); ncnn?.close(); guided?.close(); perfHint.close() } }
+        runCatching { renderExec.execute { anime4k?.close(); ncnn?.close(); guided?.close() } }
         renderExec.shutdown()
         runCatching { alignExec.execute { alignNet?.close(); alignNet = null; alignNpu?.close(); alignNpu = null } }
         alignExec.shutdown()
@@ -1173,12 +1172,6 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { renderExec.execute { renderSlot.getAndSet(null)?.let(::deliver) } }
     }
 
-    /** Performance hints for the render thread (Debug page: compare the draw on and off). */
-    internal val perfHint by lazy { PerfHint(getApplication()) }
-    internal var perfHintMode by Persisted(prefs, "perf_hint", PerfHint.Mode.OFF,
-        { k, d -> runCatching { PerfHint.Mode.valueOf(getString(k, d.name)!!) }.getOrDefault(d) },
-        { k, v -> putString(k, v.name) })
-
     /** Render thread: finish [p] and publish it. */
     private fun deliver(p: Prepared) {
         if (p.gen != streamGen) return
@@ -1190,7 +1183,6 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             val tRec = System.nanoTime()
             // the pipeline runs at its slower stage's pace
             checkSrSpeed(maxOf(p.prepMs, (tRec - tB) / 1e6f))
-            perfHint.frame(perfHintMode, sdk.fps.let { if (it > 0) 1_000_000_000L / it else 0L }, tRec - tB)
             feedRecorder(res)
             lap(ST_REC, tRec)
             tickFps()
@@ -1796,7 +1788,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
                     val img = u.render(field, w, h, lo, hi, lut, history, lead)
                     noteSrTimings(u)
                     srRendered = true
-                    showAccel(if (u.npu) "NPU" else if (u.vulkan) "GPU" else "CPU")
+                    showAccel(if (u.npu) "NPU" else if (u.gpu) "GPU" else "CPU")
                     renderPath = "Thermal SR ${img.w}×${img.h}"
                     return img
                 }
@@ -1983,7 +1975,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     private fun noteSrTimings(u: NcnnUpscaler) {
         val t = u.lastTimings()
         for (i in 0..2) srMs[i] += STAGE_EMA * (t[i] - srMs[i])
-        srVulkan = u.vulkan && !u.npu
+        srVulkan = u.gpu
         if (srInt8Now != u.npuInt8) srInt8Now = u.npuInt8
         srLabel = "SR ${srBackend(u)} · ${u.tier.name.lowercase()}" +
             (if (u.fromFiles || u.tier != SrTier.FULL) "" else if (u.deep) " deep" else " light") + " · " +
@@ -1992,7 +1984,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         srFrame = true
     }
 
-    private fun srBackend(u: NcnnUpscaler) = if (u.npu) "NPU ${u.npuModel}" else if (u.vulkan) "Vulkan" else "CPU"
+    private fun srBackend(u: NcnnUpscaler) = if (u.npu) "NPU ${u.npuModel}" else if (u.liteGpu) "GPU LiteRT ${u.npuModel}" else if (u.vulkan) "Vulkan" else "CPU"
 
     private var anime4k: Anime4kGpu? = null
     private var ncnn: NcnnUpscaler? = null
@@ -2107,7 +2099,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         // draws differently, a smaller size picked): say so once; the tag shows what runs
         if (u != null && dev == SrDevice.NPU && !u.npu && !srDeviceNoted) {
             srDeviceNoted = true
-            notice = str(R.string.n_sr_npu_unused, if (u.vulkan) "GPU" else "CPU")
+            notice = str(R.string.n_sr_npu_unused, if (u.gpu) "GPU" else "CPU")
         }
         return u
     }

@@ -238,10 +238,6 @@
     <string name="n_guided_missing">No AI colouring model for %1$s frames, plain Wide view</string>
     <string name="n_guided_failed">AI colouring failed (%1$s), plain Wide view</string>
     <string name="n_guided_cpu">AI colouring: the GPU gave invalid output, running on the CPU</string>
-    <string name="perf_hint">Performance hints (test)</string>
-    <string name="perf_hint_on">On</string>
-    <string name="perf_hint_save">Save power</string>
-    <string name="perf_hint_info">Tells Android how long each frame may take, so it can clock the CPU to fit. Compare the draw in the processor panel.</string>
     <string name="guided_bench">AI speed test (takes about a minute; the picture stops meanwhile)</string>
     <string name="n_guided_bench_running">AI speed test running…</string>
     <string name="n_guided_bench_done">AI speed test done — result under the button</string>
