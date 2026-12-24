@@ -72,7 +72,7 @@ fun ViewerViewModel.connect(device: UsbDevice, permissionGranted: Boolean) {
             currentDevice = device
             connectedUsb = ThermalSources.idText(device) + " · " + when (sdk) {
                 is MagDeviceWrapper -> "MAG160"
-                is Hik4117Source -> "HIK 4117"
+                is Hik4117Source -> ThermalSources.label(device)
                 is com.magnity.viewer.usb.MobirSource -> "MobIR"
                 is com.magnity.viewer.usb.Tiny1Source -> if (sdk.kind == "tiny1b") "Tiny1B" else "Tiny1C"
                 is com.magnity.viewer.usb.ThermalMasterSource ->
@@ -88,6 +88,7 @@ fun ViewerViewModel.connect(device: UsbDevice, permissionGranted: Boolean) {
             Log.e(TAG, "connect failed", e)
             status = str(R.string.st_connect_failed,
                          "${ThermalSources.idText(device)}: ${e.message ?: ""}")
+            (sdk as? Hik4117Source)?.let { sdkLog = it.report() }    // what it found before failing
             runCatching { sdk.close() }
             connected = false
             if (!ThermalSources.isKnown(device)) rejectedCandidate = devKey(device)
@@ -442,7 +443,7 @@ internal fun ViewerViewModel.switchCameraProfile(kind: String) {
         // first connect since mirror became per camera: the HIK 4117's own picture
         // is the right way round already (issue #4), the others keep what they had
         if (!prefs.contains("mirror@$kind")) {
-            if (kind == "hik4117") mirror = false
+            if (kind.startsWith("hik")) mirror = false
             prefs.edit().putBoolean("mirror@$kind", mirror).apply()
         }
         return
@@ -455,7 +456,7 @@ internal fun ViewerViewModel.switchCameraProfile(kind: String) {
         .putFloat("fusion_baseline_cm@$old", fusionBaselineCm)
         .putString("fusion_calib@$old", fusionCalibJson)
         .apply()
-    mirror = prefs.getBoolean("mirror@$kind", kind != "hik4117")
+    mirror = prefs.getBoolean("mirror@$kind", !kind.startsWith("hik"))
     fusionZoom = prefs.getFloat("fusion_zoom@$kind", DEFAULT_FUSION_ZOOM)
     fusionDx = prefs.getFloat("fusion_dx@$kind", 0f)
     fusionDy = prefs.getFloat("fusion_dy@$kind", 0f)

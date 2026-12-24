@@ -74,6 +74,18 @@ class HikFrmiTest {
     }
 
     @Test
+    fun largerModule() {
+        // 2BDF:0102, 256×192: landscape turned clockwise to 192×256; not taken at the 4117's size
+        val v = FloatArray(256 * 192) { 20f }
+        v[7 * 256 + 5] = 60f
+        val b = frame(256, 192, 0, 1, 0, v)
+        val m = assertNotNull(Hik4117Source.frmiTemps(b, b.size, 7, 192, 256))
+        assertEquals(192 * 256, m.size)
+        assertEquals(60000, m[5 * 192 + (191 - 7)])
+        assertNull(parse(b))
+    }
+
+    @Test
     fun notATemperatureFrame() {
         assertNull(parse(frame(100, 80, 0, 1, 0, FloatArray(100 * 80) { 20f })))           // wrong size
         assertNull(parse(frame(pw, ph, 0, 1, 0, FloatArray(pw * ph) { Float.NaN })))       // not °C-like

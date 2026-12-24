@@ -12,6 +12,8 @@
     <usb-device vendor-id="3034" />
     <!-- Hikvision TB-4117-3/S (USB UVC firmware): 0x2BDF:0x0101, diagnostic build -->
     <usb-device vendor-id="11231" product-id="257" />
+    <!-- Hikvision 256×192 "UVC HiKCamera" (夜猫 JS-P20, TC001 Mini): 0x2BDF:0x0102, diagnostic -->
+    <usb-device vendor-id="11231" product-id="258" />
     <!-- other AC020 modules: 0x0A0A:0x2602 from the vendor demo's filter, unconfirmed -->
     <usb-device vendor-id="2570" product-id="9730" />
     <!-- Guide Sensmart MobIR 2S / 2T (ZX05A): USB id unknown, matched by product name

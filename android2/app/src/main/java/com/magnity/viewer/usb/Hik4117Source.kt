@@ -73,6 +73,11 @@ import kotlin.math.roundToInt
  * ~3 °C) is off while connected and emissivity is the viewer's; both are restored on
  * [stop]. The stream test restores the stream parameter, and keeps the original in prefs
  * until it is back, so a crash mid-test is undone on the next connect.
+ *
+ * 2BDF:0102 (夜猫 JS-P20 "UVC HiKCamera", Topdon TC001 Mini — issues #77, #75): another Hikvision
+ * module, 256×192 by its sellers. Whether it speaks this protocol is not known, so for it this is
+ * a diagnostic ([readOnly]): nothing is written to the module on connect (no compensation, no ε),
+ * the stream test runs only when asked for, and its kept settings are apart from the 4117's.
  */
 class Hik4117Source(val device: UsbDevice) : ThermalSource {
 
@@ -80,6 +85,8 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         private const val TAG = "Hik4117Source"
         const val VID = 0x2BDF
         const val PID = 0x0101
+        /** The 256×192 module, see the class comment. */
+        const val PID_0102 = 0x0102
         /** The 2046 matrix: portrait, like the module's 240×320 video. */
         const val W = 120
         const val H = 160
@@ -126,13 +133,13 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         private const val FRMI_TEMP_HEAD = 132
 
         /**
-         * The temperature matrix of a FRMI frame at [k], as 120×160 milli-°C, or null when it
-         * has none. STREAM_RT_DATA_INFO_S gives w×h (120×160, or 160×120 — turned clockwise to
+         * The temperature matrix of a FRMI frame at [k], as [W]×[H] milli-°C (120×160), or null when it
+         * has none. STREAM_RT_DATA_INFO_S gives w×h ([W]×[H], or [H]×[W] — turned clockwise to
          * portrait); STREAM_FS_SUPPLE_INFO_TEMP mode 0 = f32 °C, 1 = u16 ÷ dwTmScale + dwTmOffset
          * (read as kelvin when it averages above 150). Null too if over 1 % is not °C-like.
          * Pure (no device state), so the desktop tests can feed it synthetic frames.
          */
-        internal fun frmiTemps(b: ByteArray, n: Int, k: Int): IntArray? {
+        internal fun frmiTemps(b: ByteArray, n: Int, k: Int, W: Int = this.W, H: Int = this.H): IntArray? {
             if (k < 0 || k + 16 > n) return null
             val head = le32(b, k + 4)
             val rt = k + if (head > FRMI_TEMP_HEAD) 20 else 16
@@ -193,6 +200,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         private const val VIDEO_ONLY_AFTER = 3
 
         private const val PREFS = "hik4117"
+        private const val PREFS_0102 = "hik0102"     // never the 4117's 2038 into this one
         private const val KEY_RESTORE_2038 = "restore_2038"
         /** "coding,fmt,frame,interval" of the stream that gave temperatures (coding 0: unchanged). */
         private const val KEY_LIVE = "live_stream"
@@ -223,14 +231,18 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         private const val LIVE_MIN_FPS = 2f
 
         fun isKnown(device: UsbDevice): Boolean =
-            device.vendorId == VID && device.productId == PID
+            device.vendorId == VID && (device.productId == PID || device.productId == PID_0102)
+
+        fun is0102(device: UsbDevice): Boolean = device.vendorId == VID && device.productId == PID_0102
     }
 
-    override val kind = "hik4117"
+    /** 2BDF:0102: only reads until a report shows what it answers. */
+    private val readOnly = is0102(device)
+    override val kind = if (readOnly) "hik0102" else "hik4117"
     /** Unverified guess: a 3 mm lens on the 12 µm core is 250 px (fusion's start zoom). */
-    override val focalPx = 250f
-    override val width = W
-    override val height = H
+    override val focalPx = if (readOnly) 292f else 250f      // 0102: 3.5 mm
+    override val width = if (readOnly) 192 else W
+    override val height = if (readOnly) 256 else H
     /** Temperature frames are 2046 snapshots (~1/s): 0 keeps the SR speed guard off. */
     override val fps = 0
     /** Snapshots are slow and pause for the stream test — not a dead camera. */
@@ -345,7 +357,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
     override fun open(context: Context, onCaliProgress: (Int) -> Unit) {
         val usb = context.getSystemService(Context.USB_SERVICE) as UsbManager
         check(usb.hasPermission(device)) { "no USB permission for ${ThermalSources.idText(device)}" }
-        prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs = context.getSharedPreferences(if (readOnly) PREFS_0102 else PREFS, Context.MODE_PRIVATE)
         attach(usb.openDevice(device) ?: error("openDevice failed"))
     }
 
@@ -362,7 +374,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         fastErrors = 0; timeoutErrors = 0; lastStreamNs = 0; stalls = 0; longestGapMs = 0; fillIns = 0
         recovers = 0; recoversBack = 0; recoverPending = false; lastRecoverNs = 0; quietUntilNs = 0
 
-        say("HIK 4117 diagnostic · ${ThermalSources.idText(device)} · " +
+        say("HIK ${if (readOnly) "0102" else "4117"} diagnostic · ${ThermalSources.idText(device)} · " +
             listOfNotNull(runCatching { device.manufacturerName }.getOrNull(),
                           runCatching { device.productName }.getOrNull()).joinToString(" "))
         conn = c
@@ -382,7 +394,24 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
                 }
             }
         }
+        if (readOnly) for (i in 0 until device.interfaceCount) {
+            val itf = device.getInterface(i)
+            say("if${itf.id}/${itf.alternateSetting} class ${itf.interfaceClass}/${itf.interfaceSubclass}: " +
+                (0 until itf.endpointCount).joinToString { e ->
+                    val ep = itf.getEndpoint(e)
+                    "ep%02x type ${ep.type} max ${ep.maxPacketSize}".format(ep.address)
+                }.ifEmpty { "no endpoint" })
+        }
         val vc = vcIf ?: error("no UVC control interface")
+        if (vsIf == null && readOnly) {
+            // no video without isochronous transfers, which Android's USB API has not: what the
+            // command channel answers still tells which protocol this is
+            say("no bulk stream: commands only")
+            if (c.claimInterface(vc, true)) runCatching {
+                xuUnit = if (XU_UNIT in xuUnits || xuUnits.isEmpty()) XU_UNIT else xuUnits.first()
+                if (versionProbe()) { if (legacy) legacyProbe(); readInfo() }
+            }.onFailure { say("commands: ${it.message}") }
+        }
         val vs = vsIf ?: error("no UVC bulk stream (isochronous only?)")
         val ep = epIn!!
         speed = when (ep.maxPacketSize) {
@@ -426,7 +455,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
     }
 
     /** No live stream yet: the viewer runs [runStreamTest] on connect (test builds). */
-    val autoTest: Boolean get() = running.get() && !streamLive
+    val autoTest: Boolean get() = running.get() && !streamLive && !readOnly
 
     override fun stop() {
         snapping.set(false)
@@ -499,7 +528,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
      * 2031 (group 3 sub 1): the 2030 basic parameter read back with dwEmissivity (byte 16)
      * set to ε × 100, [0.01, 1.00]. The module's own value is put back on [stop].
      */
-    override fun setEmissivity(e: Float): Boolean = runCatching {
+    override fun setEmissivity(e: Float): Boolean = !readOnly && runCatching {
         val v = (e * 100f).roundToInt().coerceIn(1, 100)
         val err = ep0.withLock {
             val b = simpleGet(3, 1)
@@ -877,7 +906,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         runCatching {
             val c = simpleGet(3, 8)
             say("2044 body-temp compensation: ${hex(c)}")
-            if (c.size >= 2 && c[1].toInt() != 0) {
+            if (!readOnly && c.size >= 2 && c[1].toInt() != 0) {
                 val off = c.copyOf().also { it[0] = 1; it[1] = 0 }
                 val err = simpleSet(3, 8, off)
                 if (err == 0) compRestore = c.copyOf().also { it[0] = 1 }
@@ -924,7 +953,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
 
     private fun streamStalled(): Boolean = System.nanoTime() - lastStreamNs > STALL_NS
 
-    /** One radiometric capture → the 120×160 matrix in milli-°C. */
+    /** One radiometric capture → the [width]×[height] matrix in milli-°C. */
     private fun capture2046(): IntArray {
         val req = ByteArray(13)
         req[0] = 1                                         // byChannelID (2 stalls the pipe)
@@ -937,11 +966,11 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         // the layout as on "2.0" firmware ({01, jpegLen, w, h, bytes, 10 reserved, JPEG,
         // f32 °C}); on legacy firmware where it starts is unknown, so find w, h, bytes
         val base = if (!legacy) 0 else findSizes(b)?.minus(5)
-            ?: error("legacy 2046: ${b.size} B, no 120×160 sizes · ${hex(b, 32)}")
+            ?: error("legacy 2046: ${b.size} B, no ${width}×$height sizes · ${hex(b, 32)}")
         check(base >= 0 && b.size >= base + 27) { "2046: ${b.size} B" }
         val jl = le32(b, base + 1); val w = le32(b, base + 5); val h = le32(b, base + 9)
         val tb = le32(b, base + 13)
-        check(((w == W && h == H) || (w == H && h == W)) && tb == W * H * 4) {
+        check(((w == width && h == height) || (w == height && h == width)) && tb == width * height * 4) {
             "2046: ${w}x$h, $tb B of temperature" }
         if (legacy && frameCount == 0L) {
             legacy2046Fixed = true
@@ -950,15 +979,15 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         val o = base + 27 + jl
         check(jl >= 0 && b.size >= o + tb) { "2046 truncated: ${b.size} < ${o + tb}" }
         val bb = ByteBuffer.wrap(b, o, tb).order(ByteOrder.LITTLE_ENDIAN)
-        val c = FloatArray(W * H) { bb.float }
+        val c = FloatArray(width * height) { bb.float }
         // legacy firmware (issue #4, 2.9-alpha9) says 160×120: the row length the data
         // is smoother along decides, and a landscape matrix is turned clockwise to portrait
-        val d160 = rowDelta(c, H); val d120 = rowDelta(c, W)
-        val landscape = w == H && d160 <= d120
+        val d160 = rowDelta(c, height); val d120 = rowDelta(c, width)
+        val landscape = w == height && d160 <= d120
         matrixInfo = "${w}x$h · rowΔ 160:%.2f 120:%.2f → %s".format(d160, d120,
             if (landscape) "landscape, turned" else "portrait")
-        return IntArray(W * H) { i ->
-            val f = if (!landscape) c[i] else c[(W - 1 - i % W) * H + i / W]
+        return IntArray(width * height) { i ->
+            val f = if (!landscape) c[i] else c[(width - 1 - i % width) * height + i / width]
             (f * 1000f).roundToInt()
         }
     }
@@ -970,11 +999,11 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         return (d / (a.size - w)).toFloat()
     }
 
-    /** Offset of LE u32 {W, H, W·H·4} (or {H, W, …}) in the first 64 bytes, or null. */
+    /** Offset of LE u32 {width, height, width·height·4} (or {height, width, …}) in the first 64 bytes, or null. */
     private fun findSizes(b: ByteArray): Int? =
         (0..minOf(64, b.size - 12)).firstOrNull {
             val a = le32(b, it); val c = le32(b, it + 4)
-            ((a == W && c == H) || (a == H && c == W)) && le32(b, it + 8) == W * H * 4
+            ((a == width && c == height) || (a == height && c == width)) && le32(b, it + 8) == width * height * 4
         }
 
     // ---- XU transactions --------------------------------------------------------------
@@ -1179,7 +1208,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
 
     /** The module's own 240×320 MJPEG: what hik-tb4117 commits (format 2, frame 2). */
     private fun defaultPick(): Pick {
-        val mj = formats.firstOrNull { it.kind == "MJPEG" } ?: return Pick(2, 2, DEFAULT_INTERVAL, "fmt2/2")
+        val mj = formats.firstOrNull { it.kind == "MJPEG" } ?: formats.firstOrNull() ?: return Pick(2, 2, DEFAULT_INTERVAL, "fmt2/2")
         return pickOf(mj) ?: Pick(mj.index, 1, DEFAULT_INTERVAL, "MJPEG")
     }
 
@@ -1372,7 +1401,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         videoFrames++
         val now = System.nanoTime()
         lastVideoNs = now
-        if (lastFrameKind.startsWith("FRMI")) frmiTemps(frame, n, findFrmi(frame, n))?.let { m ->
+        if (lastFrameKind.startsWith("FRMI")) frmiTemps(frame, n, findFrmi(frame, n), width, height)?.let { m ->
             if (streamLive && !testing && lastStreamNs != 0L) {
                 val gap = (now - lastStreamNs) / 1_000_000L
                 if (gap > longestGapMs) longestGapMs = gap

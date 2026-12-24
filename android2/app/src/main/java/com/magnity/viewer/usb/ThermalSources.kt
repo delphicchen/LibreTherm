@@ -24,6 +24,7 @@ object ThermalSources {
     /** What the viewer takes [device] for, for the device list; null = not a camera. */
     fun label(device: UsbDevice): String? = when {
         MagDeviceWrapper.isMagnity(device) -> "MAG160"
+        Hik4117Source.is0102(device) -> "HIK 256×192"
         Hik4117Source.isKnown(device) -> "HIK 4117"
         MobirSource.isKnown(device) -> "MobIR"
         Tiny1Source.isTiny1b(device) -> "Tiny1B"
