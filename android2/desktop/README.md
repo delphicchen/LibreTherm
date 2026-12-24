@@ -62,6 +62,11 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   ~1 frame/s meanwhile). Linux: the kernel's UVC driver is set aside while it runs; the .deb's
   udev rule gives the user the camera. Windows: it needs the WinUSB driver (Zadig), like the
   MAG160 — the vendor's software then no longer sees it until its driver is put back.
+- **Thermal Master P3 / P1**: the phone app's own `ThermalMasterSource.kt` on the same stand-ins
+  (`ThermalMaster.kt`). High gain only (−20…150 °C), as on the phone; it takes about 3 s to
+  start. Tested with a P3 on Windows 11; the P1 and Linux are untested. Windows: it needs the
+  WinUSB driver, which the vendor's PC software already installs (else Zadig); one program at a
+  time can use the camera. Linux: the .deb's udev rule gives the user the camera.
 - **Layout**: a toolbar (open, camera menu, FFC, spot / box / line, palette, AI SR,
   interpolation, snapshot, record, the side panel's switch); the readouts in a bar right under
   the picture; the side panel's cards **Display / Measure / Quality / Settings** (each folds, and the panel
@@ -98,7 +103,7 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   interpolation run off the UI thread, which on XWayland can wait up to a second in the GPU
   driver while the window is not on screen.
 - `LibreTherm --snapshot in.mgt out.png [frame]` renders one frame without a window and prints
-  its readouts; `--live-snapshot <camera # | mag160 | file.mgt> out.png [frames] [rec.mgt | -] [SDK]`
+  its readouts; `--live-snapshot <camera # | mag160 | tm | file.mgt> out.png [frames] [rec.mgt | -] [SDK]`
   does the same from a camera (listing them) or a recording replayed as one; `--camera <# |
   mag160 | file.mgt>` starts the window on one. `LIBRETHERM_SR=off | cpu | <GPU #>`,
   `LIBRETHERM_SR_MODEL=auto | v8 | v8t | v6m | v6l` (or a model file's path without `.param`), `LIBRETHERM_SR_THREADS=<n>` and
@@ -128,7 +133,7 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
 Its own Gradle build (not part of the phone app's): it compiles the phone's platform-free
 pipeline files in place (`build.gradle.kts`, `include(...)`), so a fix there reaches both.
 `src/main/kotlin/android/` stands in for the Android classes they name (Rect; Context,
-SharedPreferences, Log, Bitmap and the USB host classes for `Hik4117Source.kt`).
+SharedPreferences, Log, Bitmap and the USB host classes for `Hik4117Source.kt` and `ThermalMasterSource.kt`).
 
 Needs a JDK 21 to run Gradle (Android Studio's JBR will do) and two full JDK 21 of the same
 version with `jmods` — Linux for jpackage / jlink, Windows for the Windows runtime's modules
@@ -149,7 +154,7 @@ unpacked at run time to a per-user cache folder:
 | camera library (`uvcraw_*.cpp`) | host g++ | `uvcraw.dll` |
 | Thermal SR (`native/sr/`, ncnn from source) | `libltsr.so`, Docker (Ubuntu 22.04) | `ltsr.dll` |
 | MAG160 helper (`native/magbridge/`, Dynarmic) | `magbridge`, Docker (Ubuntu 22.04) | `magbridge.exe`, libusb static |
-| USB for the JVM (`native/usb/`, HIK 4117) | `libltusb.so` (system libusb), Docker | `ltusb.dll`, libusb static |
+| USB for the JVM (`native/usb/`, HIK 4117, Thermal Master) | `libltusb.so` (system libusb), Docker | `ltusb.dll`, libusb static |
 
 Docker is needed. The sources they need are fetched on first use into `*/third_party/`
 (git-ignored): `sr/fetch_ncnn.sh`, `magbridge/fetch_dynarmic.sh`,

@@ -4,8 +4,9 @@ import com.magnity.desktop.LibUsb
 
 /*
  * Stand-ins for Android's USB host classes, over libusb (com.magnity.desktop.LibUsb): what the
- * phone's camera sources (usb/Hik4117Source.kt) call, with Android's meaning — a UsbInterface
- * per alternate setting, transfers returning bytes moved or a negative number.
+ * phone's camera sources (usb/Hik4117Source.kt, usb/ThermalMasterSource.kt) call, with
+ * Android's meaning — a UsbInterface per alternate setting, transfers returning bytes moved or
+ * a negative number.
  */
 
 object UsbConstants {
