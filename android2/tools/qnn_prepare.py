@@ -53,6 +53,9 @@ MODELS = [
             for q in ('fp32', 'a16w8')
             for tier in ('', 'medium_', 'lite_')
             for shape in ('160x120', '120x160', '256x192', '192x256')),
+          # the 256x192 network at the small shape too: Full (light)
+          *(APP / f'src/main/assets/npu/thermal_sr_light_{shape}_{q}.tflite'
+            for q in ('fp32', 'a16w8') for shape in ('160x120', '120x160')),
           # the canvas every other frame shape runs on (LiteRtSr.net)
           *(APP / f'src/main/assets/npu/thermal_sr_{tier}{shape}_{q}.npu'
             for q in ('fp32', 'a16w8')

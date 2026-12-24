@@ -18,8 +18,8 @@ android {
         applicationId = "io.github.delphicchen.openthermal"
         minSdk = 29
         targetSdk = 35
-        versionCode = 125
-        versionName = "2.20.1"
+        versionCode = 126
+        versionName = "2.21-test1"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             cmake { arguments += listOf("-DANDROID_STL=c++_shared") }
@@ -62,7 +62,7 @@ android {
         if (file("qnn/jniLibs").exists())
             androidResources.ignoreAssetsPatterns += listOf("model-micro", "thermal_sr_micro_*",
                 "*.npu", "*_a16w8.tflite", "align_30x40_fp32.tflite", "*x192_fp32.tflite", "*x256_fp32.tflite",
-                "thermal_sr_160x120_fp32.tflite", "thermal_sr_120x160_fp32.tflite",
+                "thermal_sr_light_*", "thermal_sr_160x120_fp32.tflite", "thermal_sr_120x160_fp32.tflite",
                 "*lite_160x120_fp32.tflite", "*lite_120x160_fp32.tflite")
     }
 
@@ -262,4 +262,6 @@ dependencies {
     implementation("com.google.ai.edge.litert:litert:2.4.1")
     implementation("org.tukaani:xz:1.10")          // XZ for Java (0BSD): the Snapdragon model packs
     implementation("com.google.ai.edge.litert:litert-npu-runtime-mediatek:2.4.1")
+    // LiteRT's GPU engine for the AI speed test, test builds only (3.4 MB): LiteRtSrProbe.gpu
+    if (project.hasProperty("gpuProbe")) implementation("com.google.ai.edge.litert:litert-gpu:2.4.1")
 }

@@ -22,6 +22,8 @@
         <!-- Snapdragon NPU (FastRPC to the DSP) for LiteRT's Qualcomm dispatch, when the
              phone has it (PLAN_NPU_SR.md, stage 2) -->
         <uses-native-library android:name="libcdsprpc.so" android:required="false" />
+        <!-- LiteRT's GPU engine, only in builds made with -PgpuProbe -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

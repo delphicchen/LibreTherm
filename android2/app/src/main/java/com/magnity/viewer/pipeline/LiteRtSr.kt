@@ -69,7 +69,7 @@ internal class LiteRtSr private constructor(
         val nhwc = if (w == netW && h == netH) frame else onCanvas(frame, w, h)
         if (scales != null) {
             if (inQ.size != nhwc.size) inQ = ShortArray(nhwc.size)
-            toInt16(nhwc, scales.first, inQ)
+            NpuIo.toInt16(nhwc, scales.first, inQ)
             ins[0].writeInt16(inQ)
         } else ins[0].writeFloat(nhwc)
         val t0 = System.nanoTime()
@@ -86,11 +86,7 @@ internal class LiteRtSr private constructor(
         }
         val o = outs[0].readInt16()
         if (outF.size != ow * h * 4) outF = FloatArray(ow * h * 4)
-        for (y in 0 until h * 4) {
-            val s = y * stride
-            val d = y * ow
-            for (x in 0 until ow) outF[d + x] = o[s + x] * scales.second
-        }
+        NpuIo.fromInt16(o, scales.second, ow, h * 4, stride, outF)
         return outF
     }
 
@@ -146,7 +142,8 @@ internal class LiteRtSr private constructor(
         /** `thermal_sr_<w>x<h>` for the full model, `thermal_sr_<tier>_<w>x<h>` for the others
          *  (2.17.19: every size on the NPU, not only the full one). */
         private fun stem(tier: SrTier, w: Int, h: Int) =
-            "thermal_sr_" + (if (tier == SrTier.FULL) "" else "${tier.name.lowercase()}_") + "${w}x$h"
+            "thermal_sr_" + (if (tier == SrTier.FULL) (if (lightFor(tier, w, h)) "light_" else "")
+                             else "${tier.name.lowercase()}_") + "${w}x$h"
 
         fun asset(w: Int, h: Int, tier: SrTier = SrTier.FULL) =
             (if (int8For(tier, w, h)) "a16w8" else "fp32").let { q ->
@@ -214,7 +211,8 @@ internal class LiteRtSr private constructor(
         fun unpackAhead(ctx: Context, tier: SrTier, int8: Boolean) {
             if (vendor != Vendor.QUALCOMM || soc !in QNN_SOCS) return
             val q = if (int8) "a16w8" else "fp32"
-            val sr = (listOf(tier) + SrTier.entries).distinct().map { qnnAsset("${stem(it, 160, 120)}_$q") }
+            val sr = (listOf(tier) + SrTier.entries).distinct()
+                .map { qnnAsset("${stem(it, 256, 192)}_$q") } + qnnAsset("thermal_sr_light_160x120_$q")
             thread(name = "npu-unpack", priority = Thread.MIN_PRIORITY) {
                 for (a in listOf(sr[0], qnnAsset("align_30x40_fp32")) + sr.drop(1)) {
                     if (has(ctx, a)) runCatching { unpacked(ctx, a) }
@@ -226,6 +224,12 @@ internal class LiteRtSr private constructor(
         /** Use the int8-weight models where there are some. Render thread, before [obtain]. */
         @Volatile var int8 = false
 
+        /** The full size at 160×120: the lighter v8c every other shape runs (t64), not the deep
+         *  one (c3, 2.4× its work). Render thread, before [obtain]. */
+        @Volatile var light = false
+        private fun lightFor(tier: SrTier, w: Int, h: Int) =
+            light && tier == SrTier.FULL && ((w to h) == (160 to 120) || (w to h) == (120 to 160))
+
         /** Input / output steps of the int8-weight models by file stem and tensor
          *  (sr_train/scripts/a16w8_scales.py), read once; empty when missing. */
         @Volatile private var scaleFile: org.json.JSONObject? = null
@@ -233,12 +237,6 @@ internal class LiteRtSr private constructor(
         fun int8Scales(ctx: Context, stem: String): org.json.JSONObject? = (scaleFile ?: runCatching {
             org.json.JSONObject(ctx.assets.open("$DIR/a16w8.json").bufferedReader().use { it.readText() })
         }.getOrDefault(org.json.JSONObject()).also { scaleFile = it }).optJSONObject(stem)
-
-        /** x / [scale], rounded, as int16. */
-        fun toInt16(x: FloatArray, scale: Float, out: ShortArray) {
-            val k = 1f / scale
-            for (i in x.indices) out[i] = Math.round(x[i] * k).coerceIn(-32768, 32767).toShort()
-        }
 
         /** Whether [int8] holds for this model: not once it failed here (fp32 then). */
         private fun int8For(tier: SrTier, w: Int, h: Int): Boolean {
@@ -252,7 +250,8 @@ internal class LiteRtSr private constructor(
         private fun key(tier: SrTier, w: Int, h: Int) =
             baseKey(tier, w, h) + (if (int8For(tier, w, h)) INT8 else "")
         private fun baseKey(tier: SrTier, w: Int, h: Int) =
-            "${w}x$h" + (if (tier == SrTier.FULL) "" else " ${tier.name.lowercase()}")
+            "${w}x$h" + (if (tier == SrTier.FULL) (if (lightFor(tier, w, h)) " light" else "")
+                         else " ${tier.name.lowercase()}")
 
         /** Snapdragon: keep the NPU clocked for a live stream. */
         fun options(): CompiledModel.Options = CompiledModel.Options(Accelerator.NPU).also {

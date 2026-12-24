@@ -56,6 +56,7 @@ object LiteRtSrProbe {
             FloatArray(bb.remaining()).also { bb.get(it) }
         }
         val ncnnLevels = ncnn(ctx, input, log)
+        gpu(ctx, input, log)
         if (Build.VERSION.SDK_INT < 31) {
             log("NPU: needs Android 12 (API 31) or later — skipped")
             return
@@ -164,7 +165,7 @@ object LiteRtSrProbe {
     /** The app's own SR (ncnn, Vulkan when there is a GPU) on the same frames; its output
      *  through an identity palette = levels 0..255, range guard included. */
     private fun ncnn(ctx: Context, input: FloatArray, log: (String) -> Unit): FloatArray? {
-        val u = NcnnUpscaler.open(ctx, W, H) ?: run { log("ncnn SR: no model"); return null }
+        val u = NcnnUpscaler.open(ctx, W, H, SrTier.MEDIUM) ?: run { log("ncnn SR: no model"); return null }
         return try {
             val n = W * H
             val planes = List(F) { f -> FloatArray(n) { input[it * F + f] } }
@@ -185,11 +186,53 @@ object LiteRtSrProbe {
         }
     }
 
+    /**
+     * LiteRT's own GPU engine (OpenCL) against the app's ncnn (Vulkan), the same networks: is it
+     * worth having on phones without an NPU? Only in a build with the library (-PgpuProbe).
+     */
+    private fun gpu(ctx: Context, input: FloatArray, log: (String) -> Unit) {
+        if (!File(ctx.applicationInfo.nativeLibraryDir, "libLiteRtClGlAccelerator.so").isFile) return
+        log("LiteRT GPU against ncnn, network only:")
+        val was = LiteRtSr.light
+        try {
+            for ((tier, w, h) in listOf(Triple(SrTier.FULL, W, H), Triple(SrTier.MEDIUM, W, H),
+                                        Triple(SrTier.LITE, W, H), Triple(SrTier.MEDIUM, 256, 192))) {
+                val light = tier == SrTier.FULL
+                val prefix = "thermal_sr_" + if (light) "light" else tier.name.lowercase()
+                val m = Model(w, h, JSONObject().put("fp32", JSONObject().put("in", FLOAT_IO).put("out", FLOAT_IO)), prefix)
+                if (!has(ctx, path(m, "fp32", Accelerator.GPU))) continue
+                // the test frame, mirrored out to the size: channel c of F
+                fun px(x: Int, y: Int, c: Int): Float {
+                    val sx = if (x < W) x else 2 * W - 1 - x
+                    val sy = if (y < H) y else 2 * H - 1 - y
+                    return input[(sy * W + sx) * F + c]
+                }
+                val planes = List(F) { c -> FloatArray(w * h) { px(it % w, it / w, c) } }
+                NcnnUpscaler.open(ctx, w, h, tier, light = light)?.use { u ->
+                    val lut = IntArray(256) { it }
+                    val t = FloatArray(RUNS + 1) {
+                        u.render(planes[0], w, h, 0f, 1f, lut, planes.drop(1)); u.lastTimings()[1]
+                    }.drop(1).sorted()
+                    log("$prefix ${w}x$h ncnn on ${if (u.vulkan) "Vulkan" else "CPU"}: median %.1f ms (min %.1f)"
+                        .format(t[RUNS / 2], t[0]))
+                }
+                // v8c: the lead, three frames, four shift planes (none: a still scene)
+                val x = if (!light) FloatArray(w * h * F) { planes[it % F][it / F] }
+                        else FloatArray(w * h * 8) { val c = it % 8; if (c > 3) 0f else planes[maxOf(c - 1, 0)][it / 8] }
+                val env = LiteRtSr.environment(ctx)
+                val ref = runOne(ctx, env, m, "fp32", Accelerator.CPU, true, x, null, log, CPU_RUNS)
+                runOne(ctx, env, m, "fp32", Accelerator.GPU, true, x, ref, log)
+            }
+        } finally {
+            LiteRtSr.light = was                      // the live model's (NcnnUpscaler.open sets it)
+        }
+    }
+
     /** One model on one accelerator ([strict]: no CPU fallback): timings and the output (0..1). */
-    private fun runOne(ctx: Context, env: Environment, m: Model, name: String, acc: Accelerator,
+    private fun runOne(ctx: Context, env: Environment?, m: Model, name: String, acc: Accelerator,
                        strict: Boolean, input: FloatArray, ref: FloatArray?, log: (String) -> Unit,
                        runs: Int = RUNS, qc: CompiledModel.QualcommOptions.HtpPerformanceMode? = null): FloatArray? {
-        val tag = (if (m.prefix == PREFIX) "" else m.prefix.removePrefix("timing_") + " ") +
+        val tag = (if (m.prefix == PREFIX) "" else m.prefix.removePrefix("timing_").removePrefix("thermal_sr_") + " ") +
             "${m.w}x${m.h} $name on ${acc.name}${qc?.let { " $it" } ?: ""}${if (strict) "" else " + CPU fallback"}"
         val q = m.io.getJSONObject(name)
         var model: CompiledModel? = null

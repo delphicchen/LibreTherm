@@ -28,6 +28,7 @@ import com.magnity.viewer.camera.RgbCamera
 import com.magnity.viewer.media.ThermalStream
 import com.magnity.viewer.media.VideoRecorder
 import com.magnity.viewer.pipeline.LiteRtSr
+import com.magnity.viewer.pipeline.PerfHint
 import com.magnity.viewer.pipeline.Anime4kGpu
 import com.magnity.viewer.pipeline.ArgbImage
 import com.magnity.viewer.pipeline.GpuWarp
@@ -358,6 +359,10 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         { k, v -> putString(k, v.name) },
         onSet = { ncnnReload = true }); internal set
 
+    /** The full size at 160×120 as the lighter network the bigger cameras run: less work for
+     *  about the same picture (sr_train/PLAN_V8.md, v8h). Other frame sizes have only that one. */
+    var srLight by pref("sr_full_light", false) { ncnnReload = true }; private set
+
     /** Where Thermal SR runs ([chooseSrDevice], the processor tag's menu). */
     var srDevice by Persisted(prefs, "sr_device", SrDevice.AUTO,
         { k, d -> runCatching { SrDevice.valueOf(getString(k, d.name)!!) }.getOrDefault(d) },
@@ -430,8 +435,9 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The SR menu's pick; after the speed guard stepped down a size, picking again = keep it. */
-    fun chooseSrTier(t: SrTier) {
+    fun chooseSrTier(t: SrTier, light: Boolean = false) {
         if (srSteppedForSpeed) srKeepSlow = true
+        if (srLight != light) srLight = light
         srFullV6 = false              // full is v7 again, kept as picked
         srTier = t
     }
@@ -1017,7 +1023,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         // ncnn and Anime4K belong to the render thread: close them there, after whatever
         // frame it is still finishing
         streamGen++
-        runCatching { renderExec.execute { anime4k?.close(); ncnn?.close(); guided?.close() } }
+        runCatching { renderExec.execute { anime4k?.close(); ncnn?.close(); guided?.close(); perfHint.close() } }
         renderExec.shutdown()
         runCatching { alignExec.execute { alignNet?.close(); alignNet = null; alignNpu?.close(); alignNpu = null } }
         alignExec.shutdown()
@@ -1167,6 +1173,12 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { renderExec.execute { renderSlot.getAndSet(null)?.let(::deliver) } }
     }
 
+    /** Performance hints for the render thread (Debug page: compare the draw on and off). */
+    internal val perfHint by lazy { PerfHint(getApplication()) }
+    internal var perfHintMode by Persisted(prefs, "perf_hint", PerfHint.Mode.OFF,
+        { k, d -> runCatching { PerfHint.Mode.valueOf(getString(k, d.name)!!) }.getOrDefault(d) },
+        { k, v -> putString(k, v.name) })
+
     /** Render thread: finish [p] and publish it. */
     private fun deliver(p: Prepared) {
         if (p.gen != streamGen) return
@@ -1178,6 +1190,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             val tRec = System.nanoTime()
             // the pipeline runs at its slower stage's pace
             checkSrSpeed(maxOf(p.prepMs, (tRec - tB) / 1e6f))
+            perfHint.frame(perfHintMode, sdk.fps.let { if (it > 0) 1_000_000_000L / it else 0L }, tRec - tB)
             feedRecorder(res)
             lap(ST_REC, tRec)
             tickFps()
@@ -1775,7 +1788,9 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
                     ?: openSr(w, h)?.also {
                         ncnn?.close(); ncnn = it; ncnnSize = w to h
                         notice = str(R.string.n_ncnn_loaded,
-                                     srBackend(it) + " · " + str(srTierLabel(it.tier)))
+                                     srBackend(it) + " · " + str(
+                                         if (srLight && it.tier == SrTier.FULL && w * h == 160 * 120) R.string.sr_tier_full_light
+                                         else srTierLabel(it.tier)))
                     }
                 if (u != null) {
                     val img = u.render(field, w, h, lo, hi, lut, history, lead)
@@ -1971,7 +1986,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         srVulkan = u.vulkan && !u.npu
         if (srInt8Now != u.npuInt8) srInt8Now = u.npuInt8
         srLabel = "SR ${srBackend(u)} · ${u.tier.name.lowercase()}" +
-            (if (u.npu || u.fromFiles || u.tier != SrTier.FULL) "" else if (u.deep) " v7" else " v6") + " · " +
+            (if (u.npu || u.fromFiles || u.tier != SrTier.FULL) "" else if (u.deep) " deep" else " light") + " · " +
             (if (u.frames > 1) "${u.frames}-frame ${if (u.iirLead) "aligned+IIR " else if (u.aligned) "aligned " else ""}" else "${u.inChannels}-ch ") +
             (if (u.fromFiles) "imported" else "built-in")
         srFrame = true
@@ -2086,7 +2101,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         snapdragonApkHint(ctx)
         fun open(t: SrTier) = NcnnUpscaler.open(ctx, w, h, t,
             useNpu = dev == SrDevice.AUTO || dev == SrDevice.NPU, v6Full = srFullV6,
-            useGpu = dev != SrDevice.CPU, npuEvenIfSlower = dev == SrDevice.NPU)
+            useGpu = dev != SrDevice.CPU, npuEvenIfSlower = dev == SrDevice.NPU, light = srLight)
         val u = open(tier) ?: if (tier != SrTier.FULL) open(SrTier.FULL) else null
         // the NPU picked by hand but not to be had here (no NPU model for this camera, it
         // draws differently, a smaller size picked): say so once; the tag shows what runs

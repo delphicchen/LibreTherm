@@ -397,18 +397,28 @@ private fun SrModeButton(vm: ViewerViewModel, w: Int, h: Int) {
                     Column(Modifier.padding(start = 48.dp, end = 12.dp, bottom = 6.dp)
                                 .widthIn(max = 260.dp)) {
                         Text(stringResource(R.string.sr_tier), color = DIM, fontSize = 10.sp)
+                        // 160×120 cameras: the full size also as the lighter network
+                        val lightToo = w * h == 160 * 120
                         // the sizes share the width: four (with micro, 2.17.19) no longer fit
                         // at their own width
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             SrTier.entries.filter { it in vm.srTiers }.forEach { t ->
                                 Chip(stringResource(srTierLabel(t)),
-                                     cur == ViewerViewModel.SrMode.THERMAL && vm.srTier == t,
+                                     cur == ViewerViewModel.SrMode.THERMAL && vm.srTier == t &&
+                                         !(lightToo && vm.srLight && t == SrTier.FULL),
                                      Modifier.weight(1f)) {
                                     vm.chooseSrMode(ViewerViewModel.SrMode.THERMAL)
                                     vm.chooseSrTier(t)
                                     open = false
                                 }
                             }
+                        }
+                        if (lightToo) Chip(stringResource(R.string.sr_tier_full_light),
+                             cur == ViewerViewModel.SrMode.THERMAL && vm.srTier == SrTier.FULL && vm.srLight,
+                             Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                            vm.chooseSrMode(ViewerViewModel.SrMode.THERMAL)
+                            vm.chooseSrTier(SrTier.FULL, light = true)
+                            open = false
                         }
                         Text(stringResource(R.string.sr_tier_hint), color = DIM, fontSize = 9.sp,
                              lineHeight = 11.sp)

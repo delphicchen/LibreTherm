@@ -87,12 +87,12 @@ class LiteRtAlign private constructor(
 
     private fun write(b: TensorBuffer, x: FloatArray, i: Int) {
         if (scales == null) b.writeFloat(x)
-        else b.writeInt16(ShortArray(x.size).also { LiteRtSr.toInt16(x, scales[i], it) })
+        else b.writeInt16(ShortArray(x.size).also { NpuIo.toInt16(x, scales[i], it) })
     }
 
     private fun read(b: TensorBuffer, i: Int): FloatArray =
         if (scales == null) b.readFloat()
-        else b.readInt16().let { a -> FloatArray(a.size) { a[it] * scales[i] } }
+        else b.readInt16().let { a -> FloatArray(a.size).also { NpuIo.fromInt16(a, scales[i], a.size, 1, a.size, it) } }
 
     override fun close() {
         listOf(tBuf, vBuf, ftBuf, fvBuf).forEach { runCatching { it.close() } }

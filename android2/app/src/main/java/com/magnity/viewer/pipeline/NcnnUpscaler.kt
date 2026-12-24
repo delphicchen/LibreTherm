@@ -128,7 +128,8 @@ class NcnnUpscaler private constructor() : AutoCloseable {
         private fun inAssets(ctx: Context, names: Pair<String, String>): Boolean =
             runCatching { ctx.assets.open(names.first).close() }.isSuccess
 
-        /** The bundled v6 full model: the Tinys' size-specific file, which runs at any size. */
+        /** The bundled lighter full model (v8c t64; v6 before 2.17.24): the Tinys' size-specific
+         *  file, which runs at any size. */
         private val V6_FULL = assetNames(SrTier.FULL, 256, 192)
 
         /** The APK carries v6 next to the full v7 (for [open]'s `v6Full`). */
@@ -168,17 +169,20 @@ class NcnnUpscaler private constructor() : AutoCloseable {
          * overridden for testing without rebuilding; an imported model for another frame
          * size comes last. [useNpu]: run the bundled model on the NPU when there is
          * one and it passes the check (see the class doc). [v6Full]: the bundled full model
-         * is v6 instead of v7 (the speed guard's step between them and medium). [useGpu]:
+         * is the lighter one (the speed guard's step between the deep one and medium); [light]:
+         * the same, picked by hand, on the NPU too. [useGpu]:
          * ncnn on the GPU when there is one, else on the CPU. [npuEvenIfSlower]: the NPU
          * picked by hand, kept when it is not faster than ncnn (it must still draw the same).
          */
         fun open(ctx: Context, w: Int, h: Int, tier: SrTier = SrTier.FULL,
                  useNpu: Boolean = false, v6Full: Boolean = false,
-                 useGpu: Boolean = true, npuEvenIfSlower: Boolean = false): NcnnUpscaler? {
+                 useGpu: Boolean = true, npuEvenIfSlower: Boolean = false,
+                 light: Boolean = false): NcnnUpscaler? {
+            LiteRtSr.light = light
             var (p, b) = modelFiles(ctx, w, h, tier)
             var fromFiles = p.isFile && b.isFile
             val asset = if (fromFiles) null
-                        else if (v6Full && tier == SrTier.FULL && inAssets(ctx, V6_FULL)) V6_FULL
+                        else if ((v6Full || light) && tier == SrTier.FULL && inAssets(ctx, V6_FULL)) V6_FULL
                         else assetFor(ctx, tier, w, h)
             if (!fromFiles && asset == null) {
                 val any = anyFiles(ctx, tier)
