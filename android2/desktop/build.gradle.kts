@@ -207,7 +207,9 @@ tasks.register<Exec>("linuxDeb") {
         rm -rf "$1"; dpkg-deb -R "${'$'}deb" "$1"
         sed -i -E '/^Depends:/ s/(lib[a-z0-9.-]+)t64([,]|${'$'})/\1t64 | \1\2/g; /^Depends:/ s/, xdg-utils//' "$1/DEBIAN/control"
         sed -i '/xdg-desktop-menu/d' "$1/DEBIAN/postinst" "$1/DEBIAN/prerm"
-        sed -i -E '/^Depends:/ s/$/, libusb-1.0-0/; /^Depends:/ s/(, )?ocl-icd-libopencl1( \| [a-z0-9.-]+)*//; /^Depends:/ a Recommends: ocl-icd-libopencl1, intel-opencl-icd' "$1/DEBIAN/control"
+        sed -i -E '/^Depends:/ s/$/, libusb-1.0-0/; /^Depends:/ s/(, )?ocl-icd-libopencl1( \| [a-z0-9.-]+)*//; /^Depends:/ s/(cuda|nvidia)[a-z0-9.-]*( \| [a-z0-9.-]+)*, //g; /^Depends:/ a Recommends: ocl-icd-libopencl1, intel-opencl-icd' "$1/DEBIAN/control"
+        # jpackage names whichever package owns a library on the building machine (0.3.10 asked for its CUDA)
+        if sed -n 's/^Depends: //p' "$1/DEBIAN/control" | tr ',|' '\n\n' | grep -vE '^ *(lib[a-z0-9.+-]+|zlib1g) *$'; then echo 'unexpected package in Depends' >&2; exit 1; fi
         mkdir -p "$1/usr/lib/udev/rules.d"
         printf '%s\n' '# LibreTherm: the logged-in user may open a Magnity MAG160 (USB 833c), a HIK 4117 (2bdf:0101), a Thermal Master P3 / P1 (3474) and a Seek Compact / PRO (289d)' \
             'SUBSYSTEM=="usb", ATTR{idVendor}=="833c", MODE="0660", TAG+="uaccess"' \

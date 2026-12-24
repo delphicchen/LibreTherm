@@ -9,6 +9,7 @@ Full notes and the APK for each version are in
 - **Thermal Master P3 / P1** over USB, live (P3 tested on Windows 11 at ~25 fps; P1 untested). Thanks to Antoled (#89).
 - **Seek Thermal Compact / Compact PRO**, live, approximate °C (Compact tested on Linux; PRO untested). Thanks to CoRfr (#85).
 - **Dark rings around warm objects** in AI SR are fainter (#88), as in the phone's 2.22.
+- **Linux .deb**: 0.3.10 asked for an NVIDIA CUDA package and did not install on most computers. Fixed.
 
 ## 2.22 — 2026-12-24
 - **Blocky, slow Thermal SR on some GPUs** (Snapdragon 765G, *medium*; #93): the old Vulkan engine is now checked

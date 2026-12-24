@@ -9,6 +9,7 @@
 - **Thermal Master P3／P1** 可用 USB 看即時畫面（P3 在 Windows 11 實測約 25 fps；P1 未測）。感謝 Antoled（#89）。
 - **Seek Thermal Compact／Compact PRO** 可看即時畫面，溫度為估算值（Compact 在 Linux 實測；PRO 未測）。感謝 CoRfr（#85）。
 - AI 超分在**熱物體旁的暗邊**變淡了（#88），和手機版 2.22 相同。
+- **Linux .deb**：0.3.10 誤要求 NVIDIA CUDA 套件，多數電腦裝不起來，已修正。
 
 ## 2.22 — 2026-12-24
 - **部分手機 GPU 的超分畫面成塊、又很慢**（驍龍 765G 的「中量」；#93）：舊的 Vulkan 引擎現在會先和 CPU 比對，
