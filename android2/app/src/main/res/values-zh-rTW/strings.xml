@@ -243,6 +243,7 @@
     <string name="st_sdk_test">SDK 測試中…</string>
     <string name="st_sdk_test_done">SDK 測試完成 —— 請看紀錄</string>
     <string name="n_emis_not_applied">發射率未套用</string>
+    <string name="n_seek_approx">Seek：溫度是估算值，沒有原廠校正</string>
     <!-- 增益晶片（主畫面頂端；Tiny1C/1B、Tiny2C、MobIR） -->
     <string name="gain_title">增益與溫度範圍</string>
     <string name="gain_high">高增益</string>

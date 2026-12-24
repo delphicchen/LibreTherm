@@ -156,6 +156,10 @@ object S {
     else t("the phone app's protocol over libusb", "沿用手機版協定（libusb）", "沿用手机版协议（libusb）")
     val tmDetail get() = t("USB, −20…150 °C — starts in about 3 s", "USB，−20…150 °C — 約 3 秒後開始", "USB，−20…150 °C — 约 3 秒后开始")
     val hikTesting get() = t("finding its live stream (a few seconds)", "尋找即時溫度串流中（約數秒）", "寻找实时温度串流中（约数秒）")
+    val seekDetail get() = if (NativeFiles.windows)
+        t("open-source protocol over WinUSB — approximate °C; give it WinUSB with Zadig first",
+          "開源協定（WinUSB）— 近似溫度；需先用 Zadig 換成 WinUSB", "开源协议（WinUSB）— 近似温度；需先用 Zadig 换成 WinUSB")
+    else t("open-source protocol over libusb (approximate °C)", "開源協定（libusb，近似溫度）", "开源协议（libusb，近似温度）")
 
     // Thermal SR model, frame interpolation
     val srModel get() = t("Model", "模型", "模型")

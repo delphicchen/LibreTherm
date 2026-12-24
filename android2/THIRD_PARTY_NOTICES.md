@@ -47,6 +47,32 @@
   protocol file and the Android driver, device info and a dropped-frame count added. No
   vendor SDK is involved.
 
+## Seek Thermal Compact / Compact PRO USB protocol
+- Source: https://github.com/OpenThermal/libseek-thermal (Copyright (c) 2017 Eavise Research
+  Group — MIT License); protocol facts cross-checked against
+  https://github.com/lod/seek-thermal-documentation (reference only, no code copied).
+- Use: `usb/SeekProtocol.kt`, `usb/SeekSource.kt` and `desktop/.../Seek.kt` implement the
+  Seek Compact (`289d:0010`) and Compact PRO (`289d:0011`) vendor USB control sequences,
+  frame layout, flat-field calibration and dead-pixel filtering in Kotlin. No vendor SDK is
+  involved.
+- MIT License (from `OpenThermal/libseek-thermal`):
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this
+  software and associated documentation files (the "Software"), to deal in the Software
+  without restriction, including without limitation the rights to use, copy, modify, merge,
+  publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons
+  to whom the Software is furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all copies or
+  substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+  INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+  PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE
+  FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+  OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+  DEALINGS IN THE SOFTWARE.
+
 ## ncnn
 - Source: https://github.com/Tencent/ncnn (release 20260526, android-vulkan prebuilt)
 - Copyright (c) THL A29 Limited, a Tencent company — BSD 3-Clause (see

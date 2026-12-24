@@ -67,6 +67,11 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   start. Tested with a P3 on Windows 11; the P1 and Linux are untested. Windows: it needs the
   WinUSB driver, which the vendor's PC software already installs (else Zadig); one program at a
   time can use the camera. Linux: the .deb's udev rule gives the user the camera.
+- **Seek Compact / Compact PRO**: the phone app's own `SeekSource.kt` on the same libusb
+  stand-ins (no vendor SDK; Compact `289d:0010` tested on Linux, PRO `289d:0011` untested).
+  Linux: the .deb's udev rule gives the user access. Windows: needs WinUSB (Zadig).
+  Temperatures are approximate (relative to an assumed 42 °C housing shutter, not factory
+  calibrated).
 - **Layout**: a toolbar (open, camera menu, FFC, spot / box / line, palette, AI SR,
   interpolation, snapshot, record, the side panel's switch); the readouts in a bar right under
   the picture; the side panel's cards **Display / Measure / Quality / Settings** (each folds, and the panel

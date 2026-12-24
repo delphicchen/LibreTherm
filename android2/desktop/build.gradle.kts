@@ -33,11 +33,13 @@ kotlin {
             "com/magnity/viewer/pipeline/AutoDisplay.kt",   // auto range glide, AUTO γ
             "com/magnity/viewer/ui/SettingsKit.kt",         // the settings cards, sliders, switches
             "com/magnity/viewer/media/MgtFormat.kt",        // the .mgt format, read and written
-            // the HIK 4117 (Hik), on the Android USB stand-ins (android/hardware/usb)
+            // the HIK 4117 (Hik) and Seek Compact/PRO (Seek), on the Android USB stand-ins (android/hardware/usb)
             "com/magnity/viewer/usb/ThermalSource.kt",
             "com/magnity/viewer/usb/Hik4117Source.kt",
             "com/magnity/viewer/usb/ThermalMasterSource.kt",     // Thermal Master P3 / P1 (TmSource)
             "com/magnity/viewer/usb/ThermalMasterProtocol.kt",
+            "com/magnity/viewer/usb/SeekProtocol.kt",
+            "com/magnity/viewer/usb/SeekSource.kt",
         )
     }
     // Tests (`./gradlew test`, src/test/kotlin): the shared pipeline as compiled above, plus
@@ -207,13 +209,15 @@ tasks.register<Exec>("linuxDeb") {
         sed -i '/xdg-desktop-menu/d' "$1/DEBIAN/postinst" "$1/DEBIAN/prerm"
         sed -i -E '/^Depends:/ s/$/, libusb-1.0-0/; /^Depends:/ s/(, )?ocl-icd-libopencl1( \| [a-z0-9.-]+)*//; /^Depends:/ a Recommends: ocl-icd-libopencl1, intel-opencl-icd' "$1/DEBIAN/control"
         mkdir -p "$1/usr/lib/udev/rules.d"
-        printf '%s\n' '# LibreTherm: the logged-in user may open a Magnity MAG160 (USB 833c), a HIK 4117 (2bdf:0101) and a Thermal Master P3 / P1 (3474)' \
+        printf '%s\n' '# LibreTherm: the logged-in user may open a Magnity MAG160 (USB 833c), a HIK 4117 (2bdf:0101), a Thermal Master P3 / P1 (3474) and a Seek Compact / PRO (289d)' \
             'SUBSYSTEM=="usb", ATTR{idVendor}=="833c", MODE="0660", TAG+="uaccess"' \
             'SUBSYSTEM=="usb", ATTR{idVendor}=="2bdf", ATTR{idProduct}=="0101", MODE="0660", TAG+="uaccess"' \
             'SUBSYSTEM=="usb", ATTR{idVendor}=="3474", ATTR{idProduct}=="45a2", MODE="0660", TAG+="uaccess"' \
             'SUBSYSTEM=="usb", ATTR{idVendor}=="3474", ATTR{idProduct}=="45c2", MODE="0660", TAG+="uaccess"' \
+            'SUBSYSTEM=="usb", ATTR{idVendor}=="289d", ATTR{idProduct}=="0010", MODE="0660", TAG+="uaccess"' \
+            'SUBSYSTEM=="usb", ATTR{idVendor}=="289d", ATTR{idProduct}=="0011", MODE="0660", TAG+="uaccess"' \
             > "$1/usr/lib/udev/rules.d/70-libretherm-mag160.rules"
-        sed -i '1a command -v udevadm > /dev/null \&\& { udevadm control --reload-rules; udevadm trigger --subsystem-match=usb --attr-match=idVendor=833c; udevadm trigger --subsystem-match=usb --attr-match=idVendor=2bdf; udevadm trigger --subsystem-match=usb --attr-match=idVendor=3474; } || true' "$1/DEBIAN/postinst"
+        sed -i '1a command -v udevadm > /dev/null \&\& { udevadm control --reload-rules; udevadm trigger --subsystem-match=usb --attr-match=idVendor=833c; udevadm trigger --subsystem-match=usb --attr-match=idVendor=2bdf; udevadm trigger --subsystem-match=usb --attr-match=idVendor=3474; udevadm trigger --subsystem-match=usb --attr-match=idVendor=289d; } || true' "$1/DEBIAN/postinst"
         mkdir -p "$1/usr/share/applications"
         sed 's/^Exec=.*/& %f/' "$1/opt/libretherm/lib/libretherm-LibreTherm.desktop" > "$1/usr/share/applications/libretherm.desktop"
         chmod -R go-w "$1/usr"

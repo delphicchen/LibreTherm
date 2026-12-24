@@ -46,6 +46,7 @@ https://github.com/user-attachments/assets/e746394e-5896-42d5-a722-6e5bf1a623f8
 | 海康 **`2BDF:0102`** 模組（USB）：夜貓 JS-P20；HTI HT-203U、Topdon TC001 Mini 代碼相同 | 256×192 | 🧪 2.22 新增 — JS-P20 實測 25 fps，其他型號未測；發射率用相機自己的設定 | — |
 | 高德智感 **MobIR 2S** / **2T**（USB） | 256×192 | 🧪 實驗性 — 2S 實機可出圖；不控制對焦（原廠 ZM11A SDK） | — 不支援 |
 | Thermal Master **P3** / **P1**（USB） | 256×192 / 160×120 | 🧪 測試版（2.17.16，不需廠商 SDK）——P3 由使用者實機測過；只有高增益（−20…150 °C）；P1 未測試 | 🧪 沿用手機版程式（libusb）——P3 已在 Windows 11 實測（約 25 fps）；P1 未測試；Windows 需要 WinUSB 驅動（原廠電腦軟體會安裝） |
+| Seek Thermal **Compact** / **Compact PRO**（USB） | 206×154 / 320×240 | 🧪 測試版，2.23 起（不需廠商 SDK）——Compact 已實機測試；近似溫度（原始計數）；PRO 未測試 | 🧪 沿用手機版協定（libusb）——Compact 已於 Linux 實測；Windows 要 WinUSB（Zadig）；PRO 未測試 |
 
 ## ✨ 特色
 
@@ -70,7 +71,7 @@ https://github.com/user-attachments/assets/e746394e-5896-42d5-a722-6e5bf1a623f8
 |---|---|
 | 📱 **支援 Android 15+** | 原廠 MAG-Cx / MAG-Mx 跑不動的地方，它可以。 |
 | 🌡️ **真實絕對溫度** | 直接取自原廠 SDK，已完整校正，免手動校準。 |
-| 📷 **一個 App 多款模組** | Magnity MAG160 / MAG-Mx、InfiRay **Tiny2C**、**Tiny1C** / **Tiny1B**、Topdon **TC001**、高德 **MobIR 2S**、Thermal Master **P3**（256×192），以及海康 **TB-4117** — 插哪台都會自動辨識。 |
+| 📷 **一個 App 多款模組** | Magnity MAG160 / MAG-Mx、InfiRay **Tiny2C**、**Tiny1C** / **Tiny1B**、Topdon **TC001**、高德 **MobIR 2S**、Thermal Master **P3**（256×192）、Seek Thermal **Compact** / **PRO**，以及海康 **TB-4117** — 插哪台都會自動辨識。 |
 | 🎯 **MIN / MAX / CTR 標記與多點、方框、線段測溫** | 一眼找出最熱、最冷點，中心十字直接讀溫；開啟 SPOT 後最多同時放 6 個測量——點一下是測溫點，拖曳畫方框或線段——溫度直接標在畫面上（框顯示平均，框與線另標出各自的最高與最低點），拍照與錄影也會帶上；搭配即時色條與平滑跟隨的自動範圍。 |
 | 🤏 **絲滑縮放** | 雙指捏合放大熱像畫面的任何位置，最高 8×，並可拖動查看（SPOT 關閉時單指即可）；透明的 1× 鈕平滑回到全畫面；捏合時顯示倍率，可見光融合的廣域搜尋也能捏合 — 只影響畫面，讀值與錄影仍是整張畫面。 |
 | 🔄 **旋轉、鏡像、全螢幕** | 用畫面右上角的圖示把畫面左轉或右轉 90°、左右鏡像（每台熱像儀各自記住，錄影照畫面方向存）；增益和錄影時間也疊在畫面上。雙擊畫面切換全螢幕：只留畫面和色條，左右鋪滿。 |
@@ -186,6 +187,8 @@ Magnity **MAG-Mx / MAG-Cx** USB 熱像儀（VID `0x833C`）硬體很好，但原
 - Krastanov 的 [ht-203u-linux](https://github.com/Krastanov/ht-203u-linux) — 海康 `2BDF:0102` 的溫度串流協定（CC0）。
 - ferrolho 的 [thermal-master-viewer](https://github.com/ferrolho/thermal-master-viewer) 與 jvdillon 的 [p3-ir-camera](https://github.com/jvdillon/p3-ir-camera)：
   Thermal Master P3 / P1 的 USB 協定（Apache-2.0）。
+- [libseek-thermal](https://github.com/OpenThermal/libseek-thermal)（MIT）與 [seek-thermal-documentation](https://github.com/lod/seek-thermal-documentation)：
+  Seek Thermal Compact / Compact PRO 的 USB 協定。
 - 每一位在 issue、EEVblog、Reddit 回報、測試和討論的人。
 - 本專案用到的開源成果：ncnn、Real-ESRGAN、Anime4K、LiteRT、Dynarmic、libusb、Compose Multiplatform；
   訓練資料來自 FLIR ADAS 和 CIDIS——詳見 [`THIRD_PARTY_NOTICES.md`](android2/THIRD_PARTY_NOTICES.md)。
