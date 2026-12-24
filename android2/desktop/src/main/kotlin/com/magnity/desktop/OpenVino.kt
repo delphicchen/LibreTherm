@@ -40,6 +40,10 @@ object OpenVino {
     /** Why there is none, for the console. */
     var note: String? = null; private set
 
+    /** OpenVINO's GPU plugin lists any OpenCL GPU, an AMD one too ("gfx1150 (iGPU)"), whose
+     *  driver then crashes the process: only Intel's are taken. An NPU here is always Intel's. */
+    internal fun intel(id: String, name: String) = id.startsWith("NPU") || name.contains("Intel", ignoreCase = true)
+
     /** Found once; needs [ThermalSr.loaded]. */
     val devices: List<Device> by lazy {
         val d = dir?.takeIf { prepared } ?: return@lazy emptyList()
@@ -53,6 +57,7 @@ object OpenVino {
             val own = listOf("hwloc", "tbb", "tbb12", "openvino", "openvino_c").mapNotNull { lib(it)?.let { n -> File(d, n) } }
             nativeOpen((crt + own).map { it.absolutePath }.toTypedArray())?.let { error(it) }
             nativeDevices().map { s -> s.split('\t').let { Device(it[0], it.getOrElse(1) { _ -> it[0] }) } }
+                .filter { intel(it.id, it.name) }
         }.getOrElse { note = it.message; System.err.println("OpenVINO: ${it.message}"); emptyList() }
     }
 
