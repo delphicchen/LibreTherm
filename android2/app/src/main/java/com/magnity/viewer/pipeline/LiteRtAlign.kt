@@ -24,7 +24,7 @@ import kotlin.math.sin
  * most on the phone dumps (fp16 emulated), well inside [MAX_SHIFT_DIFF].
  *
  * The wide look (a window twice as far out) has its own model of the same weights,
- * `align_wide_*` (export_align_wide.py); on Snapdragon not compiled yet: the CPU there.
+ * `align_wide_*` (export_align_wide.py).
  *
  * Align thread only (ViewerViewModel), which checks it against ncnn with [compare] before use.
  */

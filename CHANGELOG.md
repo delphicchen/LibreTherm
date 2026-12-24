@@ -5,6 +5,12 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## 2.23 — 2026-12-25
+- **AI align is faster and wider** (wide search): it finds the match about twice as far out, and a change of distance
+  is corrected at once instead of sliding there. In simulations on our recordings it no longer locked onto a wrong picture.
+- AI align uses more of the NPU (the wide look too) and NEON code.
+- **New cameras (beta)**: Seek Thermal Compact / Compact PRO, live, approximate °C. Thanks to CoRfr (#85).
+
 ## Desktop 0.3.11 — 2026-12-25 (preview)
 - **Thermal Master P3 / P1** over USB, live (P3 tested on Windows 11 at ~25 fps; P1 untested). Thanks to Antoled (#89).
 - **Seek Thermal Compact / Compact PRO**, live, approximate °C (Compact tested on Linux; PRO untested). Thanks to CoRfr (#85).
