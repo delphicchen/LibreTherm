@@ -812,6 +812,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         if (geotag && !hasLocationPermission()) geotag = false else updateLocationUpdates()
         if (fusionOn && !hasCameraPermission()) fusionOn = false else updateFusionCamera()
         refreshSrModelInfo()
+        LiteRtSr.unpackAhead(getApplication(), srTier, npuInt8)
 
         ThermalSources.learned = parseUsbIds(tiny2cIds)
 

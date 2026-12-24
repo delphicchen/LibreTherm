@@ -9,6 +9,10 @@ import com.google.ai.edge.litert.CompiledModel
 import com.google.ai.edge.litert.Environment
 import com.google.ai.edge.litert.TensorBuffer
 import java.io.File
+import java.util.concurrent.locks.ReentrantLock
+import java.util.zip.ZipFile
+import kotlin.concurrent.thread
+import kotlin.concurrent.withLock
 
 /**
  * The bundled Thermal SR on the NPU through LiteRT (android2/PLAN_NPU_SR.md, stage 1).
@@ -27,7 +31,8 @@ import java.io.File
  * the phone. Snapdragon (stage 2): Qualcomm's libraries come with the app (only when it was
  * built with android2/tools/qnn_prepare.py) and the model was compiled ahead of time for the
  * phone's SoC, `npu/qnn/thermal_sr_<w>x<h>_<fp32|a16w8>_<SOC>.qnn`; a SoC without one gets ncnn.
- * These are packed in the APK ([ModelPack]) and unpacked the first time they are used ([load]).
+ * These are packed in the APK ([ModelPack]) and unpacked once: in the background when the app
+ * starts ([unpackAhead]), or when first used ([load]).
  *
  * An NPU file has one fixed input shape. The common cameras' shapes ([NpuCanvas.EXACT]) have their own;
  * every other frame up to 320×240 runs on the "canvas" files (sr_train/scripts/export_canvas.py,
@@ -164,25 +169,58 @@ internal class LiteRtSr private constructor(
             if (!asset.endsWith(".tflite")) CompiledModel.create(unpacked(ctx, asset).path, opts, env)
             else CompiledModel.create(ctx.assets, asset, opts, env)
 
-        /** The app's copy of [asset], made at its first use; one directory per install of the
-         *  app, the older ones deleted. */
-        @Synchronized
-        private fun unpacked(ctx: Context, asset: String): File {
-            val root = File(ctx.noBackupFilesDir, "npu_qnn")
-            val dir = File(root, ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime.toString())
-            root.listFiles()?.forEach { if (it != dir) it.deleteRecursively() }
+        /** Fair: a model wanted now goes before the rest of [unpackAhead]. */
+        private val unpacking = ReentrantLock(true)
+
+        /**
+         * The app's copy of [asset], unpacked once: with the rest of its pack, into a directory
+         * named after the pack's checksum, so an app update that brings the same models finds
+         * them there (and one with new models replaces them).
+         */
+        private fun unpacked(ctx: Context, asset: String): File = unpacking.withLock {
+            val packed = if (asset.endsWith(".qnn")) ModelPack.packOf(asset) else asset
+            val name = packed.substringAfterLast('/')
+            val root = File(ctx.noBackupFilesDir, "npu_models")
+            val dir = File(root, "$name-${checksum(ctx, packed)}")
             val f = File(dir, asset.substringAfterLast('/'))
-            if (f.isFile) return f
-            dir.mkdirs()
-            // renamed when complete: an interrupted copy is never taken for the model
-            val part = File(dir, f.name + ".part")
-            part.outputStream().use { o ->
-                if (asset.endsWith(".qnn")) check(ctx.assets.open(ModelPack.packOf(asset)).use { ModelPack.extract(it, f.name, o) }) {
-                    "${f.name} is not in its pack"
-                } else ctx.assets.open(asset).use { it.copyTo(o) }
+            if (dir.isDirectory) return@withLock f
+            File(ctx.noBackupFilesDir, "npu_qnn").deleteRecursively()          // 2.19, 2.20
+            root.listFiles()?.forEach { if (it.name.startsWith("$name-")) it.deleteRecursively() }
+            // renamed when complete: a half-written copy is never taken for the models
+            val part = File(root, "$name-part")
+            check(part.mkdirs()) { "cannot create $part" }
+            val t = System.nanoTime()
+            ctx.assets.open(packed).use { i ->
+                if (packed.endsWith(".xz")) ModelPack.extract(i, part)
+                else File(part, f.name).outputStream().use { i.copyTo(it) }
             }
-            check(part.renameTo(f)) { "cannot unpack ${f.name}" }
-            return f
+            check(part.renameTo(dir)) { "cannot unpack $name" }
+            Log.i(TAG, "NPU models: $name unpacked in ${(System.nanoTime() - t) / 1_000_000} ms")
+            f
+        }
+
+        /** [asset]'s CRC-32 and size, as the APK's own directory lists them. */
+        private fun checksum(ctx: Context, asset: String): String =
+            ZipFile(ctx.applicationInfo.sourceDir).use { z ->
+                checkNotNull(z.getEntry("assets/$asset")) { "$asset is not in the APK" }
+                    .let { "%08x-%d".format(it.crc, it.size) }
+            }
+
+        /**
+         * On a Snapdragon, unpack in the background what the camera is about to need: the picked
+         * size's models, the AI align one, then the other sizes', all of the picked kind (int8 or
+         * original; the other kind only when it is used). Nothing to do once they are there.
+         */
+        fun unpackAhead(ctx: Context, tier: SrTier, int8: Boolean) {
+            if (vendor != Vendor.QUALCOMM || soc !in QNN_SOCS) return
+            val q = if (int8) "a16w8" else "fp32"
+            val sr = (listOf(tier) + SrTier.entries).distinct().map { qnnAsset("${stem(it, 160, 120)}_$q") }
+            thread(name = "npu-unpack", priority = Thread.MIN_PRIORITY) {
+                for (a in listOf(sr[0], qnnAsset("align_30x40_fp32")) + sr.drop(1)) {
+                    if (has(ctx, a)) runCatching { unpacked(ctx, a) }
+                        .onFailure { Log.w(TAG, "NPU models: $a not unpacked ahead", it) }
+                }
+            }
         }
 
         /** Use the int8-weight models where there are some. Render thread, before [obtain]. */

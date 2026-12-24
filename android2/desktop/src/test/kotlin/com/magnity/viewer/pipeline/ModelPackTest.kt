@@ -5,16 +5,19 @@ import org.tukaani.xz.XZOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.IOException
+import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import kotlin.test.assertFailsWith
 
-/** ModelPack: a file comes out of its pack as it went in, and one that is not there is said so. */
+/** ModelPack: the files come out of a pack as they went in, and a cut one is refused. */
 class ModelPackTest {
-    private fun read(pack: ByteArray, name: String): ByteArray? =
-        ByteArrayOutputStream().let { o -> if (ModelPack.extract(pack.inputStream(), name, o)) o.toByteArray() else null }
+    private fun <T> unpack(pack: ByteArray, check: (File) -> T): T {
+        val dir = createTempDirectory("pack").toFile()
+        return try { ModelPack.extract(pack.inputStream(), dir); check(dir) } finally { dir.deleteRecursively() }
+    }
 
     @Test
     fun namesThePack() {
@@ -30,8 +33,11 @@ class ModelPackTest {
         DataOutputStream(XZOutputStream(raw, LZMA2Options())).use { o ->
             for ((n, b) in files) { o.writeShort(n.length); o.writeBytes(n); o.writeInt(b.size); o.write(b) }
         }
-        for ((n, b) in files) assertContentEquals(b, read(raw.toByteArray(), n))
-        assertFalse(ModelPack.extract(raw.toByteArray().inputStream(), "d", ByteArrayOutputStream()))
+        unpack(raw.toByteArray()) { d ->
+            assertEquals(files.keys, d.list()!!.toSet())
+            for ((n, b) in files) assertContentEquals(b, File(d, n).readBytes())
+        }
+        assertFailsWith<IOException> { unpack(raw.toByteArray().copyOf(raw.size() / 2)) {} }
     }
 
     /** The real packs (tools/qnn_prepare.py, never in git), where this machine has them. */
@@ -40,12 +46,11 @@ class ModelPackTest {
         val app = File("../app/qnn")
         val models = File(app, "models").listFiles { f -> f.extension == "qnn" }.orEmpty()
         if (models.isEmpty()) return
-        val t = System.nanoTime()
-        for (m in models) {
-            val pack = File(app, "assets/" + ModelPack.packOf("npu/qnn/${m.name}"))
-            assertTrue(pack.isFile, "$pack")
-            assertContentEquals(m.readBytes(), read(pack.readBytes(), m.name), m.name)
+        for ((pack, ms) in models.groupBy { ModelPack.packOf("npu/qnn/${it.name}") }) {
+            unpack(File(app, "assets/$pack").readBytes()) { d ->
+                assertEquals(ms.map { it.name }.toSet(), d.list()!!.toSet(), pack)
+                for (m in ms) assertContentEquals(m.readBytes(), File(d, m.name).readBytes(), m.name)
+            }
         }
-        println("ModelPack: ${models.size} models read back, %.0f ms each".format((System.nanoTime() - t) / 1e6 / models.size))
     }
 }
