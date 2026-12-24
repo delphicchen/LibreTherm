@@ -30,6 +30,9 @@ qc() { unzip -l "$1" | grep -cE "libQnn|qc_litert|npu/qnn/" || true; }
     { echo "the general APK still carries Qualcomm files" >&2; exit 1; }
 [ "$(qc "$out/LibreTherm-$v-arm64-snapdragon.apk")" -gt 0 ] ||
     { echo "the Snapdragon APK has no Qualcomm files" >&2; exit 1; }
+want=$(ls app/qnn/assets/npu/qnn | wc -l)
+got=$(unzip -l "$out/LibreTherm-$v-arm64-snapdragon.apk" | grep -c "assets/npu/qnn/")
+[ "$got" = "$want" ] || { echo "the Snapdragon APK has $got of $want model packs" >&2; exit 1; }
 # Gradle signs with the debug key; the published APKs carry the release key and the rotation
 for a in "$out/LibreTherm-$v-arm64.apk" "$out/LibreTherm-$v-arm64-snapdragon.apk"; do
     sh tools/sign_release.sh "$a" "$a.signed"

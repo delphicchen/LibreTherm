@@ -44,6 +44,7 @@ import java.util.zip.ZipInputStream
  * passes a check the first time for its size and frame shape: it
  * must draw what ncnn draws and be faster. The normalisation, range guard and palette stay
  * here, and ncnn stays loaded: should the NPU fail on a frame, ncnn takes over for good.
+ * Without the NPU, [open]'s `useGpu` tries LiteRT's GPU engine in the same way, before ncnn's Vulkan.
  */
 class NcnnUpscaler private constructor() : AutoCloseable {
 
@@ -77,7 +78,11 @@ class NcnnUpscaler private constructor() : AutoCloseable {
     private var npuNetMs = 0f
     private var lastOnNpu = false
     /** The network runs on the NPU (LiteRT), not ncnn. */
-    val npu: Boolean get() = npuSr != null
+    val npu: Boolean get() = npuSr?.gpu == false
+    /** The network runs on LiteRT's GPU engine, not ncnn. */
+    val liteGpu: Boolean get() = npuSr?.gpu == true
+    /** The network runs on the GPU, whichever engine. */
+    val gpu: Boolean get() = liteGpu || (vulkan && !npu)
     /** The NPU's network (v6 / v7, see [LiteRtSr]); "" when on ncnn. */
     val npuModel: String get() = npuSr?.let { it.modelName + if (it.int8) " int8" else "" } ?: ""
     /** …with int8 weights. */
@@ -128,7 +133,8 @@ class NcnnUpscaler private constructor() : AutoCloseable {
         private fun inAssets(ctx: Context, names: Pair<String, String>): Boolean =
             runCatching { ctx.assets.open(names.first).close() }.isSuccess
 
-        /** The bundled v6 full model: the Tinys' size-specific file, which runs at any size. */
+        /** The bundled lighter full model (v8c t64; v6 before 2.17.24): the Tinys' size-specific
+         *  file, which runs at any size. */
         private val V6_FULL = assetNames(SrTier.FULL, 256, 192)
 
         /** The APK carries v6 next to the full v7 (for [open]'s `v6Full`). */
@@ -168,17 +174,20 @@ class NcnnUpscaler private constructor() : AutoCloseable {
          * overridden for testing without rebuilding; an imported model for another frame
          * size comes last. [useNpu]: run the bundled model on the NPU when there is
          * one and it passes the check (see the class doc). [v6Full]: the bundled full model
-         * is v6 instead of v7 (the speed guard's step between them and medium). [useGpu]:
+         * is the lighter one (the speed guard's step between the deep one and medium); [light]:
+         * the same, picked by hand, on the NPU too. [useGpu]:
          * ncnn on the GPU when there is one, else on the CPU. [npuEvenIfSlower]: the NPU
          * picked by hand, kept when it is not faster than ncnn (it must still draw the same).
          */
         fun open(ctx: Context, w: Int, h: Int, tier: SrTier = SrTier.FULL,
                  useNpu: Boolean = false, v6Full: Boolean = false,
-                 useGpu: Boolean = true, npuEvenIfSlower: Boolean = false): NcnnUpscaler? {
+                 useGpu: Boolean = true, npuEvenIfSlower: Boolean = false,
+                 light: Boolean = false): NcnnUpscaler? {
+            LiteRtSr.light = light
             var (p, b) = modelFiles(ctx, w, h, tier)
             var fromFiles = p.isFile && b.isFile
             val asset = if (fromFiles) null
-                        else if (v6Full && tier == SrTier.FULL && inAssets(ctx, V6_FULL)) V6_FULL
+                        else if ((v6Full || light) && tier == SrTier.FULL && inAssets(ctx, V6_FULL)) V6_FULL
                         else assetFor(ctx, tier, w, h)
             if (!fromFiles && asset == null) {
                 val any = anyFiles(ctx, tier)
@@ -219,7 +228,13 @@ class NcnnUpscaler private constructor() : AutoCloseable {
                 (if (u.frames > 1) "${u.frames}-frame${if (u.iirLead) " aligned+IIR" else if (u.aligned) " aligned" else ""}" else "${u.inChannels}-channel") +
                 " input, ${u.tier.name}")
             if (useNpu && asset != null && u.frames > 1)
-                u.attachNpu(ctx, w, h, npuEvenIfSlower)
+                u.attachLiteRt(ctx, w, h, npuEvenIfSlower, gpu = false)
+            if (useGpu && !u.npu && asset != null && u.frames > 1) {
+                // the same network as ncnn's: the lighter full one when the speed guard went there
+                LiteRtSr.light = light || (v6Full && !u.deep)
+                u.attachLiteRt(ctx, w, h, evenIfSlower = false, gpu = true)
+                LiteRtSr.light = light
+            }
             return u
         }
 
@@ -248,23 +263,23 @@ class NcnnUpscaler private constructor() : AutoCloseable {
     ): Boolean
 
     /**
-     * Run on the NPU from now on if [LiteRtSr] has a model for this frame shape and, the
+     * Run on the NPU ([gpu]: LiteRT's GPU engine) from now on if [LiteRtSr] has a model for this frame shape and, the
      * first time in this process, it passes on a made-up frame: within [NPU_MAX_DIFF] of
      * ncnn and at most [NPU_MAX_TIME_SHARE] of its time per frame ([evenIfSlower], picked by
      * hand: only the first). Costs the compile (most of a second) and a few frames' time,
      * once per shape.
      */
-    private fun attachNpu(ctx: Context, w: Int, h: Int, evenIfSlower: Boolean) {
-        val sr = LiteRtSr.obtain(ctx, w, h, tier, evenIfSlower) ?: return
+    private fun attachLiteRt(ctx: Context, w: Int, h: Int, evenIfSlower: Boolean, gpu: Boolean) {
+        val sr = LiteRtSr.obtain(ctx, w, h, tier, evenIfSlower, gpu) ?: return
         // the NPU file must be the same kind of network: v8 takes aligned frames + shift planes,
         // v8c the IIR frame in front of them
         val kind = if (iirLead) "v8c" else if (aligned) "v8" else null
         if ((sr.modelName == "v8" || sr.modelName == "v8c" || kind != null) && sr.modelName != kind) {
-            Log.i(TAG, "NPU model ${sr.modelName} does not match the ncnn one (aligned=$aligned): ncnn only")
+            Log.i(TAG, "LiteRT model ${sr.modelName} does not match the ncnn one (aligned=$aligned): ncnn only")
             return
         }
         npuW = w; npuH = h
-        if (LiteRtSr.isAccepted(w, h, tier)) { npuSr = sr; return }
+        if (LiteRtSr.isAccepted(sr.key)) { npuSr = sr; return }
         try {
             val planes = testFrames(w, h, frames)
             val lut = IntArray(256) { it }
@@ -287,18 +302,18 @@ class NcnnUpscaler private constructor() : AutoCloseable {
             val note = "%.1f ms vs ncnn %s %.1f ms a frame, %.2f levels apart"
                 .format(npuMs, if (vulkan) "Vulkan" else "CPU", ncnnMs, diff)
             when {
-                diff > NPU_MAX_DIFF -> { npuSr = null; LiteRtSr.refuse(w, h, tier, "draws differently: $note") }
+                diff > NPU_MAX_DIFF -> { npuSr = null; LiteRtSr.refuse(sr.key, "draws differently: $note") }
                 npuMs > ncnnMs * NPU_MAX_TIME_SHARE && !evenIfSlower ->
-                    { npuSr = null; LiteRtSr.slower(w, h, tier, "not faster: $note") }
-                npuMs > ncnnMs * NPU_MAX_TIME_SHARE -> LiteRtSr.accept(w, h, tier, "picked by hand, not faster: $note")
-                else -> LiteRtSr.accept(w, h, tier, note)
+                    { npuSr = null; LiteRtSr.slower(sr.key, "not faster: $note") }
+                npuMs > ncnnMs * NPU_MAX_TIME_SHARE -> LiteRtSr.accept(sr.key, "picked by hand, not faster: $note")
+                else -> LiteRtSr.accept(sr.key, note)
             }
         } catch (e: Throwable) {
             npuSr = null
-            LiteRtSr.refuse(w, h, tier, "check failed: ${e.message}")
+            LiteRtSr.refuse(sr.key, "check failed: ${e.message}")
         }
         // the int8 model did not pass (it is not offered again): the fp32 one
-        if (npuSr == null && sr.int8) attachNpu(ctx, w, h, evenIfSlower)
+        if (npuSr == null && sr.int8) attachLiteRt(ctx, w, h, evenIfSlower, gpu)
     }
 
     /** The current field and its history, packed for a multi-frame model (reused). */
@@ -345,9 +360,9 @@ class NcnnUpscaler private constructor() : AutoCloseable {
                 lastOnNpu = true
                 return ArgbImage(out, ow, oh)
             } catch (e: Throwable) {
-                Log.e(TAG, "Thermal SR on the NPU failed — ncnn from here on", e)
+                Log.e(TAG, "Thermal SR on LiteRT failed — ncnn from here on", e)
                 npuSr = null
-                LiteRtSr.refuse(w, h, tier, "a run failed: ${e.message}")
+                LiteRtSr.refuse(sr.key, "a run failed: ${e.message}")
             }
         }
         lastOnNpu = false

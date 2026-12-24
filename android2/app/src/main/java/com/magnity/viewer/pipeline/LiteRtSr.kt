@@ -39,11 +39,18 @@ import kotlin.concurrent.withLock
  * `thermal_sr_320x240_*.npu`, deflated too): laid in the top left corner, mirrored [NpuCanvas.MIRROR] px
  * past its other two edges, and cut out of the result ([run]).
  *
+ * No NPU, or not on it: LiteRT's GPU engine (OpenCL; 2.21) runs the same fp32 models, 1.4–2.5× faster
+ * a frame than ncnn's Vulkan on a Mali-G720 ([obtain]'s `gpu`). Same rules: checked against ncnn first.
+ *
  * Compiling for the NPU takes most of a second (test13: 768 ms), so a compiled model is kept
  * for the life of the process, one per frame shape: turning the picture does not compile it
  * again. Render thread only, like [NcnnUpscaler].
  */
 internal class LiteRtSr private constructor(
+    /** Its model size, frame shape, kind and engine: what a verdict is kept under. */
+    val key: String,
+    /** On LiteRT's GPU engine, not the NPU. */
+    val gpu: Boolean,
     /** Which network this is (v6 / v7), for the overlay. */
     val modelName: String,
     private val model: CompiledModel,
@@ -69,12 +76,12 @@ internal class LiteRtSr private constructor(
         val nhwc = if (w == netW && h == netH) frame else onCanvas(frame, w, h)
         if (scales != null) {
             if (inQ.size != nhwc.size) inQ = ShortArray(nhwc.size)
-            toInt16(nhwc, scales.first, inQ)
+            NpuIo.toInt16(nhwc, scales.first, inQ)
             ins[0].writeInt16(inQ)
         } else ins[0].writeFloat(nhwc)
         val t0 = System.nanoTime()
         model.run(ins, outs)
-        NpuClock.add(System.nanoTime() - t0)
+        if (!gpu) NpuClock.add(System.nanoTime() - t0)     // (the GPU's run() only queues the work)
         val ow = w * 4
         val stride = netW * 4
         if (scales == null) {
@@ -86,11 +93,7 @@ internal class LiteRtSr private constructor(
         }
         val o = outs[0].readInt16()
         if (outF.size != ow * h * 4) outF = FloatArray(ow * h * 4)
-        for (y in 0 until h * 4) {
-            val s = y * stride
-            val d = y * ow
-            for (x in 0 until ow) outF[d + x] = o[s + x] * scales.second
-        }
+        NpuIo.fromInt16(o, scales.second, ow, h * 4, stride, outF)
         return outF
     }
 
@@ -146,12 +149,13 @@ internal class LiteRtSr private constructor(
         /** `thermal_sr_<w>x<h>` for the full model, `thermal_sr_<tier>_<w>x<h>` for the others
          *  (2.17.19: every size on the NPU, not only the full one). */
         private fun stem(tier: SrTier, w: Int, h: Int) =
-            "thermal_sr_" + (if (tier == SrTier.FULL) "" else "${tier.name.lowercase()}_") + "${w}x$h"
+            "thermal_sr_" + (if (tier == SrTier.FULL) (if (lightFor(tier, w, h)) "light_" else "")
+                             else "${tier.name.lowercase()}_") + "${w}x$h"
 
-        fun asset(w: Int, h: Int, tier: SrTier = SrTier.FULL) =
-            (if (int8For(tier, w, h)) "a16w8" else "fp32").let { q ->
+        private fun asset(w: Int, h: Int, tier: SrTier, gpu: Boolean) =
+            (if (!gpu && int8For(tier, w, h)) "a16w8" else "fp32").let { q ->
                 val (nw, nh) = NpuCanvas.net(w, h)
-                if (vendor == Vendor.QUALCOMM) qnnAsset("${stem(tier, nw, nh)}_$q")
+                if (!gpu && vendor == Vendor.QUALCOMM) qnnAsset("${stem(tier, nw, nh)}_$q")
                 else "$DIR/${stem(tier, nw, nh)}_$q" + if ((nw to nh) in NpuCanvas.EXACT) ".tflite" else ".npu"
             }
 
@@ -214,7 +218,8 @@ internal class LiteRtSr private constructor(
         fun unpackAhead(ctx: Context, tier: SrTier, int8: Boolean) {
             if (vendor != Vendor.QUALCOMM || soc !in QNN_SOCS) return
             val q = if (int8) "a16w8" else "fp32"
-            val sr = (listOf(tier) + SrTier.entries).distinct().map { qnnAsset("${stem(it, 160, 120)}_$q") }
+            val sr = (listOf(tier) + SrTier.entries).distinct()
+                .map { qnnAsset("${stem(it, 256, 192)}_$q") } + qnnAsset("thermal_sr_light_160x120_$q")
             thread(name = "npu-unpack", priority = Thread.MIN_PRIORITY) {
                 for (a in listOf(sr[0], qnnAsset("align_30x40_fp32")) + sr.drop(1)) {
                     if (has(ctx, a)) runCatching { unpacked(ctx, a) }
@@ -226,6 +231,12 @@ internal class LiteRtSr private constructor(
         /** Use the int8-weight models where there are some. Render thread, before [obtain]. */
         @Volatile var int8 = false
 
+        /** The full size at 160×120: the lighter v8c every other shape runs (t64), not the deep
+         *  one (c3, 2.4× its work). Render thread, before [obtain]. */
+        @Volatile var light = false
+        private fun lightFor(tier: SrTier, w: Int, h: Int) =
+            light && tier == SrTier.FULL && ((w to h) == (160 to 120) || (w to h) == (120 to 160))
+
         /** Input / output steps of the int8-weight models by file stem and tensor
          *  (sr_train/scripts/a16w8_scales.py), read once; empty when missing. */
         @Volatile private var scaleFile: org.json.JSONObject? = null
@@ -233,12 +244,6 @@ internal class LiteRtSr private constructor(
         fun int8Scales(ctx: Context, stem: String): org.json.JSONObject? = (scaleFile ?: runCatching {
             org.json.JSONObject(ctx.assets.open("$DIR/a16w8.json").bufferedReader().use { it.readText() })
         }.getOrDefault(org.json.JSONObject()).also { scaleFile = it }).optJSONObject(stem)
-
-        /** x / [scale], rounded, as int16. */
-        fun toInt16(x: FloatArray, scale: Float, out: ShortArray) {
-            val k = 1f / scale
-            for (i in x.indices) out[i] = Math.round(x[i] * k).coerceIn(-32768, 32767).toShort()
-        }
 
         /** Whether [int8] holds for this model: not once it failed here (fp32 then). */
         private fun int8For(tier: SrTier, w: Int, h: Int): Boolean {
@@ -249,10 +254,11 @@ internal class LiteRtSr private constructor(
         private const val INT8 = " int8"
 
         /** One compiled model, verdict and refusal per model size and frame shape. */
-        private fun key(tier: SrTier, w: Int, h: Int) =
-            baseKey(tier, w, h) + (if (int8For(tier, w, h)) INT8 else "")
+        private fun key(tier: SrTier, w: Int, h: Int, gpu: Boolean) =
+            baseKey(tier, w, h) + (if (gpu) " GPU" else if (int8For(tier, w, h)) INT8 else "")
         private fun baseKey(tier: SrTier, w: Int, h: Int) =
-            "${w}x$h" + (if (tier == SrTier.FULL) "" else " ${tier.name.lowercase()}")
+            "${w}x$h" + (if (tier == SrTier.FULL) (if (lightFor(tier, w, h)) " light" else "")
+                         else " ${tier.name.lowercase()}")
 
         /** Snapdragon: keep the NPU clocked for a live stream. */
         fun options(): CompiledModel.Options = CompiledModel.Options(Accelerator.NPU).also {
@@ -268,7 +274,7 @@ internal class LiteRtSr private constructor(
         /** Models where the NPU draws right but is not faster than ncnn: only by hand. */
         private val slower = HashSet<String>()
 
-        /** What happened with the NPU per frame shape, for the AI speed test. */
+        /** What happened with the NPU (and GPU engine) per frame shape, for the AI speed test. */
         val verdicts = LinkedHashMap<String, String>()
 
         /** Where LiteRT looks for this phone's NPU runtime (for the speed test's log). */
@@ -323,25 +329,38 @@ internal class LiteRtSr private constructor(
             runCatching { Accelerator.NPU in e.getAvailableAccelerators() }.getOrDefault(false)
         } ?: false
 
-        /** The compiled model of [tier] for this frame shape, or null (no NPU, no model, refused). */
+        /** For the GPU engine: the plain environment, on any phone (the NPU's needs Android 12). */
+        private val gpuEnv: Environment? by lazy {
+            runCatching { Environment.create() }
+                .onFailure { Log.w(TAG, "LiteRT GPU environment failed: ${it.message}") }.getOrNull()
+        }
+
+        /** Whether the APK has LiteRT's GPU engine (the general one does). */
+        private fun gpuEngine(ctx: Context) =
+            File(ctx.applicationInfo.nativeLibraryDir, "libLiteRtClGlAccelerator.so").isFile
+
+        /** The compiled model of [tier] for this frame shape, or null (no NPU, no model, refused);
+         *  [gpu]: for LiteRT's GPU engine instead of the NPU. */
         @Synchronized
         fun obtain(ctx: Context, w: Int, h: Int, tier: SrTier = SrTier.FULL,
-                   evenIfSlower: Boolean = false): LiteRtSr? {
-            val key = key(tier, w, h)
-            val quant = int8For(tier, w, h)
+                   evenIfSlower: Boolean = false, gpu: Boolean = false): LiteRtSr? {
+            val key = key(tier, w, h, gpu)
+            val quant = !gpu && int8For(tier, w, h)
             val (nw, nh) = NpuCanvas.net(w, h)
             if (key in refused || (key in slower && !evenIfSlower)) return null
             models[key]?.let { return it }
-            if (!npuAvailable(ctx)) return null
-            if (!has(ctx, asset(w, h, tier))) {
+            if (if (gpu) !gpuEngine(ctx) || gpuEnv == null else !npuAvailable(ctx)) return null
+            val asset = asset(w, h, tier, gpu)
+            if (!has(ctx, asset)) {
                 if (!quant) return null
-                refuse(w, h, tier, "no int8 model")
+                refuse(key, "no int8 model")
                 return obtain(ctx, w, h, tier, evenIfSlower)            // the fp32 model
             }
             val t0 = System.nanoTime()
             var model: CompiledModel? = null
             return try {
-                model = load(ctx, asset(w, h, tier), options(), environment(ctx))
+                model = if (gpu) load(ctx, asset, CompiledModel.Options(Accelerator.GPU).apply { disableAutoFallbackToCpu() }, gpuEnv)
+                        else load(ctx, asset, options(), environment(ctx))
                 val name = runCatching {
                     ctx.assets.open("$DIR/${stem(tier, nw, nh)}.json").bufferedReader().use { r ->
                         org.json.JSONObject(r.readText()).optString("model", "v7")
@@ -349,46 +368,44 @@ internal class LiteRtSr private constructor(
                 }.getOrDefault("v7")
                 val sc = if (!quant) null else checkNotNull(int8Scales(ctx, stem(tier, nw, nh))) { "no int8 scales" }
                     .let { it.getDouble("args_0").toFloat() to it.getDouble("output_0").toFloat() }
-                LiteRtSr(name, model, model.createInputBuffers(), model.createOutputBuffers(), sc, nw, nh).also {
+                LiteRtSr(key, gpu, name, model, model.createInputBuffers(), model.createOutputBuffers(), sc, nw, nh).also {
                     models[key] = it
-                    Log.i(TAG, "Thermal SR $key ($name) compiled for the NPU in %.0f ms".format((System.nanoTime() - t0) / 1e6))
+                    Log.i(TAG, "Thermal SR $key ($name) compiled for the ${if (gpu) "GPU" else "NPU"} in %.0f ms".format((System.nanoTime() - t0) / 1e6))
                 }
             } catch (e: Throwable) {
                 runCatching { model?.close() }
-                refuse(w, h, tier, "compile failed: ${e.message}")
+                refuse(key, "compile failed: ${e.message}")
                 if (quant) obtain(ctx, w, h, tier, evenIfSlower) else null      // the fp32 model
             }
         }
 
-        /** Never use the NPU for this model and frame shape again in this process (it failed a check). */
+        /** Never use the model [key] again in this process (it failed a check). */
         @Synchronized
-        fun refuse(w: Int, h: Int, tier: SrTier, why: String) {
-            val key = key(tier, w, h)
+        fun refuse(key: String, why: String) {
             models.remove(key)?.close()
             if (key in refused) return                // keep the first reason
             refused[key] = why
             verdicts[key] = "not used — $why"
-            Log.w(TAG, "Thermal SR $key on the NPU: $why")
+            Log.w(TAG, "Thermal SR $key on LiteRT: $why")
         }
 
         /** Right but not faster: not used unless picked by hand ([obtain]'s evenIfSlower). */
         @Synchronized
-        fun slower(w: Int, h: Int, tier: SrTier, why: String) {
-            val key = key(tier, w, h)
+        fun slower(key: String, why: String) {
             models.remove(key)?.close()
             slower += key
             verdicts[key] = "not used — $why"
-            Log.w(TAG, "Thermal SR $key on the NPU: $why")
+            Log.w(TAG, "Thermal SR $key on LiteRT: $why")
         }
 
         @Synchronized
-        fun accept(w: Int, h: Int, tier: SrTier, note: String) {
-            verdicts[key(tier, w, h)] = "in use — $note"
-            Log.i(TAG, "Thermal SR ${key(tier, w, h)} on the NPU: $note")
+        fun accept(key: String, note: String) {
+            verdicts[key] = "in use — $note"
+            Log.i(TAG, "Thermal SR $key on LiteRT: $note")
         }
 
         @Synchronized
-        fun isAccepted(w: Int, h: Int, tier: SrTier): Boolean =
-            verdicts[key(tier, w, h)]?.startsWith("in use") == true
+        fun isAccepted(key: String): Boolean =
+            verdicts[key]?.startsWith("in use") == true
     }
 }

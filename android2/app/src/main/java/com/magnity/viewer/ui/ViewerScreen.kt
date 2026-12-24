@@ -368,7 +368,7 @@ private fun srModeLabel(m: ViewerViewModel.SrMode): String = stringResource(when
  * model sizes sit under it when more than one is installed.
  */
 @Composable
-private fun SrModeButton(vm: ViewerViewModel, fr: FrameResult) {
+private fun SrModeButton(vm: ViewerViewModel, w: Int, h: Int) {
     var open by remember { mutableStateOf(false) }
     val cur = vm.srMode
     Box {
@@ -386,7 +386,7 @@ private fun SrModeButton(vm: ViewerViewModel, fr: FrameResult) {
                     text = {
                         Column {
                             Text(srModeLabel(m), color = if (cur == m) ACCENT else Color.Unspecified)
-                            Text("${fr.w * k}×${fr.h * k}", color = DIM, fontSize = 11.sp)
+                            Text("${w * k}×${h * k}", color = DIM, fontSize = 11.sp)
                         }
                     },
                     leadingIcon = { Text(if (cur == m) "✓" else "", color = ACCENT) },
@@ -397,18 +397,28 @@ private fun SrModeButton(vm: ViewerViewModel, fr: FrameResult) {
                     Column(Modifier.padding(start = 48.dp, end = 12.dp, bottom = 6.dp)
                                 .widthIn(max = 260.dp)) {
                         Text(stringResource(R.string.sr_tier), color = DIM, fontSize = 10.sp)
+                        // 160×120 cameras: the full size also as the lighter network
+                        val lightToo = w * h == 160 * 120
                         // the sizes share the width: four (with micro, 2.17.19) no longer fit
                         // at their own width
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             SrTier.entries.filter { it in vm.srTiers }.forEach { t ->
                                 Chip(stringResource(srTierLabel(t)),
-                                     cur == ViewerViewModel.SrMode.THERMAL && vm.srTier == t,
+                                     cur == ViewerViewModel.SrMode.THERMAL && vm.srTier == t &&
+                                         !(lightToo && vm.srLight && t == SrTier.FULL),
                                      Modifier.weight(1f)) {
                                     vm.chooseSrMode(ViewerViewModel.SrMode.THERMAL)
                                     vm.chooseSrTier(t)
                                     open = false
                                 }
                             }
+                        }
+                        if (lightToo) Chip(stringResource(R.string.sr_tier_full_light),
+                             cur == ViewerViewModel.SrMode.THERMAL && vm.srTier == SrTier.FULL && vm.srLight,
+                             Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                            vm.chooseSrMode(ViewerViewModel.SrMode.THERMAL)
+                            vm.chooseSrTier(SrTier.FULL, light = true)
+                            open = false
                         }
                         Text(stringResource(R.string.sr_tier_hint), color = DIM, fontSize = 9.sp,
                              lineHeight = 11.sp)
@@ -435,7 +445,11 @@ private fun RowSwitch(on: Boolean, label: String, onClick: () -> Unit) {
 
 @Composable
 private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
-    val fr = vm.lastFrame
+    // what the layout needs of the frame, which rarely changes: reading [ViewerViewModel.lastFrame]
+    // here recomposed the whole page on every one. What does change each frame is read in the
+    // Live… composables below, each of which then redraws alone.
+    val pic by remember(vm) { derivedStateOf { vm.lastFrame?.let(::PicShape) } }
+    val fr = pic
     // palette button → 3×3 grid over the picture, each cell the live frame in one palette
     var pickPalette by remember { mutableStateOf(false) }
     // full screen (double-tap the picture, issue #64): only the picture (its on-picture icons
@@ -453,7 +467,7 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
     val zoomOsd = remember { ZoomOsd() }
     // only the crossing recomposes the pane, not every pinch step
     val zoomedIn by remember(vm) { derivedStateOf { vm.viewZoom > 1.01f } }
-    val canPreview = fr != null && !fr.videoOnly && fr.temps.size >= fr.w * fr.h
+    val canPreview = fr?.canPreview == true
     if (!canPreview) pickPalette = false
     Column(
         Modifier.fillMaxSize().background(Color(0xFF0D1117))
@@ -473,7 +487,7 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                 // never negative: the keyboard can leave the pane shorter than the bar
                 val paneHpx = with(density) { (maxHeight - barH).coerceAtLeast(0.dp).toPx() }
                 // bitmap aspect, not the grid's: wide-search fusion shows the visible frame
-                val bw = fr.bitmap.width.toFloat(); val bh = fr.bitmap.height.toFloat()
+                val bw = fr.bw.toFloat(); val bh = fr.bh.toFloat()
                 val scale = min(paneWpx / bw, paneHpx / bh)
                 val dispW = (bw * scale).roundToInt()
                 val dispH = (bh * scale).roundToInt()
@@ -486,18 +500,18 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                 Column(Modifier.padding(top = if (rowAbove) OSD_ROW_H else 0.dp),
                        horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(dispWdp, dispHdp)) {
-                        ThermalImage(vm, fr, dispW, dispH, glide, zoomOsd, Modifier.fillMaxSize()) {
+                        LiveImage(vm, dispW, dispH, glide, zoomOsd, Modifier.fillMaxSize()) {
                             full = !full
                             if (full) vm.notice = vm.str(R.string.n_fullscreen_hint)
                         }
-                        ZoomOsdLabel(zoomOsd, { zoomText(if (fr.inset != null) vm.wideView else vm.viewZoom) },
+                        ZoomOsdLabel(zoomOsd, { zoomText(if (fr.wide) vm.wideView else vm.viewZoom) },
                                      Modifier.align(Alignment.TopCenter).padding(top = osdTop + 8.dp))
-                        if (fr.inset != null && !pickPalette) {
+                        if (fr.wide && !pickPalette) {
                             WideZoomButtons(vm, Modifier.align(Alignment.BottomEnd).padding(8.dp))
                         }
                         // pinched in (outside wide search): the 1× button where wide search
                         // keeps its +/−
-                        val zoomBtn = fr.inset == null && !pickPalette && zoomedIn
+                        val zoomBtn = !fr.wide && !pickPalette && zoomedIn
                         if (zoomBtn) {
                             ZoomResetButton(glide, Modifier.align(Alignment.BottomEnd).padding(8.dp))
                         }
@@ -513,7 +527,7 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                             }
                         }
                         if (pickPalette) {
-                            PaletteGrid(fr, vm.paletteName, vm.shownGamma, Modifier.fillMaxSize()) { n ->
+                            LivePaletteGrid(vm, Modifier.fillMaxSize()) { n ->
                                 if (n != null) vm.paletteName = n
                                 pickPalette = false
                             }
@@ -524,28 +538,20 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                             Text(n, color = Color(0xFFD6A93D), fontSize = 13.sp, maxLines = 2,
                                  overflow = TextOverflow.Ellipsis,
                                  modifier = Modifier.align(Alignment.BottomCenter)
-                                     .padding(horizontal = if (fr.inset != null || zoomBtn) 56.dp else 8.dp,
+                                     .padding(horizontal = if (fr.wide || zoomBtn) 56.dp else 8.dp,
                                               vertical = 8.dp)
                                      .background(Color(0xB3000000), RoundedCornerShape(6.dp))
                                      .padding(horizontal = 8.dp, vertical = 4.dp))
                         }
                         // on-screen timing: over the image, so it never shrinks it
-                        if (vm.debugOsd && vm.debugInfo.isNotEmpty()) {
-                            Text(vm.debugInfo, color = Color.White, fontSize = 10.sp,
-                                 fontFamily = FontFamily.Monospace, lineHeight = 12.sp,
-                                 modifier = Modifier.align(Alignment.TopStart)
-                                     .padding(start = 4.dp, top = osdTop, end = 4.dp)
-                                     .background(Color(0x99000000))
-                                     .padding(horizontal = 4.dp, vertical = 2.dp))
-                        }
+                        if (vm.debugOsd) DebugText(vm, Modifier.align(Alignment.TopStart)
+                            .padding(start = 4.dp, top = osdTop, end = 4.dp))
                     }
                     Spacer(Modifier.height(6.dp))
                     if (fr.videoOnly) {
                         Text(stringResource(R.string.video_only), color = DIM, fontSize = 11.sp)
                     } else {
-                        ColorBar(vm.paletteName, vm.shownGamma, fr.scaleLoC, fr.scaleHiC, Modifier.width(dispWdp),
-                                 onGamma = { vm.autoGamma = false; vm.displayGamma = it },
-                                 auto = vm.autoGamma, onAuto = { vm.autoGamma = !vm.autoGamma })
+                        LiveColorBar(vm, Modifier.width(dispWdp))
                     }
                 }
                 // picture controls: gain at the left, the REC timer, rotate and mirror at the
@@ -571,47 +577,7 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
 
         // everything below the colour bar: hidden in full screen
         if (!full) {
-            // readouts; each one is also its marker's on/off switch
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth()) {
-                // the numbers at the chosen refresh rate (drawer); markers follow every frame
-                val rd = vm.readingsOf(fr?.takeUnless { it.videoOnly })
-                Readout("MIN", rd?.tempMin, COLD, vm.showMinRoi) { vm.showMinRoi = !vm.showMinRoi }
-                Readout("MAX", rd?.tempMax, HOT, vm.showMaxRoi) { vm.showMaxRoi = !vm.showMaxRoi }
-                Readout("CTR", vm.centerCelsius(rd), ACCENT, vm.showCenter) { vm.showCenter = !vm.showCenter }
-                // tap here to switch measuring on, then tap the image: a point, drag: a box or a
-                // line; tap here again: off and all cleared. Shows the newest one (its tag).
-                Readout(Measure.labels(vm.measures).lastOrNull() ?: "SPOT", vm.roiCelsius(rd), Color.White,
-                        vm.measureOn) { vm.toggleMeasure() }
-                Spacer(Modifier.weight(1f))
-                // stacked so four readouts still fit one row on a ~390 dp phone
-                // no wrapping: a wide readout used to push ε onto a second line, the row grew
-                // and the image shrank and grew with it (issue #5). Up to four lines (distance,
-                // thermal fps, fps with interpolated frames while that is on, ε), set tight
-                // enough to stay within the readouts' 33 sp; four lines (fusion and
-                // interpolation both on) are 40 sp, the row a little taller in that mode only.
-                val interp = fr != null && vm.frameInterp
-                val lines = (if (vm.fusionOn) 1 else 0) + (if (fr == null) 0 else if (interp) 2 else 1) + 1
-                val fs = when { lines > 3 -> 10.sp; lines > 2 -> 11.sp; else -> 12.sp }
-                val lh = when { lines > 3 -> 10.sp; lines > 2 -> 11.sp; else -> 16.sp }
-                Column(horizontalAlignment = Alignment.End) {
-                    if (vm.fusionOn) Text(vm.fusionDistanceLabel, color = DIM, fontSize = fs,
-                                          lineHeight = lh, maxLines = 1, softWrap = false)
-                    if (interp) {
-                        // no wider than the plain "24.8 fps": "IR … / MEMC … fps" squeezed the
-                        // readouts (issue #57)
-                        Text("%.1f fps".format(vm.fps), color = ACCENT,
-                             fontSize = fs, lineHeight = lh, maxLines = 1, softWrap = false)
-                        Text("→ %.1f".format(vm.displayFps), color = ACCENT,
-                             fontSize = fs, lineHeight = lh, maxLines = 1, softWrap = false)
-                    } else if (fr != null) {
-                        Text("%.1f fps".format(vm.fps), color = ACCENT, fontSize = fs,
-                             lineHeight = lh, maxLines = 1, softWrap = false)
-                    }
-                    Text("ε %.2f".format(vm.emissivity), color = DIM, fontSize = fs, lineHeight = lh,
-                         maxLines = 1, softWrap = false)
-                }
-            }
+            LiveReadouts(vm)
 
             if (vm.fusionOn && vm.calibPromptActive && !vm.fusionAligning && vm.wizardStep == null) {
                 CalibPromptBar(vm)
@@ -622,30 +588,7 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
             } else if (vm.fusionOn && vm.fusionAligning) {
                 AlignPanel(vm)
             } else {
-                // Display range in one fixed-height row: a thin two-thumb bar, draggable in
-                // manual, tracking the auto range otherwise. No extra row appears, so the image
-                // keeps its space.
-                Row(verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.height(48.dp)) {
-                    Text(stringResource(R.string.range), color = DIM, fontSize = 11.sp)
-                    // auto: the range of the frame on screen — the processing thread's own copy
-                    // moves at another moment and would redraw the screen once more per frame
-                    val auto = vm.autoScale && fr != null && !fr.scaleLoC.isNaN()
-                    RangeBar(
-                        lo = if (auto) fr!!.scaleLoC else vm.scaleLo, hi = if (auto) fr!!.scaleHiC else vm.scaleHi,
-                        domLo = vm.tempMinC, domHi = vm.tempMaxC,
-                        enabled = !vm.autoScale,
-                        onChange = { l, h -> vm.scaleLo = l; vm.scaleHi = h },
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                    )
-                    OutlinedButton(onClick = { vm.autoScale = !vm.autoScale },
-                                   modifier = Modifier.height(34.dp),
-                                   contentPadding = PaddingValues(horizontal = 8.dp)) {
-                        Text(stringResource(if (vm.autoScale) R.string.auto else R.string.manual_short), fontSize = 11.sp,
-                             color = if (vm.autoScale) DIM else ACCENT)
-                    }
-                }
+                LiveRangeRow(vm)
 
                 // actions: FFC (and AF on a camera with a focus motor) as wide as their text; pause,
                 // snapshot and record are icons; the processor tag fills the rest, at the right end
@@ -736,7 +679,7 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                 // and the loop's status in the Debug overlay); before that, the status
                 if (fr != null) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                        SrModeButton(vm, fr)
+                        SrModeButton(vm, fr.w, fr.h)
                     }
                 } else {
                     Column(Modifier.weight(1f)) {
@@ -746,6 +689,117 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** The parts of a frame [MainPane]'s layout depends on. */
+private data class PicShape(val bw: Int, val bh: Int, val w: Int, val h: Int, val videoOnly: Boolean,
+                            val wide: Boolean, val canPreview: Boolean) {
+    constructor(f: FrameResult) : this(f.bitmap.width, f.bitmap.height, f.w, f.h, f.videoOnly,
+        f.inset != null, !f.videoOnly && f.temps.size >= f.w * f.h)
+}
+
+@Composable
+private fun LiveImage(vm: ViewerViewModel, dispW: Int, dispH: Int, glide: ZoomGlide, osd: ZoomOsd,
+                      modifier: Modifier, onDoubleTap: () -> Unit) {
+    ThermalImage(vm, vm.lastFrame ?: return, dispW, dispH, glide, osd, modifier, onDoubleTap)
+}
+
+@Composable
+private fun LivePaletteGrid(vm: ViewerViewModel, modifier: Modifier, onPick: (String?) -> Unit) {
+    PaletteGrid(vm.lastFrame ?: return, vm.paletteName, vm.shownGamma, modifier, onPick)
+}
+
+@Composable
+private fun DebugText(vm: ViewerViewModel, modifier: Modifier) {
+    if (vm.debugInfo.isNotEmpty()) {
+        Text(vm.debugInfo, color = Color.White, fontSize = 10.sp,
+             fontFamily = FontFamily.Monospace, lineHeight = 12.sp,
+             modifier = modifier.background(Color(0x99000000))
+                 .padding(horizontal = 4.dp, vertical = 2.dp))
+    }
+}
+
+@Composable
+private fun LiveColorBar(vm: ViewerViewModel, modifier: Modifier) {
+    val fr = vm.lastFrame ?: return
+    ColorBar(vm.paletteName, vm.shownGamma, fr.scaleLoC, fr.scaleHiC, modifier,
+             onGamma = { vm.autoGamma = false; vm.displayGamma = it },
+             auto = vm.autoGamma, onAuto = { vm.autoGamma = !vm.autoGamma })
+}
+
+@Composable
+private fun LiveReadouts(vm: ViewerViewModel) {
+    val fr = vm.lastFrame
+    // readouts; each one is also its marker's on/off switch
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth()) {
+        // the numbers at the chosen refresh rate (drawer); markers follow every frame
+        val rd = vm.readingsOf(fr?.takeUnless { it.videoOnly })
+        Readout("MIN", rd?.tempMin, COLD, vm.showMinRoi) { vm.showMinRoi = !vm.showMinRoi }
+        Readout("MAX", rd?.tempMax, HOT, vm.showMaxRoi) { vm.showMaxRoi = !vm.showMaxRoi }
+        Readout("CTR", vm.centerCelsius(rd), ACCENT, vm.showCenter) { vm.showCenter = !vm.showCenter }
+        // tap here to switch measuring on, then tap the image: a point, drag: a box or a
+        // line; tap here again: off and all cleared. Shows the newest one (its tag).
+        Readout(Measure.labels(vm.measures).lastOrNull() ?: "SPOT", vm.roiCelsius(rd), Color.White,
+                vm.measureOn) { vm.toggleMeasure() }
+        Spacer(Modifier.weight(1f))
+        // stacked so four readouts still fit one row on a ~390 dp phone
+        // no wrapping: a wide readout used to push ε onto a second line, the row grew
+        // and the image shrank and grew with it (issue #5). Up to four lines (distance,
+        // thermal fps, fps with interpolated frames while that is on, ε), set tight
+        // enough to stay within the readouts' 33 sp; four lines (fusion and
+        // interpolation both on) are 40 sp, the row a little taller in that mode only.
+        val interp = fr != null && vm.frameInterp
+        val lines = (if (vm.fusionOn) 1 else 0) + (if (fr == null) 0 else if (interp) 2 else 1) + 1
+        val fs = when { lines > 3 -> 10.sp; lines > 2 -> 11.sp; else -> 12.sp }
+        val lh = when { lines > 3 -> 10.sp; lines > 2 -> 11.sp; else -> 16.sp }
+        Column(horizontalAlignment = Alignment.End) {
+            if (vm.fusionOn) Text(vm.fusionDistanceLabel, color = DIM, fontSize = fs,
+                                  lineHeight = lh, maxLines = 1, softWrap = false)
+            if (interp) {
+                // no wider than the plain "24.8 fps": "IR … / MEMC … fps" squeezed the
+                // readouts (issue #57)
+                Text("%.1f fps".format(vm.fps), color = ACCENT,
+                     fontSize = fs, lineHeight = lh, maxLines = 1, softWrap = false)
+                Text("→ %.1f".format(vm.displayFps), color = ACCENT,
+                     fontSize = fs, lineHeight = lh, maxLines = 1, softWrap = false)
+            } else if (fr != null) {
+                Text("%.1f fps".format(vm.fps), color = ACCENT, fontSize = fs,
+                     lineHeight = lh, maxLines = 1, softWrap = false)
+            }
+            Text("ε %.2f".format(vm.emissivity), color = DIM, fontSize = fs, lineHeight = lh,
+                 maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+@Composable
+private fun LiveRangeRow(vm: ViewerViewModel) {
+    val fr = vm.lastFrame
+    // Display range in one fixed-height row: a thin two-thumb bar, draggable in
+    // manual, tracking the auto range otherwise. No extra row appears, so the image
+    // keeps its space.
+    Row(verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.height(48.dp)) {
+        Text(stringResource(R.string.range), color = DIM, fontSize = 11.sp)
+        // auto: the range of the frame on screen — the processing thread's own copy
+        // moves at another moment and would redraw the screen once more per frame
+        val auto = vm.autoScale && fr != null && !fr.scaleLoC.isNaN()
+        RangeBar(
+            lo = if (auto) fr!!.scaleLoC else vm.scaleLo, hi = if (auto) fr!!.scaleHiC else vm.scaleHi,
+            domLo = vm.tempMinC, domHi = vm.tempMaxC,
+            enabled = !vm.autoScale,
+            onChange = { l, h -> vm.scaleLo = l; vm.scaleHi = h },
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        )
+        OutlinedButton(onClick = { vm.autoScale = !vm.autoScale },
+                       modifier = Modifier.height(34.dp),
+                       contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Text(stringResource(if (vm.autoScale) R.string.auto else R.string.manual_short), fontSize = 11.sp,
+                 color = if (vm.autoScale) DIM else ACCENT)
         }
     }
 }

@@ -27,6 +27,7 @@
     <string name="sr_model_imported">Thermal SR 模型：已匯入（%1$s）</string>
     <string name="sr_tier">超分模型大小</string>
     <string name="sr_tier_full">完整</string>
+    <string name="sr_tier_full_light">完整（省電）</string>
     <string name="sr_tier_medium">中量</string>
     <string name="sr_tier_lite">輕量</string>
     <string name="sr_tier_micro">微型</string>
@@ -236,7 +237,7 @@
     <string name="n_guided_missing">沒有 %1$s 畫面的 AI 上色模型，改用一般大視野</string>
     <string name="n_guided_failed">AI 上色失敗（%1$s），改用一般大視野</string>
     <string name="n_guided_cpu">AI 上色：GPU 輸出無效，改用 CPU</string>
-    <string name="guided_bench">AI 速度測試（約 20 秒，期間畫面會停住）</string>
+    <string name="guided_bench">AI 速度測試（約 1 分鐘，期間畫面會停住）</string>
     <string name="n_guided_bench_running">AI 速度測試中…</string>
     <string name="n_guided_bench_done">AI 速度測試完成，結果在按鈕下方</string>
     <string name="st_sdk_test">SDK 測試中…</string>

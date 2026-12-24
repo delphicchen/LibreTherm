@@ -358,6 +358,10 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         { k, v -> putString(k, v.name) },
         onSet = { ncnnReload = true }); internal set
 
+    /** The full size at 160×120 as the lighter network the bigger cameras run: less work for
+     *  about the same picture (sr_train/PLAN_V8.md, v8h). Other frame sizes have only that one. */
+    var srLight by pref("sr_full_light", false) { ncnnReload = true }; private set
+
     /** Where Thermal SR runs ([chooseSrDevice], the processor tag's menu). */
     var srDevice by Persisted(prefs, "sr_device", SrDevice.AUTO,
         { k, d -> runCatching { SrDevice.valueOf(getString(k, d.name)!!) }.getOrDefault(d) },
@@ -430,8 +434,9 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The SR menu's pick; after the speed guard stepped down a size, picking again = keep it. */
-    fun chooseSrTier(t: SrTier) {
+    fun chooseSrTier(t: SrTier, light: Boolean = false) {
         if (srSteppedForSpeed) srKeepSlow = true
+        if (srLight != light) srLight = light
         srFullV6 = false              // full is v7 again, kept as picked
         srTier = t
     }
@@ -1775,13 +1780,15 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
                     ?: openSr(w, h)?.also {
                         ncnn?.close(); ncnn = it; ncnnSize = w to h
                         notice = str(R.string.n_ncnn_loaded,
-                                     srBackend(it) + " · " + str(srTierLabel(it.tier)))
+                                     srBackend(it) + " · " + str(
+                                         if (srLight && it.tier == SrTier.FULL && w * h == 160 * 120) R.string.sr_tier_full_light
+                                         else srTierLabel(it.tier)))
                     }
                 if (u != null) {
                     val img = u.render(field, w, h, lo, hi, lut, history, lead)
                     noteSrTimings(u)
                     srRendered = true
-                    showAccel(if (u.npu) "NPU" else if (u.vulkan) "GPU" else "CPU")
+                    showAccel(if (u.npu) "NPU" else if (u.gpu) "GPU" else "CPU")
                     renderPath = "Thermal SR ${img.w}×${img.h}"
                     return img
                 }
@@ -1968,16 +1975,16 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     private fun noteSrTimings(u: NcnnUpscaler) {
         val t = u.lastTimings()
         for (i in 0..2) srMs[i] += STAGE_EMA * (t[i] - srMs[i])
-        srVulkan = u.vulkan && !u.npu
+        srVulkan = u.gpu
         if (srInt8Now != u.npuInt8) srInt8Now = u.npuInt8
         srLabel = "SR ${srBackend(u)} · ${u.tier.name.lowercase()}" +
-            (if (u.npu || u.fromFiles || u.tier != SrTier.FULL) "" else if (u.deep) " v7" else " v6") + " · " +
+            (if (u.fromFiles || u.tier != SrTier.FULL) "" else if (u.deep) " deep" else " light") + " · " +
             (if (u.frames > 1) "${u.frames}-frame ${if (u.iirLead) "aligned+IIR " else if (u.aligned) "aligned " else ""}" else "${u.inChannels}-ch ") +
             (if (u.fromFiles) "imported" else "built-in")
         srFrame = true
     }
 
-    private fun srBackend(u: NcnnUpscaler) = if (u.npu) "NPU ${u.npuModel}" else if (u.vulkan) "Vulkan" else "CPU"
+    private fun srBackend(u: NcnnUpscaler) = if (u.npu) "NPU ${u.npuModel}" else if (u.liteGpu) "GPU LiteRT ${u.npuModel}" else if (u.vulkan) "Vulkan" else "CPU"
 
     private var anime4k: Anime4kGpu? = null
     private var ncnn: NcnnUpscaler? = null
@@ -2086,13 +2093,13 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         snapdragonApkHint(ctx)
         fun open(t: SrTier) = NcnnUpscaler.open(ctx, w, h, t,
             useNpu = dev == SrDevice.AUTO || dev == SrDevice.NPU, v6Full = srFullV6,
-            useGpu = dev != SrDevice.CPU, npuEvenIfSlower = dev == SrDevice.NPU)
+            useGpu = dev != SrDevice.CPU, npuEvenIfSlower = dev == SrDevice.NPU, light = srLight)
         val u = open(tier) ?: if (tier != SrTier.FULL) open(SrTier.FULL) else null
         // the NPU picked by hand but not to be had here (no NPU model for this camera, it
         // draws differently, a smaller size picked): say so once; the tag shows what runs
         if (u != null && dev == SrDevice.NPU && !u.npu && !srDeviceNoted) {
             srDeviceNoted = true
-            notice = str(R.string.n_sr_npu_unused, if (u.vulkan) "GPU" else "CPU")
+            notice = str(R.string.n_sr_npu_unused, if (u.gpu) "GPU" else "CPU")
         }
         return u
     }

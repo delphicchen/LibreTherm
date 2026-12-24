@@ -11,7 +11,7 @@ set(ncnn_DIR ${NCNN_DIR}/lib/cmake/ncnn)
 find_package(ncnn REQUIRED)
 
 add_library(magviewer_ncnn SHARED ncnn_upscaler.cpp ncnn_guided_sr.cpp ncnn_align_net.cpp frame_interp.cpp
-            fusion_wide.cpp tnr_motion.cpp mobir_diag.cpp)
+            fusion_wide.cpp tnr_motion.cpp mobir_diag.cpp npu_io.cpp)
 # Fusion.composeWide's loop must round as Kotlin does (Fusion.kt checks it bit for bit): ART never
 # fuses a multiply and an add into one, so neither may clang here
 set_source_files_properties(fusion_wide.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)

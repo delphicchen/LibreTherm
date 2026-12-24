@@ -370,12 +370,10 @@ private fun SrModelSettings(vm: ViewerViewModel) {
 /** The developers' tools: shown only while Debug is on. */
 @Composable
 private fun DebugTools(vm: ViewerViewModel) {
+    // the networks timed on this phone's processors (runs with the next camera frame)
+    SettingsButton(stringResource(R.string.guided_bench)) { vm.requestGuidedBench() }
+    if (vm.guidedBenchText.isNotEmpty()) HintText(vm.guidedBenchText)
     if (vm.fusionOn) {
-        if (vm.fusionMode == Fusion.Mode.SEARCH) {
-            // C5: candidate lighter networks timed on this phone (PLAN_WIDE_COLORIZE.md)
-            SettingsButton(stringResource(R.string.guided_bench)) { vm.requestGuidedBench() }
-            if (vm.guidedBenchText.isNotEmpty()) HintText(vm.guidedBenchText)
-        }
         // B1 data collection for image-based triangulation (PLAN_TRIANGULATION.md)
         SettingsButton(stringResource(R.string.fusion_dump, vm.fusionDumpCount)) { vm.requestFusionDump() }
         // send the dumps without adb: one zip to the share sheet; then clear them

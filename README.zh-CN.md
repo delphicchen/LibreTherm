@@ -23,7 +23,7 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
 
 | | |
 |---|---|
-| 📱 **Android 10 及以上**（arm64） | 到 [Releases](https://github.com/delphicchen/LibreTherm/releases) 下载最新的 `android-v…`：<br>• **`LibreTherm-<版本>-arm64.apk`**（约 71 MB）：适用大多数手机。**不确定就下载这个。**<br>• **`LibreTherm-<版本>-arm64-snapdragon.apk`**（约 149 MB）：只适用 **骁龙 8 Gen 2、8 Gen 3、8 Elite、8 Gen 5、8 Elite Gen 5** 手机，多了用 NPU 加速超分和 AI 对齐。 |
+| 📱 **Android 10 及以上**（arm64） | 到 [Releases](https://github.com/delphicchen/LibreTherm/releases) 下载最新的 `android-v…`：<br>• **`LibreTherm-<版本>-arm64.apk`**（约 77 MB）：适用大多数手机。**不确定就下载这个。**<br>• **`LibreTherm-<版本>-arm64-snapdragon.apk`**（约 158 MB）：只适用 **骁龙 8 Gen 2、8 Gen 3、8 Elite、8 Gen 5、8 Elite Gen 5** 手机，多了用 NPU 加速超分和 AI 对齐。 |
 | 🖥️ **Windows 10 / 11、Linux**（x64，预览） | 最新的 `desktop-v…`：Windows 有单个 `.exe` 或免安装 `.zip`，Linux 有 `.deb` 或 `.tar.gz`——细节见[下方](#️-电脑版windows--linux-预览)。 |
 
 用 **USB-C OTG 转接头**把热像仪接到手机（电脑直接插），打开 LibreTherm、允许 USB 权限，画面就出来了。
@@ -80,7 +80,7 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
 | 🧠 **多帧 Thermal SR（v8c）** | 因果式多帧超分辨率（causal burst super-resolution）：手持时的自然微晃让每帧错开不到一个像素，当前和前两帧以亚像素精度对齐后，含有单张画面没有的真实细节。网络同时拿到时域降噪后的画面，所以画面保持干净：在 MAG160 实拍录像上，边缘比 v7 锐利约 6%。防过冲限制让它画不出比周围实测更热或更冷的点。所有 256×192 的相机（Tiny 系列、TC001…）有自己较小的 v8c，其他不超过 320×240 的相机共用一个 NPU 模型；手机跑不动完整模型时会自动降到 medium。历次训练的模型与评估：[`sr_train/MODEL_HISTORY.md`](sr_train/MODEL_HISTORY.md)。 |
 | 🎚️ **发射率可调** | ε 0.10–1.00 自由设置，皮肤、哑光涂漆、木材一键套用。 |
 | 🌡️ **°C 或 °F** | 所有温度可用摄氏或华氏显示；录像文件仍存摄氏。 |
-| 🚀 **4× AI 超分辨率** | 针对热成像微调的 Real-ESRGAN 模型，通过 **ncnn + Vulkan** 在 GPU 上运行，把 160×120 变成清晰的 640×480。 |
+| 🚀 **4× AI 超分辨率** | 针对热成像微调的 Real-ESRGAN 模型，通过 **LiteRT** 或 **ncnn + Vulkan** 在 GPU 上运行，把 160×120 变成清晰的 640×480。 |
 | ✨ **Anime4K GPU 放大** | 实时 CNN shader，画面锐利干净。 |
 | 📸 **拍照** | 一键保存为 PNG。 |
 | 🎬 **录像** | 硬件 **HEVC/H.265** 编码，不支持时自动改用 H.264。 |
@@ -132,7 +132,7 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
   [`REVERSE_ENGINEERING.md`](android2/REVERSE_ENGINEERING.md)）；其他模组则通过各家原厂自己的 SDK。
   电脑版用模拟器（Dynarmic）运行手机上的 ARM64 Magnity 库，所以 MAG160 在 Linux 和 Windows 上也能出图。
 - **Thermal SR** 以 Real-ESRGAN 为起点，用热像数据（FLIR ADAS、CIDIS）训练成跟得上相机的小型网络
-  （[`sr_train/`](sr_train/README.md)），可以运行在手机的 NPU（联发科、骁龙，int8 量化模型）、GPU（ncnn + Vulkan）或 CPU。
+  （[`sr_train/`](sr_train/README.md)），可以运行在手机的 NPU（联发科、骁龙，int8 量化模型）、GPU（LiteRT 或 ncnn + Vulkan）或 CPU。
 - **融合**根据镜头间距和物体距离，把热像放进手机镜头的画面，剩下的偏差由对齐网络测出来，所以要先校准。
 - **补帧**在 160×120 的温度场上计算光流，中间那张由 GPU 绘制（Android 13 及以上）。
 

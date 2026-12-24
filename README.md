@@ -26,7 +26,7 @@ it is. No account, no ads, no watermark; free for non-commercial use.
 
 | | |
 |---|---|
-| 📱 **Android 10+** (arm64) | From [Releases](https://github.com/delphicchen/LibreTherm/releases), the newest `android-v…`:<br>• **`LibreTherm-<version>-arm64.apk`** (about 71 MB) — for most phones. **Not sure? Take this one.**<br>• **`LibreTherm-<version>-arm64-snapdragon.apk`** (about 149 MB) — only for **Snapdragon 8 Gen 2, 8 Gen 3, 8 Elite, 8 Gen 5 and 8 Elite Gen 5** phones: it adds their NPU for Thermal SR and AI align. |
+| 📱 **Android 10+** (arm64) | From [Releases](https://github.com/delphicchen/LibreTherm/releases), the newest `android-v…`:<br>• **`LibreTherm-<version>-arm64.apk`** (about 77 MB) — for most phones. **Not sure? Take this one.**<br>• **`LibreTherm-<version>-arm64-snapdragon.apk`** (about 158 MB) — only for **Snapdragon 8 Gen 2, 8 Gen 3, 8 Elite, 8 Gen 5 and 8 Elite Gen 5** phones: it adds their NPU for Thermal SR and AI align. |
 | 🖥️ **Windows 10 / 11, Linux** (x64, preview) | From the newest `desktop-v…`: a one-file `.exe` or a portable `.zip` for Windows, a `.deb` or a `.tar.gz` for Linux — details [below](#️-desktop-app-windows--linux--preview). |
 
 Connect the camera (to a phone with a **USB-C OTG adapter**), open LibreTherm and allow the USB
@@ -88,7 +88,7 @@ permission — you're streaming.
 | 🧠 **Multi-frame Thermal SR (v8c)** | Causal burst super-resolution: a hand-held camera's natural tremor shifts each frame by a fraction of a pixel, so the current frame and the two before it, aligned to sub-pixel accuracy, hold real detail a single frame lacks. The network also gets the temporal filter's denoised frame, which keeps the picture clean: edges about 6 % sharper than v7 on a real MAG160 recording. A range guard keeps it from drawing any spot hotter or colder than what the sensor read around it. Every 256×192 camera (the Tiny family, TC001 …) gets its own smaller v8c, any other size up to 320×240 shares one NPU model, and a phone too slow for the full model steps down to the medium one by itself. Every trained model and its evaluation: [`sr_train/MODEL_HISTORY.md`](sr_train/MODEL_HISTORY.md). |
 | 🎚️ **Adjustable emissivity** | Set ε from 0.10 to 1.00, with one-tap presets for skin, matte paint and wood. |
 | 🌡️ **°C or °F** | Show every temperature in Celsius or Fahrenheit; recordings stay in °C. |
-| 🚀 **4× AI super-resolution** | A thermal-tuned Real-ESRGAN model on the GPU via **ncnn + Vulkan** turns 160×120 into a crisp 640×480. |
+| 🚀 **4× AI super-resolution** | A thermal-tuned Real-ESRGAN model on the GPU via **LiteRT** or **ncnn + Vulkan** turns 160×120 into a crisp 640×480. |
 | ✨ **Anime4K GPU upscaling** | Sharp, clean display with a real-time CNN shader. |
 | 📸 **Snapshots** | One tap saves a PNG. |
 | 🎬 **Video recording** | Hardware **HEVC/H.265** encoding with automatic H.264 fallback. |
@@ -144,7 +144,7 @@ planned on the PC. Details and building:
   inside an emulator (Dynarmic), so the MAG160 streams on Linux and Windows too.
 - **Thermal SR** starts from Real-ESRGAN and is trained on thermal data (FLIR ADAS, CIDIS) into
   small networks that keep up with the camera ([`sr_train/`](sr_train/README.md)). It runs on the
-  phone's NPU (MediaTek and Snapdragon, quantized int8 models), on the GPU (ncnn + Vulkan) or on the CPU.
+  phone's NPU (MediaTek and Snapdragon, quantized int8 models), on the GPU (LiteRT, or ncnn + Vulkan) or on the CPU.
 - **Fusion** places the thermal picture in the phone camera's view from the lens spacing and the
   object distance, and an alignment network measures what is left, which is why the calibration
   comes first.

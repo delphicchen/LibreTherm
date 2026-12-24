@@ -29,6 +29,7 @@
     <string name="sr_model_imported">超分模型：已导入（%1$s）</string>
     <string name="sr_tier">超分模型大小</string>
     <string name="sr_tier_full">完整</string>
+    <string name="sr_tier_full_light">完整（省电）</string>
     <string name="sr_tier_medium">中量</string>
     <string name="sr_tier_lite">轻量</string>
     <string name="sr_tier_micro">微型</string>
@@ -238,7 +239,7 @@
     <string name="n_guided_missing">没有 %1$s 画面的 AI 上色模型，改用普通大视野</string>
     <string name="n_guided_failed">AI 上色失败（%1$s），改用普通大视野</string>
     <string name="n_guided_cpu">AI 上色：GPU 输出无效，改用 CPU</string>
-    <string name="guided_bench">AI 速度测试（约 20 秒，期间画面会停住）</string>
+    <string name="guided_bench">AI 速度测试（约 1 分钟，期间画面会停住）</string>
     <string name="n_guided_bench_running">AI 速度测试中…</string>
     <string name="n_guided_bench_done">AI 速度测试完成，结果在按钮下方</string>
     <string name="st_sdk_test">SDK 测试中…</string>

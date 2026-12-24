@@ -5,6 +5,17 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## 2.21 — 2026-12-24
+- **Faster on phones without a usable NPU**: Thermal SR on the GPU now runs on Google's LiteRT GPU engine, 1.4–2.5× faster
+  than before on a Xiaomi 14T Pro. If a phone's GPU refuses it, draws differently or is not faster, the old
+  engine (ncnn) stays. General APK only.
+- **Full (light)**, a new Thermal SR size for 160×120 cameras (MAG160, TB-4117): 16.4 → 11.4 ms per frame on the
+  same phone's NPU and about 0.1 W less draw, with no visible difference. *Full* stays the default.
+- **Retrained light model**, also the *full* one of the 256×192 cameras: fewer false hot spots just after the
+  shutter, slightly less flicker.
+- The main screen redraws only what changes with each frame.
+- Thanks to Anthropic for the holiday 2× usage and the limit reset, which made this round of optimization possible. Merry Christmas! 🎄
+
 ## 2.20.1 — 2026-12-24
 - **Snapdragon APK: NPU models are unpacked once**, in the background when the app first starts, instead of when Thermal
   SR first needs one. App updates that keep the same models do not unpack them again. Not yet run on a phone.
