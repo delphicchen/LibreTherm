@@ -19,7 +19,8 @@ Two regimes, each on every frame:
 
 srvgg models get the current frame (what the app feeds them today), burst models the
 current frame and the ones before it, burstdup the same burst model with the current frame
-repeated as its history (burst − burstdup = what the history is worth); bicubic of the
+repeated as its history (burst − burstdup = what the history is worth), burstfresh (v8c+) the
+same with the IIR channel raw too (the first frame after the shutter); bicubic of the
 current frame is the floor.
 
 `--chain plain` (default; the numbers in PLAN_V6.md and the asset READMEs): optics blur and
@@ -52,12 +53,12 @@ def load(spec: str, dev):
     arch, path = spec.split(':', 1)
     sd = load_sd(path, None)
     shape = shape_of(sd, rep=False)
-    if arch in ('burst', 'burstdup'):
+    if arch in ('burst', 'burstdup', 'burstfresh'):
         net = SRVGGBurst(**shape)
     elif arch == 'srvgg':
         net = PlainSRVGG(**shape)
     else:
-        raise SystemExit(f'unknown arch {arch} (srvgg, burst or burstdup)')
+        raise SystemExit(f'unknown arch {arch} (srvgg, burst, burstdup or burstfresh)')
     net.load_state_dict(sd, strict=True)
     return net.eval().to(dev), arch, shape['num_in_ch']
 
@@ -102,7 +103,7 @@ def main() -> int:
         name, spec = m.split('=', 1)
         models[name] = load(spec, dev)
     base = yaml.safe_load(open(a.opt))
-    chans = max([c for _, arch, c in models.values() if arch in ('burst', 'burstdup')] + [1])
+    chans = max([c for _, arch, c in models.values() if arch in ('burst', 'burstdup', 'burstfresh')] + [1])
     # v8 (`burst.align`): N frames + 2·(N−1) shift planes → N = (channels + 2) / 3; a 3-channel
     # model then gets the aligned raw frames alone
     iirch = bool(base.get('burst', {}).get('iir_channel'))      # v8c: [IIR current, N raw, planes]
@@ -141,7 +142,10 @@ def main() -> int:
                     raw0 = lq[:, 1:2]
                     x = torch.cat([cur, raw0.repeat(1, frames, 1, 1),
                                    cur.new_zeros(cur.shape[0], in_ch - 1 - frames, *cur.shape[2:])], 1)
-                elif arch == 'burstdup':        # v8's shift planes (after the frames) are 0
+                elif arch == 'burstfresh' and iirch:   # v8h: first frame after the shutter, no IIR past either
+                    x = torch.cat([lq[:, 1:2].repeat(1, 1 + frames, 1, 1),
+                                   cur.new_zeros(cur.shape[0], in_ch - 1 - frames, *cur.shape[2:])], 1)
+                elif arch in ('burstdup', 'burstfresh'):        # v8's shift planes (after the frames) are 0
                     x = torch.cat([cur.repeat(1, frames, 1, 1),
                                    cur.new_zeros(cur.shape[0], in_ch - frames, *cur.shape[2:])], 1)
                 else:

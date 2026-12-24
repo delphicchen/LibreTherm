@@ -370,6 +370,10 @@ def synth_burst(hr: torch.Tensor, kernel: torch.Tensor, opt: dict, gen=None, ker
             lq[dup, R0 + 1:] = lq[dup, R0:R0 + 1].expand(-1, N - 1, -1, -1)
             if frac is not None:
                 frac[dup] = 0
+            # v8h: right after the shutter the app's IIR has no past either: its frame is the raw one
+            if iir_ch and bo.get('fresh_prob', 0) > 0:
+                fresh = dup & (_rand((b,), gen, dev) < bo['fresh_prob'])
+                lq[fresh, 0] = lq[fresh, R0]
         cut = (_rand((b,), gen, dev) < bo.get('cut_prob', 0.05)) & ~dup
         if cut.any() and b > 1:
             other = torch.roll(torch.arange(b, device=dev), 1)
