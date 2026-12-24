@@ -16,7 +16,7 @@
 // (one plane, three channels) and a v6 model at the start of a stream alike.
 //
 // Range guard: every output pixel is clamped to [min, max] of the current field's 3×3
-// neighbourhood around it (bilinearly upsampled, ± GUARD_MARGIN). The network may sharpen
+// neighbourhood around it (bilinearly upsampled, − GUARD_MARGIN_LO / + _HI). The network may sharpen
 // an edge but cannot draw a spot hotter or colder than anything the sensor read nearby —
 // the fake hot spot a thermal camera must not show. It removed ~95 % of them at no PSNR
 // or sharpness cost (sr_train/PLAN_V6.md; reference: sr_train/scripts/guard_eval.py, `b01`).

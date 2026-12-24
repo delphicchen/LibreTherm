@@ -19,8 +19,11 @@
 
 namespace srcore {
 
-/** Range guard slack, in the network's 0..1 display units: 1 % of the colour bar. */
-constexpr float GUARD_MARGIN = 0.01f;
+/** Range guard slack, in the network's 0..1 display units: 1 % of the colour bar above the
+ *  neighbourhood's max, 0.2 % below its min. Below, because a high γ (AUTO goes to 2) stretches
+ *  the cold end: there 1 % was about 7 of 255 colour levels, a dark line around a hand (#88). */
+constexpr float GUARD_MARGIN_LO = 0.002f;
+constexpr float GUARD_MARGIN_HI = 0.01f;
 
 /** [mn, mx] of each pixel's 3×3 neighbourhood, the window clipped at the border. */
 inline void neighbourRange(const float* x, int w, int h, std::vector<float>& mn, std::vector<float>& mx) {
@@ -105,8 +108,8 @@ void guardPaletteRows(const S* s, const float* o0, const float* o1, const float*
         const float* mn0 = gmn + y0 * w; const float* mn1 = gmn + y1 * w;
         const float* mx0 = gmx + y0 * w; const float* mx1 = gmx + y1 * w;
         for (int x = 0; x < w; x++) {
-            rmn[x] = mn0[x] + fy * (mn1[x] - mn0[x]) - GUARD_MARGIN;
-            rmx[x] = mx0[x] + fy * (mx1[x] - mx0[x]) + GUARD_MARGIN;
+            rmn[x] = mn0[x] + fy * (mn1[x] - mn0[x]) - GUARD_MARGIN_LO;
+            rmx[x] = mx0[x] + fy * (mx1[x] - mx0[x]) + GUARD_MARGIN_HI;
         }
         const size_t row = (size_t)oy * ow;
         auto pixel = [&](int ox) {

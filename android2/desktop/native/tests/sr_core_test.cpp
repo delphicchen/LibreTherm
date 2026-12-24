@@ -75,7 +75,7 @@ static void guardKeepsInventedHeatOut() {
                 float b = g[y1 * w + x0] + fx * (g[y1 * w + x1] - g[y1 * w + x0]);
                 return a + fy * (b - a);
             };
-            float hi = std::fmin(1.f, bl(s.gmax) + srcore::GUARD_MARGIN), lo = std::fmax(0.f, bl(s.gmin) - srcore::GUARD_MARGIN);
+            float hi = std::fmin(1.f, bl(s.gmax) + srcore::GUARD_MARGIN_HI), lo = std::fmax(0.f, bl(s.gmin) - srcore::GUARD_MARGIN_LO);
             int v = argb[oy * ow + ox];
             int over = std::max(v - (int)std::lround(hi * 255.f), (int)std::lround(lo * 255.f) - v);
             worst = std::max(worst, over);
