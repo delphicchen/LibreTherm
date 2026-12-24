@@ -192,7 +192,7 @@ object LiteRtSrProbe {
      */
     private fun gpu(ctx: Context, input: FloatArray, log: (String) -> Unit) {
         if (!File(ctx.applicationInfo.nativeLibraryDir, "libLiteRtClGlAccelerator.so").isFile) return
-        log("LiteRT GPU against ncnn, network only:")
+        log("LiteRT GPU (with upload and read-back) against ncnn:")
         val was = LiteRtSr.light
         try {
             for ((tier, w, h) in listOf(Triple(SrTier.FULL, W, H), Triple(SrTier.MEDIUM, W, H),
@@ -252,7 +252,10 @@ object LiteRtSrProbe {
             var native = 0f
             val times = FloatArray(runs) {
                 val t = System.nanoTime()
+                // run() only queues GPU work: reading the result waits for it, as the app would
+                if (acc == Accelerator.GPU) write(ins[0], q.getJSONObject("in"), input)
                 model.run(ins, outs)
+                if (acc == Accelerator.GPU) read(outs[0], q.getJSONObject("out"))
                 native += model.lastNativeInferenceDurationNanoseconds / 1e6f
                 ms(t)
             }.sorted()

@@ -1986,7 +1986,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         srVulkan = u.vulkan && !u.npu
         if (srInt8Now != u.npuInt8) srInt8Now = u.npuInt8
         srLabel = "SR ${srBackend(u)} · ${u.tier.name.lowercase()}" +
-            (if (u.npu || u.fromFiles || u.tier != SrTier.FULL) "" else if (u.deep) " deep" else " light") + " · " +
+            (if (u.fromFiles || u.tier != SrTier.FULL) "" else if (u.deep) " deep" else " light") + " · " +
             (if (u.frames > 1) "${u.frames}-frame ${if (u.iirLead) "aligned+IIR " else if (u.aligned) "aligned " else ""}" else "${u.inChannels}-ch ") +
             (if (u.fromFiles) "imported" else "built-in")
         srFrame = true
