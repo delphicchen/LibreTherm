@@ -14,7 +14,8 @@ import kotlin.concurrent.thread
  * other GPU Vulkan.
  *
  * The maker's engine is a download of Windows' own, and compiles each model for the device,
- * which can take minutes; a driver may also crash. So nothing of it is touched until the user
+ * which can take minutes; a driver may also crash. On Linux the engine is NVIDIA's CUDA, our own
+ * download ([Cuda]), and always runs in its own process ([SrWorker]). So nothing of it is touched until the user
  * asks ([Setup]), and then first in a process of its own: it installs the engine, compiles each
  * model for the camera's size, compares the picture with the CPU's and times it. Only what
  * passed there runs in the app. A crash in the app all the same is noticed at the next start
@@ -31,6 +32,7 @@ object WinMl {
     val ENGINES = listOf(
         Engine("VitisAIExecutionProvider", "npu", "AMD Ryzen AI NPU"),
         Engine("NvTensorRtRtxExecutionProvider", "gpu", "NVIDIA RTX · TensorRT"),
+        Engine("CUDAExecutionProvider", "gpu", "NVIDIA · CUDA"),
     ) + if (testLib != null) listOf(Engine("CPUExecutionProvider", "cpu", "ONNX Runtime CPU (test)")) else emptyList()
 
     /** LIBRETHERM_ORT: an ONNX Runtime library to test all this with, on its CPU. */
@@ -44,7 +46,7 @@ object WinMl {
     }
 
     /** Whether setting it up can be offered here. */
-    val offered: Boolean get() = testLib != null || dir != null
+    val offered: Boolean get() = testLib != null || dir != null || Cuda.possible
 
     /** Opens the libraries, once; null when done, else why not. */
     private val opened: String? by lazy {
@@ -52,6 +54,7 @@ object WinMl {
         ThermalSr.loaded.exceptionOrNull()?.let { return@lazy it.message ?: "no native library" }
         if (t != null) nativeOpen(t.absolutePath, "")
         else if (d != null) nativeOpen(File(d, "onnxruntime.dll").path, File(d, "Microsoft.Windows.AI.MachineLearning.dll").path)
+        else if (Cuda.possible && Cuda.installed()) nativeOpen(Cuda.runtime.path, Cuda.dir.path)
         else "not in this package"
     }
 
@@ -105,7 +108,7 @@ object WinMl {
     fun open(model: ThermalSr.Model, device: Int, w: Int, h: Int): Long {
         val e = ENGINES[device - FIRST]
         val p = passed(device, model.name, w, h) ?: error("${e.label}: not set up for $w×$h")
-        opened?.let { error("Windows ML: $it") }
+        opened?.let { error(it) }
         closing                                  // an ordinary exit meanwhile is no crash
         Settings.setAccel(RUNNING, "${ProcessHandle.current().pid()}\t${e.label}")
         return session(e, model, w, h, p.form)
@@ -224,7 +227,10 @@ object WinMl {
     fun setup(args: List<String>) {
         val w = args.getOrNull(0)?.toIntOrNull() ?: 256; val h = args.getOrNull(1)?.toIntOrNull() ?: 192
         fun say(vararg s: Any) { println(s.joinToString("\t")); System.out.flush() }
-        opened?.let { say("FAIL", "Windows ML: $it"); return }
+        if (testLib == null && Cuda.possible) runCatching {
+            Cuda.install { mb, of -> say("STEP", "download", "NVIDIA · CUDA", mb, of) }
+        }.onFailure { say("FAIL", "NVIDIA · CUDA: ${it.message ?: it.javaClass.simpleName}"); return }
+        opened?.let { say("FAIL", it); return }
         val found = nativeEngines().map { it.split('\t') }
         say("LOG", "engines offered: " + found.joinToString { it.joinToString(" ") }.ifEmpty { "none" })
         var any = false
@@ -284,10 +290,7 @@ object WinMl {
 
         private fun read(log: StringBuilder): State {
             state(State("install"))
-            val home = File(System.getProperty("java.home"), "bin")
-            val java = listOf("java.exe", "javaw.exe", "java").map { File(home, it) }.firstOrNull { it.isFile } ?: error("no java in $home")
-            val p = ProcessBuilder(java.path, "-cp", System.getProperty("java.class.path"), "com.magnity.desktop.MainKt",
-                                   "--accel-setup", "$w", "$h").redirectErrorStream(true).start()
+            val p = SrWorker.process("--accel-setup", "$w", "$h").redirectErrorStream(true).start()
             proc = p; heard = System.nanoTime()
             p.outputStream.close()
             // compiling is silent and slow: only half an hour without a word counts as hung
@@ -318,7 +321,7 @@ object WinMl {
             val code = p.waitFor()
             log.append("exit $code\n")
             // what passed before a later model crashed the driver is not to be relied on either
-            if (ended == null) { ENGINES.forEach { Settings.forgetAccel(it.ep) }; return State(done = true, why = "crash", label = label.ifEmpty { "Windows ML" }) }
+            if (ended == null) { ENGINES.forEach { Settings.forgetAccel(it.ep) }; return State(done = true, why = "crash", label = label.ifEmpty { if (NativeFiles.windows) "Windows ML" else "CUDA" }) }
             return best ?: State(done = true, why = if (ended == "NONE") "none" else why ?: "failed")
         }
         private val pending = HashMap<String, String>()

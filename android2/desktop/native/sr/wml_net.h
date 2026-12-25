@@ -48,12 +48,15 @@ struct Rt {
     const OrtApi* o = nullptr;
     OrtEnv* env = nullptr;
     std::vector<std::string> ready;     // the engines registered
+    bool cuda = false;
+    std::string version;
 #ifdef _WIN32
     Catalog cat;
 #endif
 };
 inline Rt& rt() { static Rt r; return r; }
 inline const char* const CPU_EP = "CPUExecutionProvider";
+inline const char* const CUDA_EP = "CUDAExecutionProvider";   // Linux: Cuda.kt's download
 
 /** A status' message (freed), empty when it is none. */
 inline std::string msg(OrtStatus* s) {
@@ -63,7 +66,7 @@ inline std::string msg(OrtStatus* s) {
     return m.empty() ? "unknown error" : m;
 }
 
-/** Opens [ort] (ONNX Runtime) and [catalog] (may be empty: tests). Empty when done, else why not. */
+/** Opens [ort] (ONNX Runtime) and [catalog] (Linux: the folder of NVIDIA's libraries; may be empty: tests). Empty when done, else why not. */
 inline std::string open(const std::string& ort, const std::string& catalog) {
     static std::mutex mu; std::lock_guard lk(mu);
     Rt& r = rt();
@@ -73,6 +76,12 @@ inline std::string open(const std::string& ort, const std::string& catalog) {
     if (!lib) return "onnxruntime.dll: error " + std::to_string(GetLastError());
     auto base = reinterpret_cast<const OrtApiBase*(ORT_API_CALL*)()>(reinterpret_cast<void*>(GetProcAddress(lib, "OrtGetApiBase")));
 #else
+    // NVIDIA's first, by path: ONNX Runtime's CUDA part then finds them loaded
+    if (!catalog.empty()) {
+        for (const char* n : {"libcudart.so.13", "libcublasLt.so.13", "libcublas.so.13", "libcurand.so.10", "libcudnn.so.9"})
+            if (!dlopen((catalog + "/" + n).c_str(), RTLD_NOW | RTLD_GLOBAL)) return dlerror();
+        r.cuda = true;
+    }
     void* lib = dlopen(ort.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!lib) return dlerror();
     auto base = reinterpret_cast<const OrtApiBase* (*)()>(dlsym(lib, "OrtGetApiBase"));
@@ -83,6 +92,7 @@ inline std::string open(const std::string& ort, const std::string& catalog) {
     for (uint32_t v = ORT_API_VERSION; v >= 22 && !o; v--) o = base()->GetApi(v);
     if (!o) return std::string("ONNX Runtime ") + base()->GetVersionString() + " is too old";
     r.o = o;
+    r.version = base()->GetVersionString();
 #ifdef _WIN32
     if (!catalog.empty()) {
         if (HMODULE com = LoadLibraryW(L"combase.dll"))
@@ -103,8 +113,6 @@ inline std::string open(const std::string& ort, const std::string& catalog) {
         const HRESULT hr = k.create(&k.h);
         if (FAILED(hr) || !k.h) { char b[64]; snprintf(b, sizeof b, "Windows ML's catalogue: 0x%08lx", (unsigned long)hr); return b; }
     }
-#else
-    (void)catalog;
 #endif
     OrtEnv* env = nullptr;
     const std::string e = msg(o->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "LibreTherm", &env));
@@ -130,7 +138,8 @@ inline std::vector<std::string> engines() {
         return v;
     }
 #endif
-    if (rt().env) v.push_back(std::string(CPU_EP) + "\t" + "test\t0");
+    if (rt().cuda) v.push_back(std::string(CUDA_EP) + "\t" + rt().version + "\t0");
+    else if (rt().env) v.push_back(std::string(CPU_EP) + "\t" + "test\t0");
     return v;
 }
 
@@ -161,7 +170,7 @@ inline std::string ready(const std::string& name) {
         if (!e.empty()) return e;
     } else
 #endif
-    if (name != CPU_EP) return "no such engine";
+    if (name != CPU_EP && !(r.cuda && name == CUDA_EP)) return "no such engine";
     r.ready.push_back(name);
     return "";
 }
@@ -212,7 +221,14 @@ struct Net {
         if (!e.empty()) return ep + ": " + e;
         struct Opt { OrtSessionOptions* p = nullptr; ~Opt() { if (p) rt().o->ReleaseSessionOptions(p); } } so;
         if (!(e = msg(o->CreateSessionOptions(&so.p))).empty()) return e;
-        if (ep != CPU_EP) {
+        if (ep == CUDA_EP) {
+            msg(o->AddSessionConfigEntry(so.p, "session.disable_cpu_ep_fallback", "1"));
+            OrtCUDAProviderOptionsV2* c = nullptr;
+            if (!(e = msg(o->CreateCUDAProviderOptions(&c))).empty()) return e;
+            e = msg(o->SessionOptionsAppendExecutionProvider_CUDA_V2(so.p, c));
+            o->ReleaseCUDAProviderOptions(c);
+            if (!e.empty()) return e;
+        } else if (ep != CPU_EP) {
             const OrtEpDevice* use = nullptr;
             for (auto* d : devices(ep)) if (!use && dev == type(d)) use = d;
             if (!use) return ep + " has no " + dev + " here";

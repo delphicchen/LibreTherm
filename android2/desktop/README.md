@@ -110,6 +110,12 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   compared with the CPU's picture and timed, and only what passed is used in the app.
   `LIBRETHERM_ORT=<libonnxruntime.so / onnxruntime.dll>` tests all of it on ONNX Runtime's CPU.
   Not yet run on such hardware. Ryzen 7040 / 8040 NPUs need int8 models and are refused.
+- **CUDA, Linux** (`Cuda.kt`, the same engine code): GTX 16 / RTX 20 and later, driver 580+. Not in
+  the packages: the button downloads ONNX Runtime and NVIDIA's libraries from PyPI (1.2 GB, each
+  file checked by SHA-256) into `~/.cache/LibreTherm/cuda` (1.7 GB; delete the folder to remove
+  it), then runs the same trial. The session lives in a process of its own (`SrWorker.kt`,
+  `--accel-worker`), as ONNX Runtime can hang beside the window's drawing library. RTX A1000
+  with a MAG160 at 15 fps, v8c: 11 ms, Vulkan 24 ms (the card stays at a low clock there).
 - **Frame interpolation ×2**: the phone's (`app/src/main/cpp/frame_interp.cpp`, in the SR
   library) on its own thread, so the next frame's SR runs meanwhile: an in-between picture of
   the last two frames rendered (frames SR had to skip don't matter), the real one half the time

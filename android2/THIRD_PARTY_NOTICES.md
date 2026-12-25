@@ -129,6 +129,10 @@ The licence texts are in the packages' `legal/` folder (`desktop/packaging/legal
   terms, which also cover data Windows ML may send to Microsoft. AMD's / NVIDIA's engines are
   downloaded by Windows when the user sets them up, under their makers' own terms.
   Licences: `legal/windows-ml-*`.
+- NVIDIA CUDA runtime, cuBLAS, cuRAND and cuDNN — NVIDIA's own licences, not open source — and
+  ONNX Runtime GPU 1.32.0 (MIT). Desktop, Linux only, **not shipped**: the app downloads the
+  makers' PyPI wheels when the user asks for CUDA; the licences are kept beside the libraries in
+  `~/.cache/LibreTherm/cuda`.
 - Dynarmic (https://github.com/azahar-emu/dynarmic) — 0BSD; with its bundled fmt (MIT), mcl
   (MIT), robin-map (MIT), xbyak (BSD 3-Clause), Zydis and Zycore (MIT), and Boost headers
   (Boost Software License 1.0). Linked into `magbridge` / `magbridge.exe`, the MAG160 helper

@@ -87,7 +87,7 @@ object S {
     val srSmoothHint get() = t("used when Thermal SR is off or cannot run", "AI 超分關閉或無法執行時使用",
                          "AI 超分关闭或无法运行时使用")
     fun srKind(k: String) = when (k) {
-        "discrete" -> t("discrete", "獨顯", "独显")
+        "discrete", "gpu" -> t("discrete", "獨顯", "独显")
         "integrated" -> t("integrated", "內顯", "集显")
         "npu" -> "NPU"
         else -> k
@@ -225,13 +225,22 @@ object S {
     val srDevice get() = t("Runs on", "運算裝置", "运算设备")
     val srTiming get() = t("timing Thermal SR on this computer (once)…", "正在量這台電腦的超分速度（只量一次）…",
                            "正在测这台电脑的超分速度（只测一次）…")
-    fun accelSetup(w: Int, h: Int) = t("Set up the NPU / RTX engine for $w×$h", "設定 NPU／RTX 加速（$w×$h）", "设置 NPU／RTX 加速（$w×$h）")
-    val accelHint get() = t("AMD Ryzen AI 300 and later, NVIDIA RTX 30 and later; Windows 11 24H2. Downloads the maker's engine from Microsoft, then compiles the models: this can take several minutes, once.",
-        "適用 AMD Ryzen AI 300 以後、NVIDIA RTX 30 以後，Windows 11 24H2。會從微軟下載廠商的加速元件並編譯模型，可能要幾分鐘，只做一次。",
-        "适用 AMD Ryzen AI 300 以后、NVIDIA RTX 30 以后，Windows 11 24H2。会从微软下载厂商的加速组件并编译模型，可能要几分钟，只做一次。")
+    fun accelSetup(w: Int, h: Int) = when {
+        NativeFiles.windows -> t("Set up the NPU / RTX engine for $w×$h", "設定 NPU／RTX 加速（$w×$h）", "设置 NPU／RTX 加速（$w×$h）")
+        Cuda.installed() -> t("Set up NVIDIA CUDA for $w×$h", "設定 NVIDIA CUDA（$w×$h）", "设置 NVIDIA CUDA（$w×$h）")
+        else -> t("Download NVIDIA CUDA (1.2 GB)", "下載 NVIDIA CUDA（1.2 GB）", "下载 NVIDIA CUDA（1.2 GB）")
+    }
+    val accelHint get() = if (NativeFiles.windows)
+        t("AMD Ryzen AI 300 and later, NVIDIA RTX 30 and later; Windows 11 24H2. Downloads the maker's engine from Microsoft, then compiles the models: this can take several minutes, once.",
+          "適用 AMD Ryzen AI 300 以後、NVIDIA RTX 30 以後，Windows 11 24H2。會從微軟下載廠商的加速元件並編譯模型，可能要幾分鐘，只做一次。",
+          "适用 AMD Ryzen AI 300 以后、NVIDIA RTX 30 以后，Windows 11 24H2。会从微软下载厂商的加速组件并编译模型，可能要几分钟，只做一次。")
+    else t("NVIDIA GTX 16 / RTX 20 and later. Fetched once from PyPI, 1.7 GB on disk; NVIDIA's licence terms apply. The card already works through Vulkan without it; CUDA keeps its speed better at a camera's frame rate.",
+           "適用 NVIDIA GTX 16／RTX 20 以後。從 PyPI 下載一次，佔 1.7 GB，適用 NVIDIA 的授權條款。不裝也能用 Vulkan 加速，CUDA 在相機的格率下速度較穩定。",
+           "适用 NVIDIA GTX 16／RTX 20 以后。从 PyPI 下载一次，占 1.7 GB，适用 NVIDIA 的授权条款。不装也能用 Vulkan 加速，CUDA 在相机的帧率下速度更稳定。")
     val accelStop get() = t("Stop", "停止", "停止")
     fun accelStep(s: WinMl.Setup.State) = when (s.step) {
-        "download" -> t("downloading the engine for ${s.label}…", "正在下載 ${s.label} 的加速元件…", "正在下载 ${s.label} 的加速组件…")
+        "download" -> if (s.of > 0) t("${s.label}: ${s.n} of ${s.of} MB…", "${s.label}：已下載 ${s.n}／${s.of} MB…", "${s.label}：已下载 ${s.n}／${s.of} MB…")
+            else t("downloading the engine for ${s.label}…", "正在下載 ${s.label} 的加速元件…", "正在下载 ${s.label} 的加速组件…")
         "model" -> t("${s.label}: compiling and checking model ${s.n} of ${s.of}…", "${s.label}：正在編譯並檢查模型 ${s.n}／${s.of}…", "${s.label}：正在编译并检查模型 ${s.n}／${s.of}…")
         else -> t("looking for an NPU / RTX engine…", "正在尋找 NPU／RTX 加速元件…", "正在寻找 NPU／RTX 加速组件…")
     }
