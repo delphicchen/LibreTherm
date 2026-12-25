@@ -7,7 +7,6 @@ import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.draganddrop.awtTransferable
@@ -77,6 +76,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -85,6 +86,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -165,36 +167,56 @@ private fun BarButton(tip: String, icon: ImageVector? = null, text: String? = nu
     }
 }
 
+/** [left] and [right] at the two ends, with as many words as there is room for: tried from
+ *  level 0, all of them, to [last], the fewest. */
+@Composable
+private fun FitBar(last: Int, left: @Composable (Int) -> Unit, right: @Composable (Int) -> Unit) {
+    SubcomposeLayout(Modifier.fillMaxWidth().background(SHEET_BG).padding(horizontal = 10.dp, vertical = 7.dp)) { c ->
+        val gap = 12.dp.roundToPx()
+        lateinit var ends: List<Placeable>
+        for (level in 0..last) {
+            ends = subcompose(level) { BarRow { left(level) }; BarRow { right(level) } }.map { it.measure(Constraints(maxHeight = c.maxHeight)) }
+            if (ends.sumOf { it.width } + gap <= c.maxWidth) break
+        }
+        val h = ends.maxOf { it.height }
+        layout(c.maxWidth, h) {
+            ends[0].place(0, (h - ends[0].height) / 2)
+            ends[1].place(maxOf(c.maxWidth - ends[1].width, ends[0].width + gap), (h - ends[1].height) / 2)
+        }
+    }
+}
+
+@Composable
+private fun BarRow(content: @Composable () -> Unit) =
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { content() }
+
 /** Across the top: open, camera, the picture tools, palette, AI SR and interpolation,
  *  snapshot, recording, full screen, and the side panel's switch. Narrow, the words go first. */
 @Composable
 private fun TopBar(p: Player, onOpen: () -> Unit) {
     val look = p.look
-    BoxWithConstraints(Modifier.fillMaxWidth().background(SHEET_BG)) {
-        val wide = maxWidth >= 1180.dp
-        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OpenMenu(p, onOpen)
-            CameraMenu(p)
-            if (p.live?.canFfc == true) BarButton(S.ffc, text = "FFC") { p.ffc() }
-            BarGap()
-            BarButton(S.spotHint, AppIcons.Spot, if (wide) S.toolSpot else null, on = p.tool == Tool.SPOT) { p.tool = Tool.SPOT }
-            BarButton(S.roiHint, AppIcons.Box, if (wide) S.toolRoi else null, on = p.tool == Tool.ROI) { p.tool = Tool.ROI }
-            BarButton(S.lineHint, AppIcons.Line, if (wide) S.toolLine else null, on = p.tool == Tool.LINE) { p.tool = Tool.LINE }
-            BarGap()
-            PaletteMenu(p)
-            BarButton(S.sr, AppIcons.Sparkle, S.srShort, on = look.sr) { p.look = look.copy(sr = !look.sr) }
-            BarButton(S.interpHint, null, S.interpShort, on = look.interp) { p.look = look.copy(interp = !look.interp) }
-            Spacer(Modifier.weight(1f))
-            BarButton(S.snapshot, AppIcons.Camera, if (wide) S.snapshot else null, "Ctrl+S", enabled = p.shown != null) { p.snapshot() }
-            if (p.live != null) {
-                if (p.recFile != null) BarButton(S.stopRecord, AppIcons.Stop, S.stopRecord, "Ctrl+R", tint = HOT) { p.toggleRecording() }
-                else BarButton(S.record, AppIcons.Record, S.record, "Ctrl+R", tint = HOT) { p.toggleRecording() }
-            }
-            BarButton(S.fullscreen, AppIcons.Fullscreen, key = "F11") { p.fullscreen = true }
-            BarButton(if (p.panel) S.panelHide else S.panelShow, AppIcons.Panel, on = p.panel) { p.panel = !p.panel }
+    FitBar(2, left = { level ->
+        val words = level == 0; val few = level == 2
+        OpenMenu(p, few, onOpen)
+        CameraMenu(p, few)
+        if (p.live?.canFfc == true) BarButton(S.ffc, text = "FFC") { p.ffc() }
+        BarGap()
+        BarButton(S.spotHint, AppIcons.Spot, if (words) S.toolSpot else null, on = p.tool == Tool.SPOT) { p.tool = Tool.SPOT }
+        BarButton(S.roiHint, AppIcons.Box, if (words) S.toolRoi else null, on = p.tool == Tool.ROI) { p.tool = Tool.ROI }
+        BarButton(S.lineHint, AppIcons.Line, if (words) S.toolLine else null, on = p.tool == Tool.LINE) { p.tool = Tool.LINE }
+        BarGap()
+        PaletteMenu(p, few)
+        BarButton(S.sr, AppIcons.Sparkle, if (few) null else S.srShort, on = look.sr) { p.look = look.copy(sr = !look.sr) }
+        BarButton(S.interpHint, null, if (few) "×2" else S.interpShort, on = look.interp) { p.look = look.copy(interp = !look.interp) }
+    }, right = { level ->
+        BarButton(S.snapshot, AppIcons.Camera, if (level == 0) S.snapshot else null, "Ctrl+S", enabled = p.shown != null) { p.snapshot() }
+        if (p.live != null) {
+            if (p.recFile != null) BarButton(S.stopRecord, AppIcons.Stop, if (level == 2) null else S.stopRecord, "Ctrl+R", tint = HOT) { p.toggleRecording() }
+            else BarButton(S.record, AppIcons.Record, if (level == 2) null else S.record, "Ctrl+R", tint = HOT) { p.toggleRecording() }
         }
-    }
+        BarButton(S.fullscreen, AppIcons.Fullscreen, key = "F11") { p.fullscreen = true }
+        BarButton(if (p.panel) S.panelHide else S.panelShow, AppIcons.Panel, on = p.panel) { p.panel = !p.panel }
+    })
 }
 
 @Composable
@@ -202,10 +224,10 @@ private fun BarGap() = Box(Modifier.padding(horizontal = 3.dp).width(1.dp).heigh
 
 /** Open…, and the recordings opened before. */
 @Composable
-private fun OpenMenu(p: Player, onOpen: () -> Unit) {
+private fun OpenMenu(p: Player, few: Boolean, onOpen: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        BarButton(S.openTitle, AppIcons.Open, S.open, "Ctrl+O", onClick = onOpen)
+        BarButton(S.openTitle, AppIcons.Open, if (few) null else S.open, "Ctrl+O", onClick = onOpen)
         Box {
             BarButton(S.recent, text = "▾", enabled = p.recent.isNotEmpty()) { open = true }
             DropdownMenu(open, { open = false }) {
@@ -262,10 +284,10 @@ private fun pickCamera(p: Player, c: CameraChoice) {
 
 /** The camera button: the one shown (or "Camera"); its menu finds the cameras plugged in. */
 @Composable
-private fun CameraMenu(p: Player) {
+private fun CameraMenu(p: Player, few: Boolean) {
     var open by remember { mutableStateOf(false) }
     Box {
-        BarButton(p.live?.label ?: S.camera, IC_CAMERA, (p.live?.label ?: S.camera) + " ▾",
+        BarButton(p.live?.label ?: S.camera, IC_CAMERA, if (few) "▾" else (p.live?.label ?: S.camera) + " ▾",
                   tint = if (p.live != null) Color(0xFF40D060) else FG) { open = true; p.scanCameras() }
         DropdownMenu(open, { open = false }) {
             if (p.live != null) {
@@ -303,12 +325,12 @@ private fun Swatch(name: String, w: Int = 56) {
 }
 
 @Composable
-private fun PaletteMenu(p: Player) {
+private fun PaletteMenu(p: Player, few: Boolean) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(Modifier.height(36.dp).clip(RoundedCornerShape(10.dp)).background(BAR_BG).clickable(role = Role.Button) { open = true }
                 .padding(horizontal = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Swatch(p.look.palette, 48); Text(S.paletteName(p.look.palette) + " ▾", fontSize = 13.sp, color = FG, maxLines = 1)
+            Swatch(p.look.palette, 48); Text((if (few) "" else S.paletteName(p.look.palette) + " ") + "▾", fontSize = 13.sp, color = FG, maxLines = 1)
         }
         DropdownMenu(open, { open = false }) {
             for (name in Palettes.NAMES)
@@ -652,6 +674,14 @@ private fun StatusBar(p: Player) {
             Text(S.recording(p.recFrames, p.recFrames / maxOf(p.liveFps, 1f)), color = Color(0xFFFF5040),
                  fontSize = 13.sp, fontFamily = FontFamily.Monospace)
     }
+}
+
+/** "SR v6l · CPU 2T · 39.1 ms" taken apart; null when SR did not run. */
+internal class SrState(val model: String, val device: String, val ms: Float)
+internal fun srState(note: String): SrState? {
+    val f = note.takeIf { it.startsWith("SR ") }?.removePrefix("SR ")?.split(" · ") ?: return null
+    val ms = f.last().removeSuffix(" ms").replace(',', '.').toFloatOrNull() ?: return null
+    return if (f.size < 3) null else SrState(f[0], f.subList(1, f.size - 1).joinToString(" · "), ms)
 }
 
 /** "SR v6l · CPU 2T · 39.1 ms" with the model's name in the UI's words, or why SR can't run. */

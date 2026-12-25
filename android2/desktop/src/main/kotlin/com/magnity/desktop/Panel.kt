@@ -18,7 +18,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,7 +81,7 @@ internal fun SidePanel(p: Player, onOpen: () -> Unit, onRecordDir: () -> Unit) {
         SettingsCard(IC_MEASURE, S.tabMeasure, "ε %.2f".format(p.shown?.emissivity ?: look.emissivity),
                      open(CARD_MEASURE), { toggle(CARD_MEASURE) }) { MeasureCard(p) }
         SettingsCard(AppIcons.Sparkle, S.tabQuality,
-                     if (look.sr) p.shown?.srNote?.takeIf { it.isNotEmpty() }?.let { srLabel(it) } ?: S.srShort else S.srOff,
+                     if (look.sr) p.shown?.srNote?.let(::srState)?.let { S.srModelName(it.model).substringBefore(" — ") + " · %.0f ms".format(it.ms) } ?: S.srShort else S.srOff,
                      open(CARD_QUALITY), { toggle(CARD_QUALITY) }) { QualityCard(p) }
         SettingsCard(IC_ADVANCED, S.tabSettings, S.languageName(S.language) + " · " + TempUnit.symbol,
                      open(CARD_SETTINGS), { toggle(CARD_SETTINGS) }) { SettingsCardBody(p, onOpen, onRecordDir) }
@@ -178,55 +180,98 @@ private fun Emissivity(p: Player) {
     }
 }
 
+/** A part of a card. */
+@Composable
+private fun Part(title: String) =
+    Text(title, color = DIM, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 2.dp))
+
 @Composable
 private fun QualityCard(p: Player) {
     val look = p.look
     val d = p.shown
+    Part(S.srShort)
     if (!look.sr) HintText(S.srOffHint) else {
-        val times = ThermalSr.knownTimes().associate { (n, t) -> n to " · %.0f ms".format(t.ms) }
+        val now = d?.srNote?.let(::srState)
+        // Automatic's device was timed, no other
+        val times = if (look.srGpu != ThermalSr.AUTO) emptyMap() else ThermalSr.knownTimes().associate { (n, t) -> n to " · %.0f ms".format(t.ms) }
         PickRow(S.srQuality, look.srModel,
-                listOf(ThermalSr.AUTO_MODEL to S.srAutoModel) + ThermalSr.MODELS.keys.map { it to S.srModelName(it) + (times[it] ?: "") }) {
+                listOf(ThermalSr.AUTO_MODEL to S.srAutoModel) + ThermalSr.MODELS.keys.map { it to S.srModelName(it) + (times[it] ?: "") },
+                shown = now?.takeIf { look.srModel == ThermalSr.AUTO_MODEL }?.let { S.srAutoNow(S.srModelName(it.model).substringBefore(" — ")) }) {
             p.look = look.copy(srModel = it)
         }
-        // the devices: probed off the UI thread (Player.srGpus), the first time it is shown
-        PickRow(S.srDevice, look.srGpu,
-                listOf(ThermalSr.AUTO to S.srAuto) + p.srGpus.orEmpty().map { it.index to "${it.name} (${S.srKind(it.kind)})" } +
-                    listOf(ThermalSr.CPU to S.srCpu)) { p.look = look.copy(srGpu = it) }
+        DeviceRow(p.srGpus.orEmpty(), look.srGpu, now?.device, p.shown?.let { it.w to it.h }) { p.look = look.copy(srGpu = it) }
+        val fps = if (p.live != null) p.liveFps else if (p.file != null) p.fps() else 0f
+        when {
+            ThermalSr.timing -> HintText(S.srTiming, AMBER)
+            now != null && fps > 1f && now.ms > 1000f / fps -> HintText(S.srBehind(now.ms, fps), AMBER)
+            now == null && !d?.srNote.isNullOrEmpty() -> HintText(srLabel(d!!.srNote), AMBER)
+        }
         AccelSetup(p)
-        if (ThermalSr.timing) HintText(S.srTiming, AMBER)
-        else d?.srNote?.takeIf { it.isNotEmpty() }?.let { HintText(srLabel(it)) }
     }
     if (look.interp) HintText(S.interpShort + ": " + p.interpNote.ifEmpty { S.interpHint })
-    SettingsSwitch(S.denoise, look.denoise, { p.look = look.copy(denoise = it) })
-    SettingsSwitch(S.dde, look.dde, { p.look = look.copy(dde = it) }, info = S.ddeHint)
-    SettingsSwitch(S.smooth, look.smooth, { p.look = look.copy(smooth = it) }, info = S.srSmoothHint)
+    HorizontalDivider(color = BAR_BG)
+    Part(S.processing)
+    Column {
+        SettingsSwitch(S.denoise, look.denoise, { p.look = look.copy(denoise = it) })
+        SettingsSwitch(S.dde, look.dde, { p.look = look.copy(dde = it) }, info = S.ddeHint)
+        SettingsSwitch(S.smooth, look.smooth, { p.look = look.copy(smooth = it) }, info = S.srSmoothHint)
+    }
     // flat field: a bigger / add-on lens's ring, per camera (learnt on the live picture)
     if (p.live != null) {
         SettingsSwitch(S.flatField, p.flatFieldOn && p.flatField != null, { p.setFlatOn(it) },
                        hint = p.flatField?.let { S.flatSaved(TempUnit.fmtDelta(it.spanC)) }, info = S.flatHint)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SettingsButton(if (p.flatCapturing) S.flatBusy else S.flatCalibrate, Modifier.weight(1f), enabled = !p.flatCapturing) { p.startFlatCapture() }
-            SettingsButton(S.flatClear, Modifier.weight(1f), enabled = p.flatField != null && !p.flatCapturing) { p.clearFlatField() }
-        }
         p.flatNote?.let { HintText(it, AMBER) }
+        SettingsFold(S.flatSetup) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsButton(if (p.flatCapturing) S.flatBusy else S.flatCalibrate, Modifier.weight(1f), enabled = !p.flatCapturing) { p.startFlatCapture() }
+                SettingsButton(S.flatClear, Modifier.weight(1f), enabled = p.flatField != null && !p.flatCapturing) { p.clearFlatField() }
+            }
+        }
     }
 }
 
-/** Windows: AMD's NPU and NVIDIA's engine, set up when asked (WinMl), for the picture's size. */
+/** What SR runs on: Automatic, or a kind of processor; which one, where there are several. */
+@Composable
+private fun DeviceRow(gpus: List<ThermalSr.Gpu>, value: Int, now: String?, size: Pair<Int, Int>?, onPick: (Int) -> Unit) {
+    val kinds = SrDevices.kinds(gpus)
+    val kind = SrDevices.kindOf(gpus, value)
+    SettingsItem(S.srDevice) {
+        Segmented(kinds.map { it to when (it) { SrDevices.AUTO -> S.auto; else -> it } }, kind) { k ->
+            if (k != kind) onPick(SrDevices.best(gpus, k) { i -> size != null && ThermalSr.MODELS.keys.any { WinMl.passed(i, it, size.first, size.second) != null } })
+        }
+        val of = SrDevices.of(gpus, kind)
+        if (of.size > 1) Column(Modifier.padding(top = 8.dp)) {
+            Pick(value, of.map { i -> i to (gpus.firstOrNull { it.index == i }?.let { g -> g.name + S.srKind(g.kind).let { k -> if (k == SrDevices.NPU || k in g.name) "" else " · $k" } } ?: S.srCpu) }, onPick)
+        } else if (kind != SrDevices.CPU)
+            (now ?: gpus.firstOrNull { it.index == value }?.name)?.let { Box(Modifier.padding(top = 6.dp)) { HintText(it) } }
+    }
+}
+
+/** The maker's engine (WinMl), set up when asked, for the picture's size; only on a computer
+ *  that has what it is for. */
 @Composable
 private fun AccelSetup(p: Player) {
-    if (!WinMl.offered) return
+    if (!p.accelFits) return
     val s = p.accel
-    val d = p.shown
+    val w = p.shown?.w ?: 256; val h = p.shown?.h ?: 192
     if (s != null && !s.done) {
-        HintText(S.accelStep(s), AMBER)
-        SettingsButton(S.accelStop, Modifier.fillMaxWidth()) { p.cancelAccel() }
+        SettingsItem(S.accelTitle) {
+            HintText(S.accelStep(s), AMBER)
+            if (s.of > 0) LinearProgressIndicator({ s.n.toFloat() / s.of }, Modifier.fillMaxWidth().padding(vertical = 8.dp), color = ACCENT, trackColor = BAR_BG)
+            SettingsButton(S.accelStop, Modifier.fillMaxWidth()) { p.cancelAccel() }
+        }
         return
     }
-    SettingsButton(S.accelSetup(d?.w ?: 256, d?.h ?: 192), Modifier.fillMaxWidth()) { p.startAccel() }
-    if (s == null) HintText(S.accelHint) else S.accelEnd(s)?.let { HintText(it, if (s.device != null) DIM else AMBER) }
-    if (d != null && p.look.srGpu >= WinMl.FIRST && ThermalSr.MODELS.keys.none { WinMl.passed(p.look.srGpu, it, d.w, d.h) != null })
-        HintText(S.accelOtherSize(d.w, d.h), AMBER)
+    val ready = remember(p.srGpus, s, w, h) {
+        p.srGpus.orEmpty().any { g -> g.index >= WinMl.FIRST && ThermalSr.MODELS.keys.any { WinMl.passed(g.index, it, w, h) != null } }
+    }
+    SettingsItem(S.accelTitle, if (ready) S.accelReady else null, info = S.accelHint) {
+        if (!ready) SettingsButton(S.accelSetup(w, h), Modifier.fillMaxWidth()) { p.startAccel() }
+        else Text(S.accelAgain, color = ACCENT, fontSize = 12.sp,
+                  modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { p.startAccel() }.padding(vertical = 4.dp))
+        s?.let { S.accelEnd(it) }?.let { Box(Modifier.padding(top = 6.dp)) { HintText(it, if (s.device != null) DIM else AMBER) } }
+        if (!ready && p.look.srGpu >= WinMl.FIRST) Box(Modifier.padding(top = 6.dp)) { HintText(S.accelOtherSize(w, h), AMBER) }
+    }
 }
 
 @Composable
@@ -265,18 +310,20 @@ private fun SettingsCardBody(p: Player, onOpen: () -> Unit, onRecordDir: () -> U
 private fun FolderRow(title: String, path: String, pick: () -> Unit) =
     SettingsItem(title) { PickButton(path, "…", pick) }
 
-/** One of a longer list: the pick on a button, the list in its menu. */
+/** One of a longer list: the pick ([shown] in its place, if given) on a button, the list in its menu. */
 @Composable
-private fun <T> PickRow(label: String, value: T, options: List<Pair<T, String>>, onPick: (T) -> Unit) {
+private fun <T> PickRow(label: String, value: T, options: List<Pair<T, String>>, shown: String? = null, onPick: (T) -> Unit) =
+    SettingsItem(label) { Pick(value, options, onPick, shown) }
+
+@Composable
+private fun <T> Pick(value: T, options: List<Pair<T, String>>, onPick: (T) -> Unit, shown: String? = null) {
     var open by remember { mutableStateOf(false) }
-    SettingsItem(label) {
-        Box {
-            PickButton(options.firstOrNull { it.first == value }?.second ?: "", "▾") { open = true }
-            DropdownMenu(open, { open = false }) {
-                for ((v, name) in options) DropdownMenuItem(
-                    text = { Text(name, fontSize = 13.sp, color = if (v == value) ACCENT else FG) },
-                    onClick = { open = false; onPick(v) })
-            }
+    Box {
+        PickButton(shown ?: options.firstOrNull { it.first == value }?.second ?: "", "▾") { open = true }
+        DropdownMenu(open, { open = false }) {
+            for ((v, name) in options) DropdownMenuItem(
+                text = { Text(name, fontSize = 13.sp, color = if (v == value) ACCENT else FG) },
+                onClick = { open = false; onPick(v) })
         }
     }
 }

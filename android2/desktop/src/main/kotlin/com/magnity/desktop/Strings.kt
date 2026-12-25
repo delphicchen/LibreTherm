@@ -219,9 +219,10 @@ object S {
     val info get() = t("About what is shown", "目前內容", "当前内容")
     val keepAspect get() = t("Keep the picture's proportions", "保持畫面比例", "保持画面比例")
     val keepAspectHint get() = t("off: stretched to fill the window", "關閉時拉伸填滿視窗", "关闭时拉伸填满窗口")
-    val processing get() = t("Processing", "處理", "处理")
+    val processing get() = t("Image processing", "影像處理", "图像处理")
     val srQuality get() = t("Model", "模型", "模型")
     val srAutoModel get() = t("Automatic — the sharpest that keeps up", "自動 — 跟得上的最清晰模型", "自动 — 跟得上的最清晰模型")
+    fun srAutoNow(model: String) = t("Automatic: $model", "自動：$model", "自动：$model")
     val srDevice get() = t("Runs on", "運算裝置", "运算设备")
     val srTiming get() = t("timing Thermal SR on this computer (once)…", "正在量這台電腦的超分速度（只量一次）…",
                            "正在测这台电脑的超分速度（只测一次）…")
@@ -237,6 +238,12 @@ object S {
     else t("NVIDIA GTX 16 / RTX 20 and later. Fetched once from PyPI, 1.7 GB on disk; NVIDIA's licence terms apply. The card already works through Vulkan without it; CUDA keeps its speed better at a camera's frame rate.",
            "適用 NVIDIA GTX 16／RTX 20 以後。從 PyPI 下載一次，佔 1.7 GB，適用 NVIDIA 的授權條款。不裝也能用 Vulkan 加速，CUDA 在相機的格率下速度較穩定。",
            "适用 NVIDIA GTX 16／RTX 20 以后。从 PyPI 下载一次，占 1.7 GB，适用 NVIDIA 的授权条款。不装也能用 Vulkan 加速，CUDA 在相机的帧率下速度更稳定。")
+    val accelTitle get() = t("Maker's engine", "廠商加速引擎", "厂商加速引擎")
+    val accelReady get() = t("ready", "已就緒", "已就绪")
+    val accelAgain get() = t("Check again", "重新檢查", "重新检查")
+    val flatSetup get() = t("Run the calibration…", "執行校正…", "执行校正…")
+    fun srBehind(ms: Float, fps: Float) = t("%.0f ms a frame does not keep up with %.0f fps: choose a lighter model or another device",
+        "每格 %.0f ms，跟不上 %.0f fps：可改用較輕的模型或其他裝置", "每帧 %.0f ms，跟不上 %.0f fps：可改用较轻的模型或其他设备").format(ms, fps)
     val accelStop get() = t("Stop", "停止", "停止")
     fun accelStep(s: WinMl.Setup.State) = when (s.step) {
         "download" -> if (s.of > 0) t("${s.label}: ${s.n} of ${s.of} MB…", "${s.label}：已下載 ${s.n}／${s.of} MB…", "${s.label}：已下载 ${s.n}／${s.of} MB…")
