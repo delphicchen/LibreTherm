@@ -100,7 +100,7 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   an Intel device, nothing changes. Auto takes such a device only if its picture is the CPU's
   (within 16 of 255). `--sr-check` prints that comparison, `--sr-bench` the times;
   `LIBRETHERM_OPENVINO=<folder>` points at the libraries, `=off` does without. Linux needs Intel's
-  OpenCL driver (`intel-opencl-icd`); an NPU needs its driver (Windows 11). No NPU has been tried.
+  OpenCL driver (`intel-opencl-icd`; after installing Intel's own .debs run `sudo ldconfig`); an NPU needs its driver (Windows 11). No NPU has been tried.
 - **Windows ML** (`WinMl.kt`, `native/sr/wml_net.h`): AMD's Ryzen AI 300+ NPUs (VitisAI) and
   NVIDIA's RTX 30+ GPUs (TensorRT), Windows 11 24H2 and later. ONNX Runtime and the engine
   catalogue (`native/sr/fetch_winml.sh`, 22 MB) are a `winml` folder in the Windows package; the
