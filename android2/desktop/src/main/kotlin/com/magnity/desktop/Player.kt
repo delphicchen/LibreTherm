@@ -51,13 +51,18 @@ class Player(private val scope: CoroutineScope) {
     var shown by mutableStateOf<Rendered?>(null); private set
     var image by mutableStateOf<ImageBitmap?>(null); private set
     var error by mutableStateOf<String?>(null)
-    /** Pinned spot and the pointer, in sensor pixels. */
-    var spot by mutableStateOf<Pair<Int, Int>?>(null)
+    /** Pinned spots (S1, S2 …) and the pointer, in sensor pixels. */
+    val spots = mutableStateListOf<Pair<Int, Int>>()
     var hover by mutableStateOf<Pair<Int, Int>?>(null)
     /** What a click or a drag on the picture does; the boxes and the profile line drawn. */
     var tool by mutableStateOf(Tool.SPOT)
     val rois = mutableStateListOf<Roi>()
     var line by mutableStateOf<Line?>(null)
+    /** The point of [line] under the pointer in its chart, 0 (A) … 1 (B). */
+    var lineAt by mutableStateOf<Float?>(null)
+    /** The values box on the picture, also saved with it. */
+    var values by mutableStateOf(Settings.values)
+    private fun overlay() = Overlay(spots.toList(), rois.toList(), line, values)
     /** The histogram / profile charts under the picture. */
     var charts by mutableStateOf(Settings.charts)
     /** The side panel: shown, the
@@ -125,6 +130,8 @@ class Player(private val scope: CoroutineScope) {
     }
     fun cancelAccel() { accelRun?.cancel() }
 
+    /** The camera's frames now and then, for the report's trends. */
+    @Volatile private var history: History? = null
     private class LiveFrame(val src: LiveSource, val t: FloatArray, val n: Int, val tMs: Long)
     private val liveFrames = MutableStateFlow<LiveFrame?>(null)
     @Volatile private var liveThread: Thread? = null
@@ -277,7 +284,7 @@ class Player(private val scope: CoroutineScope) {
     private fun show(rd: Rendered, img: ImageBitmap) { shown = rd; image = img; shownCount.incrementAndGet() }
 
     /** Spot, boxes and line go with the picture they were drawn on. */
-    private fun clearMarks() { spot = null; rois.clear(); line = null; zoom = 1f }
+    private fun clearMarks() { spots.clear(); lineAt = null; rois.clear(); line = null; zoom = 1f }
 
     /** Turn or mirror the picture, remembered for what is shown; locked while recording. */
     fun setOrientation(rotation: Int, mirror: Boolean) {
@@ -299,7 +306,7 @@ class Player(private val scope: CoroutineScope) {
     /** The picture as shown, with its marks, to the snapshot folder (PNG + one-frame .mgt). */
     fun snapshot() {
         val r = shown ?: return
-        val o = Overlay(spot, rois.toList(), line); val l = look
+        val o = overlay(); val l = look
         scope.launch {
             withContext(Dispatchers.IO) { runCatching { Export.snapshot(File(Settings.snapshotDir), r, l, o) } }
                 .onSuccess { notice = S.saved(it.path) }
@@ -317,15 +324,34 @@ class Player(private val scope: CoroutineScope) {
         }
     }
 
-    /** Every frame of the open recording's readouts (max, min, centre, spot, boxes) as CSV. */
+    /** Every frame of the open recording's readouts (max, min, centre, spots, boxes) as CSV. */
     fun exportSeriesCsv(to: File) {
         val src = file?.file ?: return
         if (exportProgress != null) return
-        val l = look; val sp = spot; val rs = rois.toList()
+        val l = look; val sp = spots.toList(); val rs = rois.toList()
         exportProgress = 0f
         scope.launch {
             withContext(Dispatchers.IO) {
                 runCatching { Export.seriesCsv(to, src, l, sp, rs) { v -> scope.launch { exportProgress = v } } }
+            }.onSuccess { notice = S.saved(to.path) }
+             .onFailure { error = S.saveFailed(it.message ?: it.javaClass.simpleName) }
+            exportProgress = null
+        }
+    }
+
+    /** The report of what is shown (Report), and it opened in the browser. */
+    fun saveReport(to: File) {
+        val r = shown ?: return
+        if (exportProgress != null) return
+        val o = overlay(); val l = look; val src = file?.file; val hist = history; val name = src?.name ?: live?.label ?: S.appName
+        val start = if (src != null) times.firstOrNull() ?: 0L else null
+        exportProgress = 0f
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val t = if (src != null) Report.trends(src, l, o) { v -> scope.launch { exportProgress = v } } else hist?.let { Report.trends(it, l, o) }
+                    Report.write(to, r, l, o, name, start?.let { r.tMs - it }, t)
+                }.onSuccess { if (System.getenv("LIBRETHERM_REPORT") == null) runCatching { java.awt.Desktop.getDesktop().browse(to.toURI()) } }
             }.onSuccess { notice = S.saved(to.path) }
              .onFailure { error = S.saveFailed(it.message ?: it.javaClass.simpleName) }
             exportProgress = null
@@ -496,6 +522,7 @@ class Player(private val scope: CoroutineScope) {
     /** The camera thread: every frame to the recording, the newest to the display. */
     private fun readLive(src: LiveSource) {
         var n = 0; var count = 0; var t0 = System.nanoTime(); val start = System.currentTimeMillis()
+        val hist = History(src.width, src.height, src.baseEmissivity).also { history = it }
         try {
             while (live === src && !Thread.currentThread().isInterrupted) {
                 val t = src.next(500)
@@ -510,6 +537,7 @@ class Player(private val scope: CoroutineScope) {
                             val k = w.frames; scope.launch { recFrames = k }
                         }
                     }
+                    hist.add(System.currentTimeMillis() - start, t)
                     liveFrames.value = LiveFrame(src, t, n++, System.currentTimeMillis() - start)
                     count++
                 }
@@ -535,7 +563,7 @@ class Player(private val scope: CoroutineScope) {
         liveFps = 0f; liveInfo = ""
         flatCapture = null; flatCapturing = false; flatField = null; flatNow = null; flatNote = null
         if (file == null) { shown = null; image = null }
-        liveFrames.value = null
+        liveFrames.value = null; history = null
         check(src !== live)
     }
 

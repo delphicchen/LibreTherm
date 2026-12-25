@@ -14,7 +14,7 @@ import java.util.Date
 import javax.imageio.ImageIO
 
 /** What the window shows on top of the picture, for a snapshot. */
-class Overlay(val spot: Pair<Int, Int>?, val rois: List<Roi>, val line: Line?)
+class Overlay(val spots: List<Pair<Int, Int>>, val rois: List<Roi>, val line: Line?, val values: Boolean = false)
 
 /** Snapshots (PNG + a one-frame .mgt) and CSV files. */
 object Export {
@@ -36,8 +36,9 @@ object Export {
         val (mxX, mxY) = centre(r.maxPos); ring(g, mxX, mxY, Color(0xFF5040)); label(g, mxX, mxY, TempUnit.num(r.max), r.pw)
         val (mnX, mnY) = centre(r.minPos); ring(g, mnX, mnY, Color(0x40A0FF)); label(g, mnX, mnY, TempUnit.num(r.min), r.pw)
         cross(g, r.pw / 2, r.ph / 2, Color.WHITE, 10)
-        o.spot?.let { (x, y) -> r.at(x, y)?.let { v ->
-            cross(g, px(x + 0.5f), py(y + 0.5f), Color(0xFFE040), 8); label(g, px(x + 0.5f), py(y + 0.5f), TempUnit.fmt(v, 2, space = true), r.pw)
+        o.spots.forEachIndexed { i, (x, y) -> r.at(x, y)?.let { v ->
+            val c = Color(Analysis.SPOT_COLOUR)
+            cross(g, px(x + 0.5f), py(y + 0.5f), c, 8); label(g, px(x + 0.5f), py(y + 0.5f), "S${i + 1} " + TempUnit.num(v), r.pw, c)
         } }
         o.rois.forEachIndexed { i, roi ->
             val c = Color(Analysis.ROI_COLOURS[i % Analysis.ROI_COLOURS.size])
@@ -54,6 +55,18 @@ object Export {
             g.stroke = BasicStroke(1.5f); g.color = Color.WHITE
             g.drawLine(px(l.ax), py(l.ay), px(l.bx), py(l.by))
             label(g, px(l.ax), py(l.ay), "A", r.pw); label(g, px(l.bx), py(l.by), "B", r.pw)
+        }
+        if (o.values) {
+            // bottom left, as in the window
+            val rows = Analysis.values(r, o); val m = g.fontMetrics; val pad = 6
+            val kw = rows.maxOf { m.stringWidth(it.name) }; val vw = rows.maxOf { m.stringWidth(it.text) }
+            val bh = rows.size * m.height + 2 * pad; val bw = kw + vw + 14 + 2 * pad; val y0 = r.ph - bh - 8
+            g.color = Color(0, 0, 0, 170); g.fillRect(8, y0, bw, bh)
+            rows.forEachIndexed { i, v ->
+                val y = y0 + pad + m.ascent + i * m.height
+                g.color = Color(v.rgb); g.drawString(v.name, 8 + pad, y)
+                g.color = Color.WHITE; g.drawString(v.text, 8 + pad + kw + 14 + vw - m.stringWidth(v.text), y)
+            }
         }
         // the colour bar
         val lut = Palettes.lut(look.palette, r.gamma)
@@ -104,19 +117,19 @@ object Export {
     fun frameCsv(file: File, r: Rendered) = file.writeText(Analysis.frameCsv(r.raw, r.w, r.h))
 
     /**
-     * Every frame of [src] as a CSV row (Analysis.seriesRow): max, min, centre, the spot and
+     * Every frame of [src] as a CSV row (Analysis.seriesRow): max, min, centre, the spots and
      * the boxes, after [look]'s emissivity. Opens its own reader, so the window plays on.
      */
-    fun seriesCsv(file: File, src: File, look: Look, spot: Pair<Int, Int>?, rois: List<Roi>, progress: (Float) -> Unit) {
+    fun seriesCsv(file: File, src: File, look: Look, spots: List<Pair<Int, Int>>, rois: List<Roi>, progress: (Float) -> Unit) {
         MgtFile(src).use { m ->
             file.bufferedWriter().use { out ->
-                out.write(Analysis.seriesHeader(spot, rois)); out.write("\n")
+                out.write(Analysis.seriesHeader(spots, rois)); out.write("\n")
                 for (i in 0 until m.frameCount) {
                     val fr = m.frame(i)
                     // the marks are on the picture as shown: the frames turned the same way
                     val t = Renderer.orient(Renderer.withEmissivity(fr.temps, m.emissivity, look), m.width, m.height, look)
                     val (ow, oh) = Renderer.orientedSize(m.width, m.height, look)
-                    out.write(Analysis.seriesRow(i, fr.tMs, t, ow, oh, spot, rois)); out.write("\n")
+                    out.write(Analysis.seriesRow(i, fr.tMs, t, ow, oh, spots, rois)); out.write("\n")
                     if (i % 50 == 0) progress(i / m.frameCount.toFloat())
                 }
             }

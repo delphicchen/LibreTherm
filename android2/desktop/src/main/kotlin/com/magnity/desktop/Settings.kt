@@ -145,6 +145,10 @@ object Settings {
         get() = p.getBoolean("window_max", false)
         set(v) = p.putBoolean("window_max", v)
 
+    /** The values box on the picture. */
+    var values: Boolean
+        get() = p.getBoolean("values", false)
+        set(v) = p.putBoolean("values", v)
     /** The analysis charts under the picture (histogram, profile). */
     var charts: Boolean
         get() = p.getBoolean("charts", false)

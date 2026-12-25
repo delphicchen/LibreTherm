@@ -18,14 +18,20 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
 - The **wheel** zooms the picture about the pointer, a right- or middle-drag moves it, **Ctrl+0**
   shows all of it; **F11** is full screen, **Esc** leaves it; **Ctrl+R** records a camera.
 - The picture shows max (red), min (blue) and the centre; the pointer reads the temperature
-  under it. **Tools**: *Spot* — a click pins a spot, a click on it again removes it; *Box* — a
+  under it. **Tools**: *Spot* — a click pins a spot
+  (S1, S2 … up to 8), a click on it again removes it; *Box* — a
   drag draws a box (up to 8, mean / max / min each; a click on one removes it); *Profile line*
-  — a drag draws the line A → B. **Charts** shows the frame's histogram and the profile under
-  the picture.
+  — a drag draws the line A → B and opens its chart; pointing at the chart marks the place on
+  the line. **Charts** shows the frame's histogram and the profile under the picture. **Values
+  on the picture** lists max, min, centre, spots and boxes there, in snapshots too.
+- **Save report…** (or **Ctrl+P**) writes one HTML file, and the picture as PNG beside it: the
+  picture with its marks, what and where each spot, box and the line read, how they compare,
+  and their trends over the recording (or since the camera was opened) with linear trend
+  lines. Any browser opens it, or prints it to PDF.
 - **Snapshot** (or **Ctrl+S**) saves the picture with its marks as PNG and the frame's
   temperatures as a one-frame `.mgt` (Pictures/LibreTherm unless **Snapshot folder…** picks
   another). **Export frame CSV** writes the frame's °C per pixel; **Export every frame's
-  readouts** writes, per frame of a recording, max, min, centre, the spot and each box.
+  readouts** writes, per frame of a recording, max, min, centre, each spot and each box.
 - **Emissivity**: off, the file's or the camera's own; on, a value (0.10–1.00) and the
   reflected (surroundings) temperature. It is converted on this computer (8–14 µm band
   radiance) — nothing is written to a camera — and applies to the picture, every readout,

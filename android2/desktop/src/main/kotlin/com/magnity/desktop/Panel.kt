@@ -127,8 +127,8 @@ private fun DisplayCard(p: Player) {
 private fun MeasureCard(p: Player) {
     val d = p.shown
     HintText(when (p.tool) { Tool.SPOT -> S.spotHint; Tool.ROI -> S.roiHint; Tool.LINE -> S.lineHint })
-    p.spot?.let { (x, y) ->
-        MarkRow(Color(0xFFFFE040), "${S.spot} " + (d?.at(x, y)?.let { TempUnit.fmt(it, 2, space = true) } ?: "")) { p.spot = null }
+    p.spots.forEachIndexed { i, (x, y) ->
+        MarkRow(SPOT, "S${i + 1} " + (d?.at(x, y)?.let { TempUnit.fmt(it, 2, space = true) } ?: "")) { p.spots.removeAt(i) }
     }
     p.rois.forEachIndexed { i, b ->
         val st = d?.let { Analysis.stats(it.raw, it.w, it.h, b) }
@@ -139,10 +139,14 @@ private fun MeasureCard(p: Player) {
         val prof = d?.let { Analysis.profile(it.raw, it.w, it.h, l) }
         MarkRow(Color.White, "A→B " + (prof?.let { "↑${TempUnit.num(it.max())} ↓${TempUnit.num(it.min())}" } ?: "")) { p.line = null }
     }
-    if (p.rois.isNotEmpty() || p.line != null || p.spot != null)
-        SettingsButton(S.clearAll) { p.rois.clear(); p.line = null; p.spot = null }
+    if (p.rois.isNotEmpty() || p.line != null || p.spots.isNotEmpty())
+        SettingsButton(S.clearAll) { p.rois.clear(); p.line = null; p.spots.clear() }
+    SettingsSwitch(S.valuesBox, p.values, { p.values = it; Settings.values = it }, info = S.valuesHint)
     SettingsSwitch(S.charts, p.charts, { p.charts = it })
     Emissivity(p)
+    SettingsItem(S.report, info = S.reportHint) {
+        SettingsButton(S.saveReport, enabled = d != null && p.exportProgress == null) { saveReport(p) }
+    }
     SettingsItem(S.exportTitle) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SettingsButton(S.exportFrame, enabled = d != null) { saveCsv(csvName(p, "frame${d?.index ?: 0}"))?.let(p::exportFrameCsv) }
