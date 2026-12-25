@@ -126,13 +126,13 @@ the phone's temperature recordings and shows thermal cameras live.
 
 </details>
 
-**Download** from [desktop-v0.3.14](https://github.com/delphicchen/LibreTherm/releases/tag/desktop-v0.3.14) — nothing to install, Java included:
+**Download** from [desktop-v0.3.15](https://github.com/delphicchen/LibreTherm/releases/tag/desktop-v0.3.15) — nothing to install, Java included:
 
-- **Windows 10 / 11 (x64)**: `LibreTherm-desktop-0.3.14-windows-x64.exe` — one file, double-click
+- **Windows 10 / 11 (x64)**: `LibreTherm-desktop-0.3.15-windows-x64.exe` — one file, double-click
   it. The first start unpacks it (about 85 MB, a few seconds) to `%LOCALAPPDATA%\LibreTherm`;
   later starts are quick. It is not code-signed yet, so SmartScreen may ask: **More info → Run
   anyway**. A portable `.zip` (a folder with `LibreTherm.exe`) is there too.
-- **Linux (x64)**: `LibreTherm-desktop-0.3.14-linux-amd64.deb` (Debian 12+ / Ubuntu 22.04+: `sudo apt install ./LibreTherm-desktop-0.3.14-linux-amd64.deb`, then LibreTherm is in the Graphics menu), or untar `LibreTherm-desktop-0.3.14-linux-x64.tar.gz` and run `LibreTherm/bin/LibreTherm`.
+- **Linux (x64)**: `LibreTherm-desktop-0.3.15-linux-amd64.deb` (Debian 12+ / Ubuntu 22.04+: `sudo apt install ./LibreTherm-desktop-0.3.15-linux-amd64.deb`, then LibreTherm is in the Graphics menu), or untar `LibreTherm-desktop-0.3.15-linux-x64.tar.gz` and run `LibreTherm/bin/LibreTherm`.
 
 **Next**: tests on real units (Tiny, HIK, Windows), visible-light fusion; Guide MobIR is not
 planned on the PC. Details and building:

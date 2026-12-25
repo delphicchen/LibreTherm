@@ -6,6 +6,8 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -56,7 +58,53 @@ struct Rt {
 };
 inline Rt& rt() { static Rt r; return r; }
 inline const char* const CPU_EP = "CPUExecutionProvider";
+inline const char* const VITIS_EP = "VitisAIExecutionProvider";
 inline const char* const CUDA_EP = "CUDAExecutionProvider";   // Linux: Cuda.kt's download
+
+#ifdef _WIN32
+/** The engine library [dll] by way of a directory junction in the user's own folders: AMD's
+ *  compiler opens its own library by the short (8.3) path, which Windows cuts off after
+ *  "WindowsApps\\" for a user who may not list that folder, and then ends the process
+ *  (github.com/amd/RyzenAI-SW/issues/413). A junction needs no rights. [dll] itself when it
+ *  can't be made. */
+inline std::wstring viaJunction(const std::wstring& dll, const std::string& name) {
+    const size_t cut = dll.find_last_of(L"\\/");
+    wchar_t base[MAX_PATH];
+    const DWORD bn = GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH);
+    if (cut == std::wstring::npos || bn == 0 || bn >= MAX_PATH) return dll;
+    const std::wstring target = dll.substr(0, cut);
+    std::wstring link = base;
+    for (const std::wstring& part : {std::wstring(L"\\LibreTherm"), std::wstring(L"\\winml"), L"\\ep-" + path(name)}) {
+        link += part;
+        CreateDirectoryW(link.c_str(), nullptr);        // there already: as good
+    }
+    // REPARSE_DATA_BUFFER for a mount point: header, four offsets and lengths, the two names
+    const std::wstring sub = L"\\??\\" + target;
+    const size_t names = (sub.size() + 1 + target.size() + 1) * sizeof(wchar_t);
+    std::vector<unsigned char> b(16 + names, 0);
+    auto u16 = [&](size_t at, size_t v) { b[at] = (unsigned char)v; b[at + 1] = (unsigned char)(v >> 8); };
+    u16(0, 0x0003); u16(2, 0xA000);                     // IO_REPARSE_TAG_MOUNT_POINT
+    u16(4, 8 + names);
+    u16(8, 0); u16(10, sub.size() * 2);
+    u16(12, (sub.size() + 1) * 2); u16(14, target.size() * 2);
+    memcpy(&b[16], sub.c_str(), sub.size() * 2);
+    memcpy(&b[16 + (sub.size() + 1) * 2], target.c_str(), target.size() * 2);
+    // set anew each time: an update of the engine comes in another folder
+    HANDLE f = CreateFileW(link.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                           FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    DWORD err = 0, got = 0;
+    if (f == INVALID_HANDLE_VALUE) err = GetLastError();
+    else {
+        if (!DeviceIoControl(f, 0x000900A4 /* FSCTL_SET_REPARSE_POINT */, b.data(), (DWORD)b.size(), nullptr, 0, &got, nullptr)) err = GetLastError();
+        CloseHandle(f);
+    }
+    const std::wstring there = link + dll.substr(cut);
+    if (!err && GetFileAttributesW(there.c_str()) == INVALID_FILE_ATTRIBUTES) err = GetLastError();
+    fprintf(stderr, "LOG\tengine folder link: %s (%lu)\n", err ? "not made" : "ok", (unsigned long)err);
+    fflush(stderr);
+    return err ? dll : there;
+}
+#endif
 
 /** A status' message (freed), empty when it is none. */
 inline std::string msg(OrtStatus* s) {
@@ -166,7 +214,9 @@ inline std::string ready(const std::string& name) {
         std::string p(n, '\0');
         hr = k.libPath(ep, n, &p[0], nullptr);
         if (FAILED(hr)) return hex("no library", hr);
-        const std::string e = msg(r.o->RegisterExecutionProviderLibrary(r.env, name.c_str(), path(p.c_str()).c_str()));
+        std::wstring dll = path(p.c_str());
+        if (name == VITIS_EP) dll = viaJunction(dll, name);
+        const std::string e = msg(r.o->RegisterExecutionProviderLibrary(r.env, name.c_str(), dll.c_str()));
         if (!e.empty()) return e;
     } else
 #endif

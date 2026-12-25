@@ -257,7 +257,8 @@ object WinMl {
             say("LOG", "${e.label}: devices " + kinds.joinToString().ifEmpty { "none" })
             if (e.kind !in kinds) continue
             say("ENGINE", e.ep, f.getOrNull(1).orEmpty())
-            var form = 0
+            // AMD's compiler leaves PRelu to the CPU (form 0), so it starts with the other one
+            var form = if (e.ep == "VitisAIExecutionProvider") 1 else 0
             for ((i, name) in ThermalSr.LIGHT_FIRST.withIndex()) {
                 val m = ThermalSr.model(name).getOrNull() ?: continue
                 say("STEP", "model", e.label, i + 1, ThermalSr.LIGHT_FIRST.size)
