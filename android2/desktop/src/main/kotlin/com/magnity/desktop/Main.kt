@@ -162,6 +162,7 @@ fun main(args: Array<String>) {
         /** The window, for the open dialog from a key press (the key handler is outside its scope). */
         val owner = remember { arrayOfNulls<Frame>(1) }
         val before = remember { arrayOf(WindowPlacement.Floating) }
+        val wasFull = remember { booleanArrayOf(false) }
         val icon = remember {
             val png = Thread.currentThread().contextClassLoader.getResourceAsStream("icon.png")!!.use { it.readBytes() }
             BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(png).toComposeImageBitmap())
@@ -195,8 +196,17 @@ fun main(args: Array<String>) {
             LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(960, 600) }
             // full screen and back to what the window was (maximised or not)
             LaunchedEffect(player.fullscreen) {
-                if (player.fullscreen) { before[0] = state.placement; state.placement = WindowPlacement.Fullscreen }
-                else if (state.placement == WindowPlacement.Fullscreen) state.placement = before[0]
+                if (player.fullscreen) {
+                    if (state.placement != WindowPlacement.Fullscreen) before[0] = state.placement
+                    state.placement = WindowPlacement.Fullscreen
+                    wasFull[0] = true
+                } else if (wasFull[0]) {
+                    wasFull[0] = false
+                    // by way of Floating: only that ends full screen, Maximized alone leaves the
+                    // window without its frame (#95)
+                    state.placement = WindowPlacement.Floating
+                    if (before[0] == WindowPlacement.Maximized) { delay(200); state.placement = WindowPlacement.Maximized }
+                }
             }
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = ACCENT, background = SHEET_BG, surface = SHEET_BG, onSurface = FG, onSurfaceVariant = DIM,
