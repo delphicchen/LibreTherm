@@ -49,6 +49,15 @@ object Settings {
     /** Thermal SR's timings on this machine (ThermalSr.cpuThreads, timedAuto): key → value. */
     fun srTimed(key: String): String? = p.node("sr_timed").get(prefKey(key), null)
     fun setSrTimed(key: String, v: String) = p.node("sr_timed").put(prefKey(key), v)
+    /** What the Windows ML setup found (WinMl): an engine's version, its models' times. */
+    fun accel(key: String): String? = p.node("accel").get(prefKey(key), null)
+    fun setAccel(key: String, v: String?) {
+        val n = p.node("accel")
+        if (v == null) n.remove(prefKey(key)) else n.put(prefKey(key), v)
+        runCatching { n.flush() }                // a crash may follow
+    }
+    fun forgetAccel(prefix: String) = p.node("accel").let { n -> n.keys().filter { it.startsWith(prefix) }.forEach(n::remove) }
+    fun clearAccel() = forgetAccel("")
     /** java.util.prefs keys: at most 80 characters, no '/'. */
     private fun prefKey(k: String) = k.replace('/', '_').let { if (it.length <= 72) it else it.take(56) + "#" + Integer.toHexString(it.hashCode()) }
 

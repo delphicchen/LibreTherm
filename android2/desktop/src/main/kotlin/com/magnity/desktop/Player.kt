@@ -99,6 +99,25 @@ class Player(private val scope: CoroutineScope) {
     var srGpus by mutableStateOf<List<ThermalSr.Gpu>?>(null); private set
     init { scope.launch { srGpus = withContext(Dispatchers.IO) { ThermalSr.gpus } } }
 
+    /** Setting up AMD's NPU / NVIDIA's engine (WinMl.Setup): where it stands; null: not asked for. */
+    var accel by mutableStateOf<WinMl.Setup.State?>(null); private set
+    private var accelRun: WinMl.Setup? = null
+    fun startAccel() {
+        val (w, h) = shown?.let { it.w to it.h } ?: (256 to 192)
+        accelRun = WinMl.Setup(w, h) { s ->
+            scope.launch {
+                accel = s
+                if (s.done) {
+                    accelRun = null
+                    srGpus = withContext(Dispatchers.IO) { ThermalSr.gpus }
+                    if (s.device != null && s.ms < s.otherMs) look = look.copy(srGpu = ThermalSr.AUTO)   // which now takes it
+                    else if (look.srGpu >= WinMl.FIRST && srGpus.orEmpty().none { it.index == look.srGpu }) look = look.copy(srGpu = ThermalSr.AUTO)
+                }
+            }
+        }.also { accel = WinMl.Setup.State("install"); it.start() }
+    }
+    fun cancelAccel() { accelRun?.cancel() }
+
     private class LiveFrame(val src: LiveSource, val t: FloatArray, val n: Int, val tMs: Long)
     private val liveFrames = MutableStateFlow<LiveFrame?>(null)
     @Volatile private var liveThread: Thread? = null
@@ -136,7 +155,8 @@ class Player(private val scope: CoroutineScope) {
         // both collectors run on the render thread itself, not the UI thread (see presentThread)
         scope.launch(renderThread) {
             var last = -2
-            snapshotFlow { Triple(file, index, look) }.conflate().collect { (f, i, l) ->
+            snapshotFlow { Triple(file, index, look) to srGpus }.conflate().collect { (at, _) ->
+                val (f, i, l) = at
                 if (f == null) { shown = null; image = null; return@collect }
                 val r = withContext(renderThread) {
                     runCatching { renderer.render(f, i, l).let { it to toImage(it.argb, it.pw, it.ph) } }

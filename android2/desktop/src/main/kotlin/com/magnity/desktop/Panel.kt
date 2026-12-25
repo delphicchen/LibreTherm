@@ -192,6 +192,7 @@ private fun QualityCard(p: Player) {
         PickRow(S.srDevice, look.srGpu,
                 listOf(ThermalSr.AUTO to S.srAuto) + p.srGpus.orEmpty().map { it.index to "${it.name} (${S.srKind(it.kind)})" } +
                     listOf(ThermalSr.CPU to S.srCpu)) { p.look = look.copy(srGpu = it) }
+        AccelSetup(p)
         if (ThermalSr.timing) HintText(S.srTiming, AMBER)
         else d?.srNote?.takeIf { it.isNotEmpty() }?.let { HintText(srLabel(it)) }
     }
@@ -209,6 +210,23 @@ private fun QualityCard(p: Player) {
         }
         p.flatNote?.let { HintText(it, AMBER) }
     }
+}
+
+/** Windows: AMD's NPU and NVIDIA's engine, set up when asked (WinMl), for the picture's size. */
+@Composable
+private fun AccelSetup(p: Player) {
+    if (!WinMl.offered) return
+    val s = p.accel
+    val d = p.shown
+    if (s != null && !s.done) {
+        HintText(S.accelStep(s), AMBER)
+        SettingsButton(S.accelStop, Modifier.fillMaxWidth()) { p.cancelAccel() }
+        return
+    }
+    SettingsButton(S.accelSetup(d?.w ?: 256, d?.h ?: 192), Modifier.fillMaxWidth()) { p.startAccel() }
+    if (s == null) HintText(S.accelHint) else S.accelEnd(s)?.let { HintText(it, if (s.device != null) DIM else AMBER) }
+    if (d != null && p.look.srGpu >= WinMl.FIRST && ThermalSr.MODELS.keys.none { WinMl.passed(p.look.srGpu, it, d.w, d.h) != null })
+        HintText(S.accelOtherSize(d.w, d.h), AMBER)
 }
 
 @Composable

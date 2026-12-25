@@ -101,6 +101,15 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   (within 16 of 255). `--sr-check` prints that comparison, `--sr-bench` the times;
   `LIBRETHERM_OPENVINO=<folder>` points at the libraries, `=off` does without. Linux needs Intel's
   OpenCL driver (`intel-opencl-icd`); an NPU needs its driver (Windows 11). No NPU has been tried.
+- **Windows ML** (`WinMl.kt`, `native/sr/wml_net.h`): AMD's Ryzen AI 300+ NPUs (VitisAI) and
+  NVIDIA's RTX 30+ GPUs (TensorRT), Windows 11 24H2 and later. ONNX Runtime and the engine
+  catalogue (`native/sr/fetch_winml.sh`, 22 MB) are a `winml` folder in the Windows package; the
+  maker's engine is a download of Windows' own, made only when the user presses *Set up*. That
+  runs in a process of its own (`--accel-setup <w> <h>`, by hand too; its lines are kept in
+  `%LOCALAPPDATA%\LibreTherm\winml\setup.log`): each model is written as ONNX, compiled,
+  compared with the CPU's picture and timed, and only what passed is used in the app.
+  `LIBRETHERM_ORT=<libonnxruntime.so / onnxruntime.dll>` tests all of it on ONNX Runtime's CPU.
+  Not yet run on such hardware. Ryzen 7040 / 8040 NPUs need int8 models and are refused.
 - **Frame interpolation ×2**: the phone's (`app/src/main/cpp/frame_interp.cpp`, in the SR
   library) on its own thread, so the next frame's SR runs meanwhile: an in-between picture of
   the last two frames rendered (frames SR had to skip don't matter), the real one half the time

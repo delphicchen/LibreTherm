@@ -11,7 +11,7 @@ plugins {
 }
 
 group = "io.github.delphicchen.openthermal"
-version = "0.3.11"
+version = "0.3.12"
 
 /** The phone app's sources: only the platform-free pipeline files below are compiled here. */
 val phoneSrc = "../app/src/main/java"
@@ -112,6 +112,7 @@ compose.desktop {
  *  in Docker; both ride in the jar under /native/<os>-x64/, so either OS's build has both. */
 val nativeOut = layout.buildDirectory.dir("native-res/native")
 fun nativeTask(os: String, jdk: () -> String?) = tasks.register<Exec>("native${os.replaceFirstChar { it.uppercase() }}") {
+    dependsOn("winMlFetch")
     inputs.files(fileTree("native") { exclude("*/third_party/**", "*/build*/**") })
     inputs.files("../app/src/main/cpp/sr_core.h", "../app/src/main/cpp/v8_align.h", "../app/src/main/cpp/row_pool.h",
                  "../app/src/main/cpp/frame_interp.cpp")
@@ -121,6 +122,13 @@ fun nativeTask(os: String, jdk: () -> String?) = tasks.register<Exec>("native${o
     argumentProviders.add(CommandLineArgumentProvider {
         listOf("native/build.sh", os, jdk() ?: "", nativeOut.get().asFile.path)
     })
+}
+/** Windows ML's run time and headers (WinMl.kt): the headers for both systems' builds, the DLLs
+ *  beside the jars of the Windows package. */
+val winMlDir = file("native/sr/third_party/winml")
+val winMlFetch = tasks.register<Exec>("winMlFetch") {
+    onlyIf { !File(winMlDir, "bin/onnxruntime.dll").isFile || !File(winMlDir, "include/onnxruntime_c_api.h").isFile }
+    commandLine("sh", "native/sr/fetch_winml.sh")
 }
 val nativeLinux = nativeTask("linux") { jdkLinux }
 val nativeWindows = nativeTask("windows") { jdkWindows }
@@ -161,6 +169,8 @@ val appLegal = tasks.register<Sync>("appLegal") {
     from("../THIRD_PARTY_NOTICES.md")
     dependsOn("openVinoFetch")
     from("native/sr/third_party/openvino/licenses") { rename { "openvino-$it" } }
+    dependsOn("winMlFetch")
+    from("native/sr/third_party/winml/licenses") { rename { "windows-ml-$it" } }
     into(layout.buildDirectory.dir("app-res/common/legal"))
 }
 /** OpenVINO's libraries (OpenVino.kt), one OS's in each package: Linux's among the app
@@ -257,12 +267,13 @@ fun CopySpec.windowsApp() {
         from(tasks.jar)
         from(windowsRuntime)
         into("openvino") { from("native/sr/third_party/openvino/windows") }
+        into("winml") { from("native/sr/third_party/winml/bin") }
     }
 }
 
 /** The folder layout: LibreTherm\LibreTherm.exe next to runtime\ and lib\. */
 tasks.register<Zip>("windowsDist") {
-    dependsOn(windowsJre, tasks.jar, windowsLauncher, openVinoFetch)
+    dependsOn(windowsJre, tasks.jar, windowsLauncher, openVinoFetch, winMlFetch)
     doFirst { require(jdkLinux != null && jdkWindows != null) { "pass -PjdkLinux=… -PjdkWindows=…" } }
     into("LibreTherm") {
         windowsApp()
@@ -274,7 +285,7 @@ tasks.register<Zip>("windowsDist") {
 
 /** The single-file layout's payload: the app folder as a zip, the same bytes for the same content. */
 val windowsPayload = tasks.register<Zip>("windowsPayload") {
-    dependsOn(windowsJre, tasks.jar, openVinoFetch)
+    dependsOn(windowsJre, tasks.jar, openVinoFetch, winMlFetch)
     windowsApp()
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
