@@ -48,6 +48,19 @@ object WinMl {
     /** Whether setting it up can be offered here. */
     val offered: Boolean get() = testLib != null || dir != null || Cuda.possible
 
+    /** A processor with AMD's NPU the engine takes. */
+    private val ryzenAi: Boolean by lazy {
+        NativeFiles.windows && runCatching {
+            val p = ProcessBuilder("reg", "query", "HKLM\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "/v", "ProcessorNameString")
+                .redirectErrorStream(true).start()
+            "Ryzen AI" in p.inputStream.bufferedReader().readText()
+        }.getOrDefault(false)
+    }
+
+    /** [offered], and this computer has what the engines are for. Not on the UI thread. */
+    fun fits(gpus: List<ThermalSr.Gpu>): Boolean =
+        testLib != null || Cuda.possible || (dir != null && (gpus.any { it.index >= FIRST || SrDevices.rtx(it.name) } || ryzenAi))
+
     /** Opens the libraries, once; null when done, else why not. */
     private val opened: String? by lazy {
         val t = testLib; val d = dir

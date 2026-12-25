@@ -97,7 +97,14 @@ class Player(private val scope: CoroutineScope) {
     var cameraNote by mutableStateOf<String?>(null); private set
     /** Thermal SR's Vulkan devices, probed once in the background; null until then. */
     var srGpus by mutableStateOf<List<ThermalSr.Gpu>?>(null); private set
-    init { scope.launch { srGpus = withContext(Dispatchers.IO) { ThermalSr.gpus } } }
+    /** Whether setting up a maker's engine makes sense on this computer ([WinMl.fits]). */
+    var accelFits by mutableStateOf(false); private set
+    init {
+        scope.launch {
+            srGpus = withContext(Dispatchers.IO) { ThermalSr.gpus }
+            accelFits = withContext(Dispatchers.IO) { WinMl.fits(srGpus.orEmpty()) }
+        }
+    }
 
     /** Setting up AMD's NPU / NVIDIA's engine (WinMl.Setup): where it stands; null: not asked for. */
     var accel by mutableStateOf<WinMl.Setup.State?>(null); private set
