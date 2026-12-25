@@ -343,7 +343,7 @@ private fun PaletteMenu(p: Player, few: Boolean) {
     }
 }
 
-/** Right under the picture: max, min, centre, the pinned spot, the pointer, each box — on as
+/** Right under the picture: max, min, centre, the pinned spots, the pointer, each box — on as
  *  many lines as they need. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -356,7 +356,7 @@ private fun ReadoutBar(p: Player) {
         ReadoutChip(S.max, d.max, Color(0xFFFF5040))
         ReadoutChip(S.min, d.min, Color(0xFF40A0FF))
         ReadoutChip(S.center, d.center(), Color.White)
-        p.spot?.let { (x, y) -> ReadoutChip(S.spot, d.at(x, y), Color(0xFFFFE040)) }
+        p.spots.forEachIndexed { i, (x, y) -> ReadoutChip("S${i + 1}", d.at(x, y), SPOT) }
         p.rois.forEachIndexed { i, b ->
             val st = Analysis.stats(d.raw, d.w, d.h, b)
             ReadoutChip("R${i + 1} ${S.mean}", st.mean, Color(Analysis.ROI_COLOURS[i % Analysis.ROI_COLOURS.size] or (0xFF shl 24)))
@@ -482,7 +482,8 @@ private fun Picture(p: Player) {
                 when (p.tool) {
                     Tool.SPOT -> {
                         val s = sensorAt(pos) ?: return@onPointerEvent
-                        p.spot = if (p.spot != null && near(p.spot!!, s)) null else s
+                        val old = p.spots.indexOfFirst { near(it, s) }
+                        if (old >= 0) p.spots.removeAt(old) else if (p.spots.size < Analysis.MAX_SPOTS) p.spots.add(s)
                     }
                     Tool.ROI, Tool.LINE -> if (sensorAt(pos) != null) { dragA = sensorF(pos); dragB = dragA }
                 }
@@ -504,7 +505,7 @@ private fun Picture(p: Player) {
                     }
                     Tool.LINE -> {
                         val l = Line(a.x, a.y, b.x, b.y)
-                        if (l.length >= 2f) p.line = l
+                        if (l.length >= 2f) { p.line = l; p.charts = true }     // its chart with it
                     }
                     Tool.SPOT -> {}
                 }
@@ -523,12 +524,12 @@ private fun Picture(p: Player) {
                   filterQuality = if (p.look.smooth) FilterQuality.Low else FilterQuality.None)
         fun pos(x: Int, y: Int) = Offset(rect.left + (x + 0.5f) / d.w * rect.width, rect.top + (y + 0.5f) / d.h * rect.height)
         labels.keep(pos(d.maxPos % d.w, d.maxPos / d.w)); labels.keep(pos(d.minPos % d.w, d.minPos / d.w))
-        p.spot?.let { (x, y) -> labels.keep(pos(x, y)) }
+        p.spots.forEach { (x, y) -> labels.keep(pos(x, y)) }
         marker(pos(d.maxPos % d.w, d.maxPos / d.w), Color(0xFFFF5040), TempUnit.num(d.max), labels)
         marker(pos(d.minPos % d.w, d.minPos / d.w), Color(0xFF40A0FF), TempUnit.num(d.min), labels)
         cross(Offset(rect.center.x, rect.center.y), Color.White, 10f)
-        p.spot?.let { (x, y) ->
-            d.at(x, y)?.let { v -> cross(pos(x, y), Color(0xFFFFE040), 8f); labels.put(this, pos(x, y), TempUnit.fmt(v, 2, space = true)) }
+        p.spots.forEachIndexed { i, (x, y) ->
+            d.at(x, y)?.let { v -> cross(pos(x, y), SPOT, 8f); labels.put(this, pos(x, y), "S${i + 1} " + TempUnit.num(v), SPOT) }
         }
         fun at(x: Float, y: Float) = Offset(rect.left + x / d.w * rect.width, rect.top + y / d.h * rect.height)
         p.rois.forEachIndexed { i, b ->
@@ -543,6 +544,11 @@ private fun Picture(p: Player) {
             val a = at(l.ax, l.ay); val b = at(l.bx, l.by)
             drawLine(Color.Black, a, b, 3.5f); drawLine(Color.White, a, b, 1.5f)
             labels.put(this, a, "A"); labels.put(this, b, "B")
+            // the point under the pointer in the line's chart
+            p.lineAt?.let { t ->
+                val c = Offset(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
+                drawCircle(Color.Black, 6.5f, c); drawCircle(LINE_AT, 5f, c)
+            }
         }
         val da = dragA; val db = dragB
         if (da != null && db != null) {
@@ -553,10 +559,11 @@ private fun Picture(p: Player) {
             else drawLine(Color.White, a, b, 1.5f, pathEffect = dash)
         }
         p.hover?.let { (x, y) ->
-            if (p.spot != p.hover) d.at(x, y)?.let { v -> labels.put(this, pos(x, y), TempUnit.fmt(v, 2, space = true)) }
+            if (p.hover !in p.spots) d.at(x, y)?.let { v -> labels.put(this, pos(x, y), TempUnit.fmt(v, 2, space = true)) }
         }
         }
         colourBar(tm, seen, d.lo, d.hi, Palettes.lut(p.look.palette, d.gamma))
+        if (p.values) valuesBox(tm, seen, Analysis.values(d, Overlay(p.spots, p.rois, p.line)))
     }
     if (p.zoom > 1f) Box(Modifier.align(Alignment.TopStart).padding(10.dp)) {
         BarButton(S.zoomHint, text = "%.1f× ✕".format(p.zoom), key = "Ctrl+0") { p.zoom = 1f }
@@ -606,6 +613,20 @@ private fun DrawScope.marker(c: Offset, col: Color, text: String, labels: Labels
     labels.put(this, c, text)
 }
 
+/** The values box, at the picture's bottom left. */
+private fun DrawScope.valuesBox(tm: TextMeasurer, pic: Rect, rows: List<Analysis.Value>) {
+    val names = rows.map { tm.measure(it.name, labelStyle.copy(color = Color(it.rgb or (0xFF shl 24)))) }
+    val texts = rows.map { tm.measure(it.text, labelStyle) }
+    val kw = names.maxOf { it.size.width }; val vw = texts.maxOf { it.size.width }; val lh = names.maxOf { it.size.height } + 1f
+    val box = Size(kw + vw + 26f, rows.size * lh + 10f)
+    val at = Offset(pic.left + 8f, pic.bottom - box.height - 8f)
+    drawRoundRect(Color(0xAA000000), at, box, androidx.compose.ui.geometry.CornerRadius(4f))
+    for (i in rows.indices) {
+        drawText(names[i], topLeft = Offset(at.x + 6f, at.y + 5f + i * lh))
+        drawText(texts[i], topLeft = Offset(at.x + box.width - 6f - texts[i].size.width, at.y + 5f + i * lh))
+    }
+}
+
 private fun DrawScope.colourBar(tm: TextMeasurer, pic: Rect, lo: Float, hi: Float, lut: IntArray) {
     val x = pic.right + BAR_GAP
     val top = pic.top; val h = pic.height
@@ -646,6 +667,8 @@ private fun Transport(p: Player) {
     }
 }
 
+internal val SPOT = Color(Analysis.SPOT_COLOUR or (0xFF shl 24))
+private val LINE_AT = Color(0xFFFF7A1A)
 private val SPEEDS = listOf(0.25f, 0.5f, 1f, 2f, 4f)
 
 /** In place of the transport while a camera is shown: what the camera sends and what is
@@ -695,13 +718,21 @@ internal fun csvName(p: Player, what: String): String =
     (p.file?.file?.nameWithoutExtension ?: "LibreTherm_" + SimpleDateFormat("yyyyMMdd_HHmmss").format(Date())) + "_$what.csv"
 
 /** The system's save dialog for a CSV, starting in the last folder. */
-internal fun saveCsv(name: String): java.io.File? {
-    val d = java.awt.FileDialog(null as java.awt.Frame?, S.exportTitle, java.awt.FileDialog.SAVE)
+internal fun saveCsv(name: String): java.io.File? = saveAs(name, S.exportTitle, ".csv")
+
+/** "Save report": asks where, then writes and opens it. */
+internal fun saveReport(p: Player) {
+    if (p.shown == null) return
+    saveAs(csvName(p, "report").removeSuffix(".csv") + ".html", S.saveReport, ".html")?.let(p::saveReport)
+}
+
+private fun saveAs(name: String, title: String, ext: String): java.io.File? {
+    val d = java.awt.FileDialog(null as java.awt.Frame?, title, java.awt.FileDialog.SAVE)
     Settings.lastDir?.let { d.directory = it }
     d.file = name
     d.isVisible = true
     val f = d.file ?: return null
-    return java.io.File(d.directory, if (f.endsWith(".csv", true)) f else "$f.csv")
+    return java.io.File(d.directory, if (f.endsWith(ext, true)) f else f + ext)
 }
 
 /** A folder (Swing's chooser: AWT's can't pick folders on Windows). */
@@ -712,7 +743,10 @@ internal fun chooseFolder(title: String, start: String): java.io.File? {
     return if (c.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) c.selectedFile else null
 }
 
+private const val PROFILE_LEFT = 44f       // the profile chart's axis labels
+
 /** Under the picture: the frame's histogram (coloured as drawn) and the profile along A → B. */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun Charts(p: Player) {
     val d = p.shown ?: return
@@ -749,13 +783,19 @@ private fun Charts(p: Player) {
             drawText(hiT, topLeft = Offset(size.width - hiT.size.width, bottom + 1f))
         }
         Spacer(Modifier.width(12.dp))
-        Canvas(Modifier.weight(1f).fillMaxHeight()) {
+        var chartW by remember { mutableStateOf(0) }
+        Canvas(Modifier.weight(1f).fillMaxHeight().onSizeChanged { chartW = it.width }
+                .onPointerEvent(PointerEventType.Move) {
+                    val t = (it.changes.first().position.x - PROFILE_LEFT) / (chartW - PROFILE_LEFT).coerceAtLeast(1f)
+                    p.lineAt = if (p.line != null && t in 0f..1f) t else null
+                }
+                .onPointerEvent(PointerEventType.Exit) { p.lineAt = null }) {
             drawText(tm.measure(S.profile, small), topLeft = Offset(0f, 0f))
             val l = p.line
             if (l == null) { drawText(tm.measure(S.noLine, small), topLeft = Offset(0f, size.height / 2)); return@Canvas }
             val v = Analysis.profile(d.raw, d.w, d.h, l)
             val mn = v.min(); val mx = maxOf(v.max(), mn + 0.1f)
-            val left = 44f; val top = 16f; val bottom = size.height - 16f
+            val left = PROFILE_LEFT; val top = 16f; val bottom = size.height - 16f
             val ww = size.width - left; val hh = bottom - top
             drawRect(Color.DarkGray, Offset(left, top), Size(ww, hh), style = Stroke(1f))
             var prev: Offset? = null
@@ -763,6 +803,14 @@ private fun Charts(p: Player) {
                 val pt = Offset(left + i * ww / (v.size - 1), bottom - (v[i] - mn) / (mx - mn) * hh)
                 prev?.let { drawLine(Color.White, it, pt, 1.5f) }
                 prev = pt
+            }
+            p.lineAt?.let { t ->
+                val i = Math.round(t * (v.size - 1)).coerceIn(0, v.size - 1)
+                val pt = Offset(left + i * ww / (v.size - 1), bottom - (v[i] - mn) / (mx - mn) * hh)
+                drawLine(DIM, Offset(pt.x, top), Offset(pt.x, bottom), 1f)
+                drawCircle(LINE_AT, 4.5f, pt)
+                val m = tm.measure(TempUnit.fmt(v[i], 2, space = true), small.copy(color = Color.White))
+                drawText(m, topLeft = Offset((size.width - m.size.width) , 0f))
             }
             drawText(tm.measure(TempUnit.num(mx), small), topLeft = Offset(0f, top))
             drawText(tm.measure(TempUnit.num(mn), small), topLeft = Offset(0f, bottom - 14f))

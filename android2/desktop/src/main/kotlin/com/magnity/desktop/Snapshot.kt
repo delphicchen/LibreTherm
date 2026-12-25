@@ -64,15 +64,18 @@ object Snapshot {
             // on the picture as shown (turned by LIBRETHERM_ROT / _MIRROR)
             val box = Roi(r0.w / 4, r0.h / 4, r0.w / 2, r0.h / 2)
             val line = Line(2f, r0.h / 2f, r0.w - 2f, r0.h / 2f)
-            val spot = r0.w / 2 to r0.h / 3
+            val spots = listOf(r0.w / 2 to r0.h / 3, r0.w / 3 to r0.h * 2 / 3)
+            val marks = Overlay(spots, listOf(box), line, values = true)
             val st = Analysis.stats(r0.raw, r0.w, r0.h, box)
             val prof = Analysis.profile(r0.raw, r0.w, r0.h, line)
             println("frame 0: ε %.2f (file %.2f) · max %.2f min %.2f · box mean %.2f max %.2f min %.2f · profile %d pts %.2f…%.2f · %s"
                 .format(r0.emissivity, f.emissivity, r0.max, r0.min, st.mean, st.max, st.min, prof.size, prof.min(), prof.max(), r0.srNote))
-            val png = Export.snapshot(dir, r0, look, Overlay(spot, listOf(box), line))
+            val png = Export.snapshot(dir, r0, look, marks)
             println("snapshot ${png.name} (${png.length()} B) + .mgt")
             Export.frameCsv(File(dir, "frame0.csv"), r0)
-            Export.seriesCsv(File(dir, "series.csv"), f.file, look, spot, listOf(box)) {}
+            Export.seriesCsv(File(dir, "series.csv"), f.file, look, spots, listOf(box)) {}
+            Report.write(File(dir, "report.html"), r0, look, marks, f.file.name, 0L, Report.trends(f.file, look, marks))
+            println("report: ${File(dir, "report.html").length()} B")
             println("csv: frame0 ${File(dir, "frame0.csv").readLines().size} lines, series ${File(dir, "series.csv").readLines().size} lines")
             if (f.frameCount > 1) {
                 val r1 = rn.render(f, 1, look)

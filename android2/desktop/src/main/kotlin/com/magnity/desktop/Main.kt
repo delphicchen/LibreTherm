@@ -122,10 +122,13 @@ fun main(args: Array<String>) {
                 val r = player.shown!!
                 player.rois.add(Roi(r.w / 4, r.h / 4, r.w / 2, r.h / 2))
                 player.line = Line(2f, r.h / 2f, r.w - 2f, r.h / 2f)
-                player.spot = r.w / 2 to r.h / 3
+                player.spots.add(r.w / 2 to r.h / 3); player.spots.add(r.w / 3 to r.h * 2 / 3)
+                player.values = true; player.lineAt = 0.35f
                 player.tool = Tool.ROI
                 player.charts = true
             }
+            // LIBRETHERM_REPORT=<file.html>: the report saved after some seconds (tests)
+            System.getenv("LIBRETHERM_REPORT")?.let { delay(8000); player.saveReport(File(it)) }
             // LIBRETHERM_ZOOM=<z>: the picture enlarged; LIBRETHERM_FULLSCREEN=1 (screenshots)
             System.getenv("LIBRETHERM_ZOOM")?.toFloatOrNull()?.let { delay(1500); player.zoom = it }
             if (System.getenv("LIBRETHERM_FULLSCREEN") != null) player.fullscreen = true
@@ -179,6 +182,7 @@ fun main(args: Array<String>) {
                 when {
                     e.key == Key.O && e.isCtrlPressed -> { chooseFile(owner[0])?.let(player::open); true }
                     e.key == Key.S && e.isCtrlPressed -> { player.snapshot(); true }
+                    e.key == Key.P && e.isCtrlPressed -> { saveReport(player); true }
                     e.key == Key.R && e.isCtrlPressed -> { player.toggleRecording(); true }
                     e.key == Key.Zero && e.isCtrlPressed -> { player.zoom = 1f; true }
                     e.key == Key.F11 -> { player.fullscreen = !player.fullscreen; true }

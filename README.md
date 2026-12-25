@@ -118,7 +118,8 @@ the phone's temperature recordings and shows thermal cameras live.
 | 🌡️ **Read any point** | Max / min / centre markers, the temperature under the pointer, a click pins a spot; the readouts sit right under the picture — always from the recorded temperatures. |
 | 📷 **Live cameras** | InfiRay Tiny1C / Tiny1B / Tiny2C through the system's own camera driver (nothing to install); the MAG160 through its factory SDK run in an emulator (you supply the SDK file — LibreTherm does not ship it); the HIK 4117 with the phone's own protocol code. Recorded to `.mgt`. **Tiny and HIK not yet tested on real units.** |
 | 🧠 **Thermal SR on the GPU** | The phone's super-resolution models (v6 lite / v6 medium / v8c light / the full v8c) on Intel / AMD / NVIDIA through Vulkan, on Intel GPUs and NPUs through OpenVINO (several times faster), on AMD Ryzen AI 300+ NPUs and NVIDIA RTX 30+ through Windows ML (experimental, Windows 11 24H2, set up with a button), on NVIDIA GTX 16 / RTX 20+ through CUDA on Linux (an optional 1.2 GB download, by a button), or on the CPU; **Auto** times this computer once and takes the sharpest model that keeps up with the camera, on the faster device. Frame interpolation ×2 runs on its own thread and doubles the pictures shown. |
-| 📐 **Analysis** | Spot, up to 8 boxes (mean / max / min), a profile line with its curve, the histogram; snapshot (PNG + one-frame `.mgt`, Ctrl+S); CSV of a frame's temperatures or of every frame's readouts. |
+| 📐 **Analysis** | Up to 8 spots and 8 boxes (mean / max / min), a profile line with its curve, the histogram; snapshot (PNG + one-frame `.mgt`, Ctrl+S); CSV of a frame's temperatures or of every frame's readouts. |
+| 📄 **Report** | One HTML file (Ctrl+P): the picture with its marks, spot / box / line analysis, how they compare, trends over time with trend lines; print it for a PDF. |
 | 🎯 **Emissivity** | Set ε and the reflected temperature; converted on the PC (8–14 µm band radiance), nothing written to the camera. |
 | 🌡️ **°C or °F** | Pick the unit in Settings; exported CSVs and recordings stay in °C. |
 | 🌐 **Layout** | The common controls in a toolbar; the side panel has folding cards (Display / Measure / Quality / Settings) and hides; wheel zoom, full screen (F11), drag and drop; the picture follows the window (kept in proportion or stretched); English, 繁體中文, 简体中文 or the system's language. |
@@ -126,13 +127,13 @@ the phone's temperature recordings and shows thermal cameras live.
 
 </details>
 
-**Download** from [desktop-v0.3.15](https://github.com/delphicchen/LibreTherm/releases/tag/desktop-v0.3.15) — nothing to install, Java included:
+**Download** from [desktop-v0.3.16](https://github.com/delphicchen/LibreTherm/releases/tag/desktop-v0.3.16) — nothing to install, Java included:
 
-- **Windows 10 / 11 (x64)**: `LibreTherm-desktop-0.3.15-windows-x64.exe` — one file, double-click
+- **Windows 10 / 11 (x64)**: `LibreTherm-desktop-0.3.16-windows-x64.exe` — one file, double-click
   it. The first start unpacks it (about 85 MB, a few seconds) to `%LOCALAPPDATA%\LibreTherm`;
   later starts are quick. It is not code-signed yet, so SmartScreen may ask: **More info → Run
   anyway**. A portable `.zip` (a folder with `LibreTherm.exe`) is there too.
-- **Linux (x64)**: `LibreTherm-desktop-0.3.15-linux-amd64.deb` (Debian 12+ / Ubuntu 22.04+: `sudo apt install ./LibreTherm-desktop-0.3.15-linux-amd64.deb`, then LibreTherm is in the Graphics menu), or untar `LibreTherm-desktop-0.3.15-linux-x64.tar.gz` and run `LibreTherm/bin/LibreTherm`.
+- **Linux (x64)**: `LibreTherm-desktop-0.3.16-linux-amd64.deb` (Debian 12+ / Ubuntu 22.04+: `sudo apt install ./LibreTherm-desktop-0.3.16-linux-amd64.deb`, then LibreTherm is in the Graphics menu), or untar `LibreTherm-desktop-0.3.16-linux-x64.tar.gz` and run `LibreTherm/bin/LibreTherm`.
 
 **Next**: tests on real units (Tiny, HIK, Windows), visible-light fusion; Guide MobIR is not
 planned on the PC. Details and building:

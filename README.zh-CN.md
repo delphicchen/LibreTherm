@@ -110,7 +110,8 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
 | 🌡️ **任意点读温度** | 最高 / 最低 / 中心标记，光标所在点的温度，点一下固定测点；读数栏就在画面正下方——读数一律来自原始温度。 |
 | 📷 **实时画面** | InfiRay Tiny1C / Tiny1B / Tiny2C 走系统自带的摄像头驱动（不用装驱动）；MAG160 用模拟器运行原厂 SDK（SDK 文件要自备，LibreTherm 不附带）；HIK 4117 沿用手机版协议。都可以录成 `.mgt`。**Tiny 和 HIK 还没在实机上测过。** |
 | 🧠 **GPU 超分辨率** | 手机版的超分辨率模型（v6 轻量 / v6 中型 / v8c 精简 / 完整 v8c），通过 Vulkan 运行在 Intel / AMD / NVIDIA 显卡，Intel 集显和 NPU 另用 OpenVINO（快好几倍），AMD Ryzen AI 300 以后的 NPU 和 NVIDIA RTX 30 以后的显卡可用 Windows ML（实验性，需 Windows 11 24H2，按一次按钮设置），Linux 上的 NVIDIA GTX 16／RTX 20 以后可另外下载 CUDA（1.2 GB，按一次按钮），或运行在 CPU；「自动」会先测这台电脑的速度，挑跟得上相机帧率的最清晰模型和最快的设备。补帧 ×2 在自己的线程上运行，显示帧率加倍。 |
-| 📐 **分析工具** | 测点、最多 8 个框（平均 / 最高 / 最低）、剖面线和曲线、直方图；拍照（PNG + 单帧 `.mgt`，Ctrl+S）；导出单帧温度或整段录像读数的 CSV。 |
+| 📐 **分析工具** | 最多 8 个测点和 8 个框（平均 / 最高 / 最低）、剖面线和曲线、直方图；拍照（PNG + 单帧 `.mgt`，Ctrl+S）；导出单帧温度或整段录像读数的 CSV。 |
+| 📄 **报告** | 一个 HTML 文件（Ctrl+P）：影像和标记、点／面／线分析、相对统计、时间趋势和趋势线；打印可转成 PDF。 |
 | 🎯 **发射率** | 设置 ε 和反射温度，在电脑上换算（8–14 µm 波段辐射），不写入热像仪。 |
 | 🌡️ **°C 或 °F** | 在设置里选单位；导出的 CSV 和录像文件仍是摄氏。 |
 | 🌐 **界面** | 上方工具栏放常用功能，侧栏是「显示／测量／画质／设置」四张可折叠的卡片、可以整个收起；滚轮缩放、全屏（F11）、拖放打开文件；画面随窗口缩放（可选保持比例或填满）；界面语言可选繁中、简中、English 或跟随系统。 |
@@ -118,13 +119,13 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
 
 </details>
 
-**下载**：[desktop-v0.3.15](https://github.com/delphicchen/LibreTherm/releases/tag/desktop-v0.3.15)，免安装、已内置 Java：
+**下载**：[desktop-v0.3.16](https://github.com/delphicchen/LibreTherm/releases/tag/desktop-v0.3.16)，免安装、已内置 Java：
 
-- **Windows 10 / 11（x64）**：`LibreTherm-desktop-0.3.15-windows-x64.exe`——单个文件，双击即可打开。
+- **Windows 10 / 11（x64）**：`LibreTherm-desktop-0.3.16-windows-x64.exe`——单个文件，双击即可打开。
   首次启动会解压到 `%LOCALAPPDATA%\LibreTherm`（约 85 MB，几秒钟），之后启动很快。
   目前没有代码签名，SmartScreen 可能会拦：点 **更多信息 → 仍要运行**。另有免安装 `.zip`
   （文件夹里的 `LibreTherm.exe`）。
-- **Linux（x64）**：`LibreTherm-desktop-0.3.15-linux-amd64.deb`（Debian 12 及以上 / Ubuntu 22.04 及以上：`sudo apt install ./LibreTherm-desktop-0.3.15-linux-amd64.deb`，装好后在「图形」菜单里），或解开 `LibreTherm-desktop-0.3.15-linux-x64.tar.gz`，运行 `LibreTherm/bin/LibreTherm`。
+- **Linux（x64）**：`LibreTherm-desktop-0.3.16-linux-amd64.deb`（Debian 12 及以上 / Ubuntu 22.04 及以上：`sudo apt install ./LibreTherm-desktop-0.3.16-linux-amd64.deb`，装好后在「图形」菜单里），或解开 `LibreTherm-desktop-0.3.16-linux-x64.tar.gz`，运行 `LibreTherm/bin/LibreTherm`。
 
 **接下来**：实机测试（Tiny、HIK、Windows）、可见光融合；高德 MobIR 不在电脑版规划内。细节与编译方式见 [`android2/desktop/`](android2/desktop/README.md)。
 
