@@ -82,8 +82,8 @@ object S {
     fun flatSmall(c: String) = t("Flat field saved: only $c — this lens shows no ring to speak of",
                                  "平場校正已儲存：最大只差 $c，這個鏡頭沒有明顯鍋蓋", "平场校正已保存：最大只差 $c，这个镜头没有明显锅盖")
     val sr get() = t("Thermal SR ×4 (AI)", "AI 超分 ×4（Thermal SR）", "AI 超分 ×4（Thermal SR）")
-    val srAuto get() = t("Automatic (discrete GPU first)", "自動（獨顯優先）", "自动（独显优先）")
-    val srCpu get() = t("CPU (slower)", "CPU（較慢）", "CPU（较慢）")
+    val srAuto get() = t("Automatic — the fastest here", "自動 — 這台最快的", "自动 — 这台最快的")
+    val srCpu get() = "CPU"
     val srSmoothHint get() = t("used when Thermal SR is off or cannot run", "AI 超分關閉或無法執行時使用",
                          "AI 超分关闭或无法运行时使用")
     fun srKind(k: String) = when (k) {
@@ -225,6 +225,28 @@ object S {
     val srDevice get() = t("Runs on", "運算裝置", "运算设备")
     val srTiming get() = t("timing Thermal SR on this computer (once)…", "正在量這台電腦的超分速度（只量一次）…",
                            "正在测这台电脑的超分速度（只测一次）…")
+    fun accelSetup(w: Int, h: Int) = t("Set up the NPU / RTX engine for $w×$h", "設定 NPU／RTX 加速（$w×$h）", "设置 NPU／RTX 加速（$w×$h）")
+    val accelHint get() = t("AMD Ryzen AI 300 and later, NVIDIA RTX 30 and later; Windows 11 24H2. Downloads the maker's engine from Microsoft, then compiles the models: this can take several minutes, once.",
+        "適用 AMD Ryzen AI 300 以後、NVIDIA RTX 30 以後，Windows 11 24H2。會從微軟下載廠商的加速元件並編譯模型，可能要幾分鐘，只做一次。",
+        "适用 AMD Ryzen AI 300 以后、NVIDIA RTX 30 以后，Windows 11 24H2。会从微软下载厂商的加速组件并编译模型，可能要几分钟，只做一次。")
+    val accelStop get() = t("Stop", "停止", "停止")
+    fun accelStep(s: WinMl.Setup.State) = when (s.step) {
+        "download" -> t("downloading the engine for ${s.label}…", "正在下載 ${s.label} 的加速元件…", "正在下载 ${s.label} 的加速组件…")
+        "model" -> t("${s.label}: compiling and checking model ${s.n} of ${s.of}…", "${s.label}：正在編譯並檢查模型 ${s.n}／${s.of}…", "${s.label}：正在编译并检查模型 ${s.n}／${s.of}…")
+        else -> t("looking for an NPU / RTX engine…", "正在尋找 NPU／RTX 加速元件…", "正在寻找 NPU／RTX 加速组件…")
+    }
+    fun accelEnd(s: WinMl.Setup.State): String? = when {
+        s.device != null -> {
+            val ms = "%.0f / %.0f ms".format(s.ms, s.otherMs)
+            if (s.ms < s.otherMs) t("${s.label} is ready ($ms against the fastest other device); Automatic uses it where it is faster", "${s.label} 已可使用（$ms，後者是其他裝置中最快的），「自動」會在它較快時採用", "${s.label} 已可使用（$ms，后者是其他设备中最快的），「自动」会在它更快时采用")
+            else t("${s.label} works but is no faster here ($ms, against the automatic device)", "${s.label} 可以用，但在這台沒有比較快（$ms，後者是自動選的裝置）", "${s.label} 可以用，但在这台没有更快（$ms，后者是自动选的设备）")
+        }
+        s.why == null -> null
+        s.why == "none" -> t("Windows has no NPU / RTX engine for this computer", "Windows 沒有適合這台電腦的 NPU／RTX 加速元件", "Windows 没有适合这台电脑的 NPU／RTX 加速组件")
+        s.why == "crash" -> t("${s.label}: the driver crashed during the check, so it is not used", "${s.label}：檢查時驅動程式當掉，所以不使用", "${s.label}：检查时驱动程序崩溃，所以不使用")
+        else -> t("not usable: ${s.why}", "無法使用：${s.why}", "无法使用：${s.why}")
+    }
+    fun accelOtherSize(w: Int, h: Int) = t("not set up for $w×$h yet: the automatic device runs", "還沒有為 $w×$h 設定，目前用自動選的裝置", "还没有为 $w×$h 设置，目前用自动选的设备")
     fun srModelName(name: String) = when (name) {
         "v8" -> t("v8c — sharpest", "v8c — 最清晰", "v8c — 最清晰")
         "v8t" -> t("v8c light", "v8c 精簡", "v8c 精简")

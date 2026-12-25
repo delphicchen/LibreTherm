@@ -68,6 +68,10 @@ fun main(args: Array<String>) {
         ThermalSr.bench(args.drop(1))
         return
     }
+    if (args.firstOrNull() == "--accel-setup") {
+        WinMl.setup(args.drop(1))
+        kotlin.system.exitProcess(0)
+    }
     if (args.firstOrNull() == "--sr-check") {
         ThermalSr.check()
         return
@@ -121,6 +125,17 @@ fun main(args: Array<String>) {
             // LIBRETHERM_ZOOM=<z>: the picture enlarged; LIBRETHERM_FULLSCREEN=1 (screenshots)
             System.getenv("LIBRETHERM_ZOOM")?.toFloatOrNull()?.let { delay(1500); player.zoom = it }
             if (System.getenv("LIBRETHERM_FULLSCREEN") != null) player.fullscreen = true
+            // LIBRETHERM_ACCEL=1: "Set up the NPU / RTX engine" pressed once a picture is there (tests)
+            if (System.getenv("LIBRETHERM_ACCEL") != null) {
+                while (player.shown == null) delay(100)
+                player.startAccel()
+                // =live: then a camera replayed on the device set up
+                if (System.getenv("LIBRETHERM_ACCEL") == "live") {
+                    while (player.accel?.done != true) delay(200)
+                    player.look = player.look.copy(srGpu = player.accel?.device ?: ThermalSr.AUTO, srModel = "v6l")
+                    player.startLive("replay") { ReplaySource(File(args[0])) }
+                }
+            }
         }
         // LIBRETHERM_WINDOW=<w>x<h>: another size (screenshots of the whole side panel)
         val size = System.getenv("LIBRETHERM_WINDOW")?.split('x')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 }

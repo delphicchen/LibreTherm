@@ -188,8 +188,18 @@ class Renderer {
     }
 
     /** The SR session for [look]'s device, or null with the reason left in [srFailed]. */
-    private fun srSession(look: Look): ThermalSr.Session? {
-        val name = if (look.srModel == ThermalSr.AUTO_MODEL) autoModel() else look.srModel
+    private fun srSession(asked: Look, w: Int, h: Int): ThermalSr.Session? {
+        // Windows ML's devices run what was set up for this picture size, chosen by hand or, when
+        // they beat the rest, by AUTO; anything else is AUTO's among the others
+        val wm: Pair<Int, String>? = when {
+            asked.srGpu == ThermalSr.AUTO ->
+                WinMl.auto(asked.srModel, w, h, srBudgetMs) { autoModel() }?.takeIf { it.first !in wmFailed }
+            asked.srGpu < WinMl.FIRST || asked.srGpu in wmFailed || ThermalSr.gpus.none { it.index == asked.srGpu } -> null
+            asked.srModel == ThermalSr.AUTO_MODEL -> WinMl.autoModel(asked.srGpu, w, h, srBudgetMs)?.let { asked.srGpu to it }
+            else -> asked.srModel.takeIf { WinMl.passed(asked.srGpu, it, w, h) != null }?.let { asked.srGpu to it }
+        }
+        val look = if (wm != null) asked.copy(srGpu = wm.first) else if (asked.srGpu < WinMl.FIRST) asked else asked.copy(srGpu = ThermalSr.AUTO)
+        val name = wm?.second ?: if (look.srModel == ThermalSr.AUTO_MODEL) autoModel() else look.srModel
         val trial = liveCheck?.takeIf { look.srGpu == ThermalSr.AUTO && it.model == name }?.trial
         val want = "$name/${look.srGpu}/${trial ?: ""}"
         sr?.let { s -> if (srFor == want) return s; s.close(); sr = null }
@@ -203,16 +213,18 @@ class Renderer {
          .getOrNull()
     }
 
+    private val wmFailed = HashSet<Int>()     // Windows ML devices that failed in this run
+
     /** One SR call's time ([callMs], whole call as the frame waits for it, on a [w]×[h] field)
      *  towards [liveCheck] — per 160×120 frame, as [ThermalSr.timedAuto] times them. */
     private fun checkLive(look: Look, s: ThermalSr.Session, callMs: Float, w: Int, h: Int) {
-        if (look.srGpu != ThermalSr.AUTO) return
+        if (look.srGpu != ThermalSr.AUTO || s.gpu >= WinMl.FIRST) return
         val name = s.model.name
         if (name in liveChecked) return
         var c = liveCheck
         if (c == null || c.model != name) {
             val t = ThermalSr.timedAuto(name)
-            // a discrete GPU beats the CPU anyway; with no GPU there is nothing to try
+            // a discrete GPU keeps its pace; with no GPU there is nothing to try
             if (t == null || ThermalSr.isDiscrete(t.device) || ThermalSr.gpus.isEmpty()) { liveChecked += name; return }
             c = LiveCheck(name, t.ms, s.gpu).also { liveCheck = it }
         }
@@ -288,7 +300,7 @@ class Renderer {
         val drawnBefore = if (srHistoryDde == look.dde) srHistory.toList() else emptyList()
         pushHistory(t, disp, look)
         if (look.sr) {
-            val session = srSession(look)
+            val session = srSession(look, w, h)
             if (session != null) {
                 val c0 = System.nanoTime()
                 // v8 takes the unfiltered fields (and the denoised one in front); with DDE the
@@ -305,7 +317,10 @@ class Renderer {
                                         (if (session.threads > 0) " ${session.threads}T" else "") +
                                         " · %.1f ms".format(session.netMs()), emis,
                                     disp.copyOf(), gamma)
-                }.onFailure { e -> session.close(); sr = null; srFailed = e.message ?: e.javaClass.simpleName; srFailedFor = srFor.ifEmpty { "${look.srModel}/${look.srGpu}" } }
+                }.onFailure { e -> session.close(); sr = null
+                    // the next frame goes to AUTO's device
+                    if (session.gpu >= WinMl.FIRST) { wmFailed += session.gpu; System.err.println("SR on ${session.device}: ${e.message}") }
+                    else srFailed = e.message ?: e.javaClass.simpleName; srFailedFor = srFor.ifEmpty { "${look.srModel}/${look.srGpu}" } }
             }
             srNote = srFailed ?: ""
         }

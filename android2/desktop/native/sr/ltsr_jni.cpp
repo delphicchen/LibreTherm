@@ -4,7 +4,8 @@
 // aligned here: v8_align.h), palette-mapped ARGB at 4x out, through the shared range guard
 // (sr_core.h). ncnn runs on a Vulkan GPU — Intel, AMD, NVIDIA, whichever the user picks,
 // the discrete one by default — or on the CPU when there is none. Intel GPUs and NPUs also run
-// it through OpenVINO (ov_net.h), several times faster.
+// it through OpenVINO (ov_net.h), several times faster; AMD NPUs and NVIDIA RTX GPUs through
+// Windows ML (wml_net.h).
 #include <jni.h>
 
 #include <algorithm>
@@ -21,6 +22,7 @@
 #include "row_pool.h"
 #include "sr_core.h"
 #include "v8_align.h"
+#include "wml_net.h"
 
 using namespace srcore;
 
@@ -33,7 +35,8 @@ void set_error(const std::string& e) { std::lock_guard lk(g_err_mu); g_err = e; 
 struct Session {
     ncnn::Net net;
     std::unique_ptr<ov_net::Net> ov;  // set: OpenVINO runs the model, [net] is empty
-    int ovW = 0, ovH = 0;           // the size [ov] was made for
+    std::unique_ptr<wml::Net> wm;   // set: Windows ML runs it
+    int ovW = 0, ovH = 0;           // the size [ov] / [wm] was made for
     int gpu = -1;                   // -1: the CPU
     std::string input = "data";     // data, frames (v6), aligned (v8) or aligned_iir (v8c)
     int mode = 0;                   // v8align::leadOf's input kind, from [input]
@@ -174,6 +177,51 @@ JNIEXPORT jlong JNICALL Java_com_magnity_desktop_OpenVino_nativeInit(
     return reinterpret_cast<jlong>(s.release());
 }
 
+static jobjectArray strings(JNIEnv* env, const std::vector<std::string>& v) {
+    jobjectArray a = env->NewObjectArray((jsize)v.size(), env->FindClass("java/lang/String"), nullptr);
+    for (size_t i = 0; i < v.size(); i++) env->SetObjectArrayElement(a, (jsize)i, env->NewStringUTF(v[i].c_str()));
+    return a;
+}
+
+/** Windows ML's libraries: ONNX Runtime [jort] and the engine catalogue [jcat] (empty: only its
+ *  CPU, for tests); null when done, else why not. */
+JNIEXPORT jstring JNICALL Java_com_magnity_desktop_WinMl_nativeOpen(JNIEnv* env, jclass, jstring jort, jstring jcat) {
+    const std::string e = wml::open(jstr(env, jort), jstr(env, jcat));
+    return e.empty() ? nullptr : env->NewStringUTF(e.c_str());
+}
+
+JNIEXPORT jobjectArray JNICALL Java_com_magnity_desktop_WinMl_nativeEngines(JNIEnv* env, jclass) {
+    return strings(env, wml::engines());
+}
+
+/** Engine [jname] ready for use (downloaded by Windows if need be); null when done. */
+JNIEXPORT jstring JNICALL Java_com_magnity_desktop_WinMl_nativeReady(JNIEnv* env, jclass, jstring jname) {
+    const std::string e = wml::ready(jstr(env, jname));
+    return e.empty() ? nullptr : env->NewStringUTF(e.c_str());
+}
+
+/** Engine [jname]'s kinds of device: npu, gpu, cpu. */
+JNIEXPORT jobjectArray JNICALL Java_com_magnity_desktop_WinMl_nativeKinds(JNIEnv* env, jclass, jstring jname) {
+    std::vector<std::string> v;
+    for (auto* d : wml::devices(jstr(env, jname))) {
+        const std::string t = wml::type(d);
+        if (std::find(v.begin(), v.end(), t) == v.end()) v.push_back(t);
+    }
+    return strings(env, v);
+}
+
+/** A session for [w]×[h] of the .onnx [jmodel] on engine [jep]'s [jkind]; [jcompiled]: its
+ *  compiled form's file; [mode]: as Session::mode. 0 on failure. */
+JNIEXPORT jlong JNICALL Java_com_magnity_desktop_WinMl_nativeInit(
+        JNIEnv* env, jclass, jstring jmodel, jstring jcompiled, jstring jep, jstring jkind, jint ch, jint w, jint h, jint mode) {
+    auto s = std::make_unique<Session>();
+    s->wm = std::make_unique<wml::Net>();
+    s->ovW = w; s->ovH = h; s->mode = mode;
+    const std::string e = s->wm->init(jstr(env, jmodel), jstr(env, jcompiled), jstr(env, jep), jstr(env, jkind), ch, w, h);
+    if (!e.empty()) { set_error(e); return 0; }
+    return reinterpret_cast<jlong>(s.release());
+}
+
 JNIEXPORT void JNICALL Java_com_magnity_desktop_ThermalSr_nativeRelease(JNIEnv*, jclass, jlong h) {
     delete reinterpret_cast<Session*>(h);
 }
@@ -243,6 +291,14 @@ JNIEXPORT jboolean JNICALL Java_com_magnity_desktop_ThermalSr_nativeRun(
         }
         if (!s->ov->run()) { set_error(std::string("OpenVINO: ") + ov_net::api().last_error()); return JNI_FALSE; }
         out = ncnn::Mat(ow, oh, 1, s->ov->output);
+    } else if (s->wm) {
+        if (w != s->ovW || hh != s->ovH || s->wm->input.size() != (size_t)ic * n) { set_error("the model was made for another size"); return JNI_FALSE; }
+        for (int c = 0; c < ic; c++) {
+            const float* p = in.channel(c);
+            std::copy(p, p + n, s->wm->input.data() + (size_t)c * n);
+        }
+        if (!s->wm->run()) { set_error("Windows ML: " + s->wm->error); return JNI_FALSE; }
+        out = ncnn::Mat(ow, oh, 1, s->wm->output.data());
     } else {
         ncnn::Extractor ex = s->net.create_extractor();
         ex.set_light_mode(true);

@@ -5,7 +5,8 @@ import java.io.File
 /**
  * The phone's Thermal SR model on the PC (native/sr/ltsr_jni.cpp: ncnn, the phone's range
  * guard): on a Vulkan GPU — Intel, AMD or NVIDIA — or on the CPU; on an Intel GPU or NPU also
- * through OpenVINO ([OpenVino]), which is several times faster. In the jar under /sr/, all
+ * through OpenVINO ([OpenVino]), which is several times faster; on AMD NPUs and NVIDIA RTX GPUs
+ * through Windows ML ([WinMl]) once the user has set that up. In the jar under /sr/, all
  * from the phone APK (app/src/main/assets/model*): v8c (sr_train/PLAN_V8.md), its
  * full model for 160×120 (v8) and the one for 256×192 (v8t: 40 % of the work), and v6's medium
  * and lite versions. v8c takes the denoised field and three raw ones, aligned natively.
@@ -13,7 +14,7 @@ import java.io.File
 object ThermalSr {
     class Gpu(val index: Int, val name: String, val kind: String)
 
-    /** [Look.srGpu]: ncnn's pick (the discrete GPU first), or the CPU. */
+    /** [Look.srGpu]: the fastest device here ([timedAuto]), or the CPU. */
     const val AUTO = -2
     const val CPU = -1
 
@@ -21,8 +22,12 @@ object ThermalSr {
         runCatching { System.load(NativeFiles.extract(if (NativeFiles.windows) "ltsr.dll" else "libltsr.so").absolutePath) }
     }
 
-    /** The devices beside the CPU: OpenVINO's (from [OpenVino.FIRST] up), then Vulkan's. */
-    val gpus: List<Gpu> by lazy {
+    /** The devices beside the CPU: those timed on their own ([own]), then Windows ML's that were
+     *  set up ([WinMl]). */
+    val gpus: List<Gpu> get() = own + WinMl.devices
+
+    /** OpenVINO's (from [OpenVino.FIRST] up), then Vulkan's. */
+    private val own: List<Gpu> by lazy {
         if (loaded.isFailure) emptyList() else
             OpenVino.devices.mapIndexed { i, d -> Gpu(OpenVino.FIRST + i, "${d.name.replace(Regex(" \\([id]GPU\\)$"), "")} · OpenVINO", d.kind) } + vulkan
     }
@@ -76,11 +81,11 @@ object ThermalSr {
     private val fromBefore = HashSet<String>()
 
     /**
-     * [name]'s AUTO device and time on it: a discrete GPU when there is one; with only an
-     * integrated one, whichever of it and the CPU runs the model faster here — an old laptop's
-     * iGPU can lose to its CPU (UHD 620: v6 231 ms against 106). Intel's GPUs and NPUs are timed
-     * through OpenVINO, taken only if their picture is the CPU's ([difference]), and through
-     * Vulkan if that fails. Timed once per model and set
+     * [name]'s AUTO device and time on it: whichever of ncnn's GPU, Intel's GPUs and NPUs and
+     * the CPU runs the model fastest here — an old laptop's iGPU can lose to its CPU (UHD 620:
+     * v6 231 ms against 106). Intel's are timed through OpenVINO, taken only if their picture is
+     * the CPU's ([difference]), and through Vulkan if that fails. A Windows ML device that was
+     * set up and beat this one is preferred to it ([WinMl.auto]). Timed once per model and set
      * of devices, remembered (Settings.srTimed); null when the model can't run.
      */
     @Synchronized
@@ -89,7 +94,7 @@ object ThermalSr {
         val key = autoKey(name)
         Settings.srTimed(key)?.split('\t')?.takeIf { it.size >= 2 }?.let { p ->
             val d = p[0].toIntOrNull(); val ms = p[1].toFloatOrNull()
-            if (d != null && ms != null && (d == CPU || gpus.any { it.index == d })) {
+            if (d != null && ms != null && (d == CPU || own.any { it.index == d })) {
                 if (p.size == 2) fromBefore += name
                 return Timed(d, ms).also { timed[name] = it }
             }
@@ -100,12 +105,11 @@ object ThermalSr {
             fun time(d: Int) = runCatching { Timed(d, timeRuns(m, d)) }
                 .onFailure { System.err.println("Thermal SR on device $d: ${it.message}") }.getOrNull()
             val vk = vulkanDefault()
-            val g = if (vk != CPU && isDiscrete(vk) && !isIntel(vk)) time(vk)
-                    else gpus.filter { it.index >= OpenVino.FIRST }.mapNotNull { time(it.index) }.sortedBy { it.ms }
-                        .firstOrNull { runCatching { difference(m, it.device, 160, 120) <= MAX_DIFF }.getOrDefault(false) }
-                        ?: if (vk != CPU) time(vk) else null
-            val t = if (g != null && isDiscrete(g.device)) g
-                    else listOfNotNull(time(CPU), g).minByOrNull { it.ms } ?: return null
+            val ov = own.filter { it.index >= OpenVino.FIRST }.mapNotNull { time(it.index) }.sortedBy { it.ms }
+                .firstOrNull { runCatching { difference(m, it.device, 160, 120) <= MAX_DIFF }.getOrDefault(false) }
+            // an Intel GPU's Vulkan only when OpenVINO can't have it
+            val g = if (vk != CPU && (ov == null || !isIntel(vk))) time(vk) else null
+            val t = listOfNotNull(ov, g, time(CPU)).minByOrNull { it.ms } ?: return null
             Settings.setSrTimed(key, "${t.device}\t${t.ms}")
             timed[name] = t
             return t
@@ -114,7 +118,7 @@ object ThermalSr {
 
     /** [timedAuto]'s remembered result for [name] on this machine's set of devices. */
     private fun autoKey(name: String) =
-        "auto3|$name|" + gpus.joinToString("|") { it.name } + "|${Runtime.getRuntime().availableProcessors()}"
+        "auto4|$name|" + own.joinToString("|") { it.name } + "|${Runtime.getRuntime().availableProcessors()}"
 
     /** [Renderer]'s check on live frames found [name]'s better AUTO device and time ([t]):
      *  it replaces the idle timing, here and in the remembered one. */
@@ -125,7 +129,7 @@ object ThermalSr {
         Settings.setSrTimed(autoKey(name), "${t.device}\t${t.ms}\tlive")
     }
 
-    /** A discrete GPU: [timedAuto] takes it without timing the CPU. */
+    /** A discrete GPU: no need to try the CPU against it on live frames. */
     fun isDiscrete(device: Int) = gpus.firstOrNull { it.index == device }?.kind == "discrete"
 
     private fun isIntel(device: Int) = gpus.firstOrNull { it.index == device }?.name?.contains("Intel", true) == true
@@ -137,7 +141,7 @@ object ThermalSr {
     fun defaultGpu(): Int {
         val vk = vulkanDefault()
         if (vk != CPU && isDiscrete(vk) && !isIntel(vk)) return vk
-        return gpus.firstOrNull { it.index >= OpenVino.FIRST }?.index ?: vk
+        return own.firstOrNull { it.index >= OpenVino.FIRST }?.index ?: vk
     }
 
     /** The timings made so far ([timedAuto]), lightest model first. */
@@ -221,8 +225,9 @@ object ThermalSr {
     }
 
     /** One model on one device; [run] from one thread. */
-    class Session(val model: Model, choice: Int, threads: Int = -1) : AutoCloseable {
+    class Session(val model: Model, choice: Int, threads: Int = -1, private val opener: (() -> Long)? = null) : AutoCloseable {
         val gpu: Int = when {
+            opener != null -> WinMl.FIRST
             choice == CPU -> CPU
             choice >= 0 && gpus.any { it.index == choice } -> choice
             else -> defaultGpu()
@@ -230,15 +235,18 @@ object ThermalSr {
         val device: String = gpus.firstOrNull { it.index == gpu }?.name ?: "CPU"
         /** OpenVINO's device, which compiles the model for one picture size: made in [run]. */
         private val ov = OpenVino.devices.getOrNull(gpu - OpenVino.FIRST)
+        /** Windows ML's: likewise. */
+        private val wm = gpu >= WinMl.FIRST
+        private var firstRun = wm
         private var ovSize = 0 to 0
-        private var h = if (ov != null) 0L else nativeInit(model.param.path, model.bin.path, gpu,
+        private var h = if (ov != null || wm) 0L else nativeInit(model.param.path, model.bin.path, gpu,
                                    if (gpu != CPU) 1 else if (threads > 0) threads else cpuThreads)
         val threads: Int = if (gpu != CPU) 0 else if (threads > 0) threads else cpuThreads
         private var out = IntArray(0)
         private var stack = FloatArray(0)
         private val t = FloatArray(3)
 
-        init { if (h == 0L && ov == null) throw IllegalStateException(nativeLastError()) }
+        init { if (h == 0L && ov == null && !wm) throw IllegalStateException(nativeLastError()) }
 
         /** [field] (°C) and the fields before it, newest first → palette-mapped ARGB at ×4,
          *  this session's buffer, valid until the next call. [lead]: a v8c model's denoised
@@ -246,9 +254,9 @@ object ThermalSr {
         fun run(field: FloatArray, history: List<FloatArray>, w: Int, hh: Int, lo: Float, hi: Float, lut: IntArray,
                 lead: FloatArray? = null): IntArray {
             val n = w * hh
-            if (ov != null && ovSize != w to hh) {
+            if ((ov != null || wm) && ovSize != w to hh) {
                 close()
-                h = OpenVino.open(model, ov, w, hh)
+                h = if (ov != null) OpenVino.open(model, ov, w, hh) else (opener ?: { WinMl.open(model, gpu, w, hh) })()
                 check(h != 0L) { nativeLastError() }
                 ovSize = w to hh
             }
@@ -263,6 +271,7 @@ object ThermalSr {
                 stack
             }
             check(nativeRun(h, input, ld + 1 + past.size, w, hh, lo, hi, lut, model.inCh, out)) { nativeLastError() }
+            if (firstRun) { firstRun = false; if (opener == null) WinMl.survived() }
             return out
         }
 
@@ -301,19 +310,32 @@ object ThermalSr {
     }
 
     /** The most a device's picture may differ from the CPU's, of 255 (half floats: 1–6). */
-    private const val MAX_DIFF = 16
+    const val MAX_DIFF = 16
 
     /** The largest difference, of 255, between [device]'s picture and the CPU's: an object with
      *  sharp edges on a slope, moving a pixel a frame, [w]×[h]. */
-    private fun difference(model: Model, device: Int, w: Int, h: Int): Int {
+    private fun difference(model: Model, device: Int, w: Int, h: Int): Int =
+        difference(model, w, h) { Session(model, device) }
+
+    private fun difference(model: Model, w: Int, h: Int, other: () -> Session): Int {
         fun field(dx: Int) = FloatArray(w * h) { i ->
             val x = i % w - dx; val y = i / w
             22f + x * 0.02f + (if ((x - w / 2) * (x - w / 2) + (y - h / 2) * (y - h / 2) < h * h / 16) 5f else 0f) + (i * 7919 % 97) / 500f
         }
         val f = field(2); val hist = listOf(field(1), field(0)); val gray = IntArray(256) { it }
-        fun picture(d: Int) = Session(model, d).use { it.run(f, hist, w, h, 20f, 30f, gray).copyOf() }
-        val a = picture(CPU); val b = picture(device)
+        val a = Session(model, CPU).use { it.run(f, hist, w, h, 20f, 30f, gray).copyOf() }
+        val b = other().use { it.run(f, hist, w, h, 20f, 30f, gray).copyOf() }
         return a.indices.maxOf { kotlin.math.abs((a[it] and 255) - (b[it] and 255)) }
+    }
+
+    /** [WinMl]'s trial of a session made by [open]: the picture against the CPU's, its time, and
+     *  that of AUTO's device ([other]) at the same size. */
+    class Trial(val diff: Int, val ms: Float, val otherMs: Float, val other: String)
+    internal fun trial(model: Model, w: Int, h: Int, open: () -> Long): Trial {
+        fun make() = Session(model, WinMl.FIRST, opener = open)
+        val diff = difference(model, w, h, ::make)
+        val ms = make().use { timeRuns(it, w, h) }
+        return Session(model, autoChoice(model)).use { Trial(diff, ms, timeRuns(it, w, h), it.device) }
     }
 
     /** `--sr-check`: each device's picture against the CPU's, each model, three sizes. */
@@ -327,13 +349,13 @@ object ThermalSr {
 
     /** The model's time on [gpu] with [threads] CPU threads, ms: the second fastest of eight runs
      *  after two warm-ups (other programs only ever make it slower), a 160×120 frame with a live view's history. */
-    private fun timeRuns(model: Model, gpu: Int, threads: Int = -1): Float = Session(model, gpu, threads).use { s ->
-        val w = 160; val h = 120
+    private fun timeRuns(model: Model, gpu: Int, threads: Int = -1): Float = Session(model, gpu, threads).use { timeRuns(it, 160, 120) }
+    private fun timeRuns(s: Session, w: Int, h: Int): Float {
         val f = FloatArray(w * h) { i -> 20f + (i * 7919 % 97) / 10f }
         val hist = benchHistory(f)
         val lut = IntArray(256) { it }
         repeat(2) { s.run(f, hist, w, h, 20f, 30f, lut) }
-        FloatArray(8) { s.run(f, hist, w, h, 20f, 30f, lut); s.timings().sum() }.sorted()[1]
+        return FloatArray(8) { s.run(f, hist, w, h, 20f, 30f, lut); s.timings().sum() }.sorted()[1]
     }
 
     /** Two fields before [f], a pixel on each: v8 skips the alignment of an identical one. */

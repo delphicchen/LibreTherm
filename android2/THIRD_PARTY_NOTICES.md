@@ -122,6 +122,13 @@ The licence texts are in the packages' `legal/` folder (`desktop/packaging/legal
   Intel Corporation; with oneDNN and oneTBB (Apache-2.0) and hwloc (BSD 3-Clause). Unmodified
   libraries from Intel's PyPI wheels (`desktop/native/sr/fetch_openvino.sh`), loaded at run time
   for Thermal SR on Intel GPUs and NPUs. Licences: `legal/openvino-*`.
+- Windows ML 2.1.74 (https://www.nuget.org/packages/Microsoft.Windows.AI.MachineLearning) —
+  Copyright (c) Microsoft Corporation, Microsoft Software License Terms. Desktop, Windows only:
+  `onnxruntime.dll` (ONNX Runtime, MIT) and `Microsoft.Windows.AI.MachineLearning.dll`, unmodified
+  (`desktop/native/sr/fetch_winml.sh`). You may use them only as part of LibreTherm and under those
+  terms, which also cover data Windows ML may send to Microsoft. AMD's / NVIDIA's engines are
+  downloaded by Windows when the user sets them up, under their makers' own terms.
+  Licences: `legal/windows-ml-*`.
 - Dynarmic (https://github.com/azahar-emu/dynarmic) — 0BSD; with its bundled fmt (MIT), mcl
   (MIT), robin-map (MIT), xbyak (BSD 3-Clause), Zydis and Zycore (MIT), and Boost headers
   (Boost Software License 1.0). Linked into `magbridge` / `magbridge.exe`, the MAG160 helper
