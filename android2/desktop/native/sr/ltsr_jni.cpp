@@ -203,6 +203,7 @@ JNIEXPORT jstring JNICALL Java_com_magnity_desktop_WinMl_nativeReady(JNIEnv* env
 /** Engine [jname]'s kinds of device: npu, gpu, cpu. */
 JNIEXPORT jobjectArray JNICALL Java_com_magnity_desktop_WinMl_nativeKinds(JNIEnv* env, jclass, jstring jname) {
     std::vector<std::string> v;
+    if (jstr(env, jname) == wml::CUDA_EP) return strings(env, {"gpu"});    // the session finds out
     for (auto* d : wml::devices(jstr(env, jname))) {
         const std::string t = wml::type(d);
         if (std::find(v.begin(), v.end(), t) == v.end()) v.push_back(t);

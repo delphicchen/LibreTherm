@@ -238,6 +238,8 @@ object ThermalSr {
         /** Windows ML's: likewise. */
         private val wm = gpu >= WinMl.FIRST
         private var firstRun = wm
+        /** On Linux in a process of its own ([SrWorker]); [opener]: this is that process, or a trial. */
+        private var worker: SrWorker? = null
         private var ovSize = 0 to 0
         private var h = if (ov != null || wm) 0L else nativeInit(model.param.path, model.bin.path, gpu,
                                    if (gpu != CPU) 1 else if (threads > 0) threads else cpuThreads)
@@ -256,8 +258,11 @@ object ThermalSr {
             val n = w * hh
             if ((ov != null || wm) && ovSize != w to hh) {
                 close()
-                h = if (ov != null) OpenVino.open(model, ov, w, hh) else (opener ?: { WinMl.open(model, gpu, w, hh) })()
-                check(h != 0L) { nativeLastError() }
+                if (wm && opener == null && !NativeFiles.windows) worker = SrWorker(model, gpu, w, hh)
+                else {
+                    h = if (ov != null) OpenVino.open(model, ov, w, hh) else (opener ?: { WinMl.open(model, gpu, w, hh) })()
+                    check(h != 0L) { nativeLastError() }
+                }
                 ovSize = w to hh
             }
             if (out.size != n * 16) out = IntArray(n * 16)
@@ -270,18 +275,29 @@ object ThermalSr {
                 past.forEachIndexed { i, f -> f.copyInto(stack, (ld + i + 1) * n, 0, n) }
                 stack
             }
-            check(nativeRun(h, input, ld + 1 + past.size, w, hh, lo, hi, lut, model.inCh, out)) { nativeLastError() }
+            val wk = worker
+            if (wk != null) wk.run(input, ld + 1 + past.size, lo, hi, lut, out, t)
+            else runRaw(input, ld + 1 + past.size, w, hh, lo, hi, lut, out)
             if (firstRun) { firstRun = false; if (opener == null) WinMl.survived() }
             return out
         }
 
+        /** The stacked fields as the network takes them ([run]) into [argb]. */
+        internal fun runRaw(input: FloatArray, count: Int, w: Int, hh: Int, lo: Float, hi: Float, lut: IntArray, argb: IntArray) {
+            check(nativeRun(h, input, count, w, hh, lo, hi, lut, model.inCh, argb)) { nativeLastError() }
+            nativeTimings(h, t)
+        }
+
         /** The last run's network time, ms. */
-        fun netMs(): Float { nativeTimings(h, t); return t[1] }
+        fun netMs(): Float = t[1]
 
         /** The last run's input fill, network and palette + copy-out, ms. */
-        fun timings(): FloatArray { nativeTimings(h, t); return t.copyOf() }
+        fun timings(): FloatArray = t.copyOf()
 
-        override fun close() { if (h != 0L) { nativeRelease(h); h = 0L } }
+        override fun close() {
+            worker?.close(); worker = null
+            if (h != 0L) { nativeRelease(h); h = 0L }
+        }
     }
 
     /** [AUTO]'s device for [model] ([timedAuto]); the CPU when it can't be timed. */
@@ -311,6 +327,7 @@ object ThermalSr {
 
     /** The most a device's picture may differ from the CPU's, of 255 (half floats: 1–6). */
     const val MAX_DIFF = 16
+    private const val PACE_MS = 50L
 
     /** The largest difference, of 255, between [device]'s picture and the CPU's: an object with
      *  sharp edges on a slope, moving a pixel a frame, [w]×[h]. */
@@ -334,8 +351,10 @@ object ThermalSr {
     internal fun trial(model: Model, w: Int, h: Int, open: () -> Long): Trial {
         fun make() = Session(model, WinMl.FIRST, opener = open)
         val diff = difference(model, w, h, ::make)
-        val ms = make().use { timeRuns(it, w, h) }
-        return Session(model, autoChoice(model)).use { Trial(diff, ms, timeRuns(it, w, h), it.device) }
+        // at a camera's pace: a graphics card slows down between frames (RTX A1000, v8: 9 ms back
+        // to back through Vulkan, 25 at the MAG160's 15 fps, where CUDA stays at 11)
+        val ms = make().use { timeRuns(it, w, h, PACE_MS) }
+        return Session(model, autoChoice(model)).use { Trial(diff, ms, timeRuns(it, w, h, PACE_MS), it.device) }
     }
 
     /** `--sr-check`: each device's picture against the CPU's, each model, three sizes. */
@@ -350,12 +369,13 @@ object ThermalSr {
     /** The model's time on [gpu] with [threads] CPU threads, ms: the second fastest of eight runs
      *  after two warm-ups (other programs only ever make it slower), a 160×120 frame with a live view's history. */
     private fun timeRuns(model: Model, gpu: Int, threads: Int = -1): Float = Session(model, gpu, threads).use { timeRuns(it, 160, 120) }
-    private fun timeRuns(s: Session, w: Int, h: Int): Float {
+    private fun timeRuns(s: Session, w: Int, h: Int, pause: Long = 0): Float {
         val f = FloatArray(w * h) { i -> 20f + (i * 7919 % 97) / 10f }
         val hist = benchHistory(f)
         val lut = IntArray(256) { it }
         repeat(2) { s.run(f, hist, w, h, 20f, 30f, lut) }
-        return FloatArray(8) { s.run(f, hist, w, h, 20f, 30f, lut); s.timings().sum() }.sorted()[1]
+        val t = FloatArray(if (pause > 0) 20 else 8) { if (pause > 0) Thread.sleep(pause); s.run(f, hist, w, h, 20f, 30f, lut); s.timings().sum() }.sorted()
+        return if (pause > 0) t[t.size / 2] else t[1]
     }
 
     /** Two fields before [f], a pixel on each: v8 skips the alignment of an identical one. */

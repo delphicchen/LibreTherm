@@ -11,7 +11,7 @@ plugins {
 }
 
 group = "io.github.delphicchen.openthermal"
-version = "0.3.12"
+version = "0.3.13"
 
 /** The phone app's sources: only the platform-free pipeline files below are compiled here. */
 val phoneSrc = "../app/src/main/java"
@@ -89,7 +89,7 @@ val jdkWindows = providers.gradleProperty("jdkWindows").orNull
 
 /** What the app needs of the JDK (compose's suggestRuntimeModules, plus prefs). */
 val runtimeModules = listOf("java.base", "java.desktop", "java.prefs", "java.logging", "java.management",
-                            "java.naming", "jdk.unsupported", "jdk.accessibility", "jdk.zipfs")
+                            "java.naming", "jdk.unsupported", "jdk.crypto.ec", "jdk.accessibility", "jdk.zipfs")
 
 compose.desktop {
     application {
