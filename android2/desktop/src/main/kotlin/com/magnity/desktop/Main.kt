@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import com.magnity.viewer.ui.ACCENT
 import com.magnity.viewer.ui.DIM
 import com.magnity.viewer.ui.FG
+import kotlin.system.exitProcess
 import com.magnity.viewer.ui.SHEET_BG
 import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.DpSize
@@ -90,6 +91,13 @@ fun main(args: Array<String>) {
     }
     if (args.firstOrNull() == "--export-test") {
         Snapshot.exportTest(args.drop(1))
+        return
+    }
+    // `--raw-frames <#> <folder>`: the camera menu's "Save raw frames", # as --live-snapshot lists them
+    if (args.firstOrNull() == "--raw-frames") {
+        val all = UvcSource.candidates()
+        val (d, _) = all.getOrNull(args.getOrNull(1)?.toIntOrNull() ?: 0) ?: run { System.err.println("no such camera (${all.size} found)"); exitProcess(1) }
+        println(RawFrames.save(d, File(args.getOrNull(2) ?: ".")))
         return
     }
     if (args.firstOrNull() == "--live-snapshot") {

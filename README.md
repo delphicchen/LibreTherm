@@ -51,6 +51,7 @@ permission — you're streaming.
 | Hikvision **`2BDF:0102`** modules (USB): JS-P20; HTI HT-203U and Topdon TC001 Mini share the id | 256×192 | 🧪 New in 2.22 — 25 fps on a JS-P20; the others untested. The camera keeps its own ε | — |
 | Guide Sensmart **MobIR 2S** / **2T** (USB) | 256×192 | 🧪 Experimental — picture works on a 2S; no focus control (vendor ZM11A SDK) | — Not planned |
 | Thermal Master **P3** / **P1** (USB) | 256×192 / 160×120 | 🧪 Beta (2.17.16, no vendor SDK) — P3 tested by a user; high gain only (−20…150 °C); P1 untested | 🧪 The phone's own code over libusb — P3 tested on Windows 11 (~25 fps); P1 untested; Windows needs WinUSB (the vendor's PC software installs it) |
+| Thermal Master **X3** (AC020, USB) | 384×288 | — | 🧪 In testing from 0.3.19: written from the camera's list of formats, not yet tried on a unit; 30 fps; no driver to install |
 | Seek Thermal **Compact** / **Compact PRO** (USB) | 206×154 / 320×240 | 🧪 Beta, from 2.23 (no vendor SDK) — Compact tested on a unit; approximate °C (raw counts relative to an assumed 42 °C shutter); PRO untested | 🧪 The phone's own code over libusb — Compact tested on Linux; Windows needs WinUSB (Zadig); PRO untested |
 
 ## ✨ Highlights
@@ -127,13 +128,13 @@ the phone's temperature recordings and shows thermal cameras live.
 
 </details>
 
-**Download** from [desktop-v0.3.18](https://github.com/delphicchen/LibreTherm/releases/tag/desktop-v0.3.18) — nothing to install, Java included:
+**Download** from [desktop-v0.3.19](https://github.com/delphicchen/LibreTherm/releases/tag/desktop-v0.3.19) — nothing to install, Java included:
 
-- **Windows 10 / 11 (x64)**: `LibreTherm-desktop-0.3.18-windows-x64.exe` — one file, double-click
+- **Windows 10 / 11 (x64)**: `LibreTherm-desktop-0.3.19-windows-x64.exe` — one file, double-click
   it. The first start unpacks it (about 85 MB, a few seconds) to `%LOCALAPPDATA%\LibreTherm`;
   later starts are quick. It is not code-signed yet, so SmartScreen may ask: **More info → Run
   anyway**. A portable `.zip` (a folder with `LibreTherm.exe`) is there too.
-- **Linux (x64)**: `LibreTherm-desktop-0.3.18-linux-amd64.deb` (Debian 12+ / Ubuntu 22.04+: `sudo apt install ./LibreTherm-desktop-0.3.18-linux-amd64.deb`, then LibreTherm is in the Graphics menu), or untar `LibreTherm-desktop-0.3.18-linux-x64.tar.gz` and run `LibreTherm/bin/LibreTherm`.
+- **Linux (x64)**: `LibreTherm-desktop-0.3.19-linux-amd64.deb` (Debian 12+ / Ubuntu 22.04+: `sudo apt install ./LibreTherm-desktop-0.3.19-linux-amd64.deb`, then LibreTherm is in the Graphics menu), or untar `LibreTherm-desktop-0.3.19-linux-x64.tar.gz` and run `LibreTherm/bin/LibreTherm`.
 
 **Next**: tests on real units (Tiny, HIK, Windows), visible-light fusion; Guide MobIR is not
 planned on the PC. Details and building:

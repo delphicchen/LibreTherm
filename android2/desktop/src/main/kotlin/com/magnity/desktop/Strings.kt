@@ -117,6 +117,12 @@ object S {
                      "找不到热像仪，接上后再按一次。")
     val otherCamera get() = t("not a thermal camera — brightness shown as °C, to test the path only",
                         "不是熱像儀 — 亮度當溫度顯示，只用來測試", "不是热像仪 — 亮度当温度显示，仅用于测试")
+    val cameraInTesting get() = t("in testing: check its temperatures against something you know",
+                        "測試中：請先用已知溫度的東西核對讀數", "测试中：请先用已知温度的东西核对读数")
+    val rawFrames get() = t("Save raw frames, to help us support this camera", "儲存原始畫面，協助我們支援這台相機", "保存原始画面，协助我们支持这台相机")
+    val rawReading get() = t("Reading raw frames from the camera… (up to half a minute)", "正在讀取相機的原始畫面…（最多半分鐘）", "正在读取相机的原始画面…（最多半分钟）")
+    fun rawSaved(path: String) = t("Saved $path — it holds pictures from the camera; attach it to your GitHub issue",
+                                   "已存 $path — 內含相機拍到的畫面，可以附在 GitHub issue", "已保存 $path — 内含相机拍到的画面，可以附在 GitHub issue")
     val disconnect get() = t("Disconnect", "中斷連線", "断开连接")
     val ffc get() = t("FFC (shutter)", "FFC 校正", "FFC 校正")
     val mag160Detail get() = t("vendor SDK, run in an emulator", "原廠 SDK（模擬器執行）", "原厂 SDK（模拟器运行）")

@@ -193,13 +193,13 @@ class Renderer {
         // they beat the rest, by AUTO; anything else is AUTO's among the others
         val wm: Pair<Int, String>? = when {
             asked.srGpu == ThermalSr.AUTO ->
-                WinMl.auto(asked.srModel, w, h, srBudgetMs) { autoModel() }?.takeIf { it.first !in wmFailed }
+                WinMl.auto(asked.srModel, w, h, srBudgetMs) { autoModel(w, h) }?.takeIf { it.first !in wmFailed }
             asked.srGpu < WinMl.FIRST || asked.srGpu in wmFailed || ThermalSr.gpus.none { it.index == asked.srGpu } -> null
             asked.srModel == ThermalSr.AUTO_MODEL -> WinMl.autoModel(asked.srGpu, w, h, srBudgetMs)?.let { asked.srGpu to it }
             else -> asked.srModel.takeIf { WinMl.passed(asked.srGpu, it, w, h) != null }?.let { asked.srGpu to it }
         }
         val look = if (wm != null) asked.copy(srGpu = wm.first) else if (asked.srGpu < WinMl.FIRST) asked else asked.copy(srGpu = ThermalSr.AUTO)
-        val name = wm?.second ?: if (look.srModel == ThermalSr.AUTO_MODEL) autoModel() else look.srModel
+        val name = wm?.second ?: if (look.srModel == ThermalSr.AUTO_MODEL) autoModel(w, h) else look.srModel
         val trial = liveCheck?.takeIf { look.srGpu == ThermalSr.AUTO && it.model == name }?.trial
         val want = "$name/${look.srGpu}/${trial ?: ""}"
         sr?.let { s -> if (srFor == want) return s; s.close(); sr = null }
@@ -229,7 +229,7 @@ class Renderer {
             c = LiveCheck(name, t.ms, s.gpu).also { liveCheck = it }
         }
         if (c.skip > 0) { c.skip--; return }
-        c.ms += callMs * (160f * 120f) / (w * h)
+        c.ms += per160(callMs, w, h)
         if (c.ms.size < LIVE_FRAMES) return
         val med = c.ms.sorted()[c.ms.size / 2]
         c.ms.clear(); c.skip = LIVE_WARMUP
@@ -250,10 +250,11 @@ class Renderer {
         autoPickedAt = 0f                        // and AUTO quality picks again with it
     }
 
-    /** AUTO quality's model for [srBudgetMs]: picked again only when the budget moves by a
-     *  fifth, and kept while it still runs within 115 % of it (no flapping at the edge). */
-    private fun autoModel(): String {
-        val b = srBudgetMs
+    /** AUTO quality's model for [srBudgetMs] on a [w]×[h] field: picked again only when the budget
+     *  moves by a fifth, and kept while it still runs within 115 % of it (no flapping at the edge).
+     *  The budget is per 160×120 of the field, as the models are timed ([ThermalSr.timedAuto]). */
+    private fun autoModel(w: Int, h: Int): String {
+        val b = per160(srBudgetMs, w, h)
         val cur = autoPicked
         if (cur.isNotEmpty() && kotlin.math.abs(b - autoPickedAt) < autoPickedAt * 0.2f) return cur
         val pick = ThermalSr.autoModel(b)
@@ -337,6 +338,10 @@ class Renderer {
     }
 
     companion object {
+        /** A time on a [w]×[h] field as one on 160×120, the size the models are timed at: their
+         *  work goes with the pixels (Iris 655, v8: 34 ms at 160×120, 196 ms at 384×288). */
+        fun per160(ms: Float, w: Int, h: Int): Float = ms * (160f * 120f) / (w * h)
+
         /** [t] (read at ε [base]) as [look] reads it: a converted copy when its emissivity is
          *  custom, [t] itself otherwise. */
         fun withEmissivity(t: FloatArray, base: Float, look: Look): FloatArray =
