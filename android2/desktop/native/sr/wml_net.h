@@ -5,6 +5,7 @@
 // before. A library given alone (no catalogue) offers ONNX Runtime's CPU: only for tests.
 #pragma once
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -251,6 +252,8 @@ struct Net {
     OrtValue *vi = nullptr, *vo = nullptr;
     int w = 0, h = 0;
     std::vector<float> input, res, output;   // channels × h × w, 16 × h × w, 4h × 4w
+    std::vector<int16_t> qin, qres;          // the same two for a quantised model (xq, yq)
+    float inScale = 0, outScale = 0;         // its steps; 0: a float model (x, y)
     std::string error;
 
     ~Net() {
@@ -264,9 +267,9 @@ struct Net {
     /** [model]: the .onnx, [compiled]: where the engine's compiled form of it is kept (made when
      *  missing), [dev]: npu / gpu / cpu. Empty when ready. */
     std::string init(const std::string& model, const std::string& compiled, const std::string& ep, const std::string& dev,
-                     int ch, int ww, int hh) {
+                     int ch, int ww, int hh, float sx, float sy, bool whole, bool mayCompile) {
         const OrtApi* o = rt().o;
-        w = ww; h = hh;
+        w = ww; h = hh; inScale = sx; outScale = sy;
         std::string e = ready(ep);
         if (!e.empty()) return ep + ": " + e;
         struct Opt { OrtSessionOptions* p = nullptr; ~Opt() { if (p) rt().o->ReleaseSessionOptions(p); } } so;
@@ -283,26 +286,42 @@ struct Net {
             for (auto* d : devices(ep)) if (!use && dev == type(d)) use = d;
             if (!use) return ep + " has no " + dev + " here";
             // all of it on the device or not at all: a part left to the CPU would pass for the NPU
-            msg(o->AddSessionConfigEntry(so.p, "session.disable_cpu_ep_fallback", "1"));
+            // ([whole] false: the caller looks into the compiled form itself)
+            if (whole) msg(o->AddSessionConfigEntry(so.p, "session.disable_cpu_ep_fallback", "1"));
             if (!(e = msg(o->SessionOptionsAppendExecutionProvider_V2(so.p, rt().env, &use, 1, nullptr, nullptr, 0))).empty()) return e;
-            if (!exists(compiled)) compile(so.p, model, compiled);
+            if (!exists(compiled) && (mayCompile || ep != VITIS_EP)) e = compile(so.p, model, compiled);
         }
         if (exists(compiled)) {
             e = msg(o->CreateSession(rt().env, path(compiled).c_str(), so.p, &s));
-            if (!e.empty()) { s = nullptr; erase(compiled); }      // from another version of the engine
+            if (!e.empty()) {                                      // from another version of the engine
+                s = nullptr; erase(compiled);
+                if (ep == VITIS_EP && mayCompile && (e = compile(so.p, model, compiled)).empty() &&
+                    !(e = msg(o->CreateSession(rt().env, path(compiled).c_str(), so.p, &s))).empty()) s = nullptr;
+            }
         }
+        // AMD's compiler takes minutes: never by the way, and what it refused is not tried again
+        if (!s && ep == VITIS_EP) return e.empty() ? "to be set up again" : e;
         if (!s && !(e = msg(o->CreateSession(rt().env, path(model).c_str(), so.p, &s))).empty()) { s = nullptr; return e; }
         input.assign((size_t)ch * w * h, 0.f); res.assign((size_t)16 * w * h, 0.f); output.assign((size_t)16 * w * h, 0.f);
         const int64_t si[4] = {1, ch, h, w}, sr[4] = {1, 16, h, w};
         if (!(e = msg(o->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &mem))).empty()) return e;
+        if (inScale > 0) {
+            qin.assign(input.size(), 0); qres.assign(res.size(), 0);
+            if (!(e = msg(o->CreateTensorWithDataAsOrtValue(mem, qin.data(), qin.size() * 2, si, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_INT16, &vi))).empty()) return e;
+            return msg(o->CreateTensorWithDataAsOrtValue(mem, qres.data(), qres.size() * 2, sr, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_INT16, &vo));
+        }
         if (!(e = msg(o->CreateTensorWithDataAsOrtValue(mem, input.data(), input.size() * 4, si, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &vi))).empty()) return e;
         return msg(o->CreateTensorWithDataAsOrtValue(mem, res.data(), res.size() * 4, sr, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &vo));
     }
 
     bool run() {
-        const char *in = "x", *out = "y";
+        const bool q = inScale > 0;
+        const char *in = q ? "xq" : "x", *out = q ? "yq" : "y";
+        if (q) for (size_t i = 0; i < qin.size(); i++)
+            qin[i] = (int16_t)std::lrintf(std::min(32767.f, std::max(-32768.f, input[i] / inScale)));
         error = msg(rt().o->Run(s, nullptr, &in, &vi, 1, &out, 1, &vo));
         if (!error.empty()) return false;
+        if (q) for (size_t i = 0; i < res.size(); i++) res[i] = qres[i] * outScale;
         const size_t n = (size_t)w * h;
         for (int y = 0; y < h; y++) for (int a = 0; a < 4; a++) {
             float* d = output.data() + (size_t)(y * 4 + a) * w * 4;
@@ -326,18 +345,21 @@ private:
     static void erase(const std::string& p) { remove(p.c_str()); }
 #endif
     /** The engine's compiled form into [to]: a later start loads it in place of compiling again.
-     *  An engine without one leaves no file, and the model itself is used. */
-    static void compile(OrtSessionOptions* so, const std::string& model, const std::string& to) {
+     *  An engine without one leaves no file, and the model itself is used. Empty when done. */
+    static std::string compile(OrtSessionOptions* so, const std::string& model, const std::string& to) {
         const OrtCompileApi* c = rt().o->GetCompileApi();
         OrtModelCompilationOptions* m = nullptr;
-        if (!c || !msg(c->CreateModelCompilationOptionsFromSessionOptions(rt().env, so, &m)).empty()) return;
-        const bool ok = msg(c->ModelCompilationOptions_SetInputModelPath(m, path(model).c_str())).empty() &&
-                        msg(c->ModelCompilationOptions_SetOutputModelPath(m, path(to).c_str())).empty() &&
-                        msg(c->ModelCompilationOptions_SetEpContextEmbedMode(m, true)).empty() &&
-                        msg(c->ModelCompilationOptions_SetFlags(m, OrtCompileApiFlags_ERROR_IF_NO_NODES_COMPILED)).empty() &&
-                        msg(c->CompileModel(rt().env, m)).empty();
+        std::string e;
+        if (!c) return "no compile API";
+        if (!(e = msg(c->CreateModelCompilationOptionsFromSessionOptions(rt().env, so, &m))).empty()) return e;
+        (e = msg(c->ModelCompilationOptions_SetInputModelPath(m, path(model).c_str()))).empty() &&
+            (e = msg(c->ModelCompilationOptions_SetOutputModelPath(m, path(to).c_str()))).empty() &&
+            (e = msg(c->ModelCompilationOptions_SetEpContextEmbedMode(m, true))).empty() &&
+            (e = msg(c->ModelCompilationOptions_SetFlags(m, OrtCompileApiFlags_ERROR_IF_NO_NODES_COMPILED))).empty() &&
+            (e = msg(c->CompileModel(rt().env, m))).empty();
         c->ReleaseModelCompilationOptions(m);
-        if (!ok) erase(to);
+        if (!e.empty()) erase(to);
+        return e;
     }
 };
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -260,7 +261,9 @@ private fun AccelSetup(p: Player) {
     val w = p.shown?.w ?: 256; val h = p.shown?.h ?: 192
     if (s != null && !s.done) {
         SettingsItem(S.accelTitle) {
-            HintText(S.accelStep(s), AMBER)
+            var now by remember { mutableStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(5000) } }
+            HintText(S.accelStep(s) + S.accelMinutes(((now - s.sinceMs) / 60_000).toInt()), AMBER)
             if (s.of > 0) LinearProgressIndicator({ s.n.toFloat() / s.of }, Modifier.fillMaxWidth().padding(vertical = 8.dp), color = ACCENT, trackColor = BAR_BG)
             SettingsButton(S.accelStop, Modifier.fillMaxWidth()) { p.cancelAccel() }
         }
@@ -270,11 +273,37 @@ private fun AccelSetup(p: Player) {
         p.srGpus.orEmpty().any { g -> g.index >= WinMl.FIRST && ThermalSr.MODELS.keys.any { WinMl.passed(g.index, it, w, h) != null } }
     }
     SettingsItem(S.accelTitle, if (ready) S.accelReady else null, info = S.accelHint) {
-        if (!ready) SettingsButton(S.accelSetup(w, h), Modifier.fillMaxWidth()) { p.startAccel() }
-        else Text(S.accelAgain, color = ACCENT, fontSize = 12.sp,
-                  modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { p.startAccel() }.padding(vertical = 4.dp))
+        // a slow compiler: which models first
+        var choosing by remember { mutableStateOf(false) }
+        val begin = { if (WinMl.slow) choosing = true else p.startAccel() }
+        if (choosing) AccelModels(w, h, { choosing = false }) { choosing = false; p.startAccel(it) }
+        else if (!ready) SettingsButton(S.accelSetup(w, h), Modifier.fillMaxWidth()) { begin() }
+        else Text(if (WinMl.slow) S.accelMore else S.accelAgain, color = ACCENT, fontSize = 12.sp,
+                  modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { begin() }.padding(vertical = 4.dp))
         s?.let { S.accelEnd(it) }?.let { Box(Modifier.padding(top = 6.dp)) { HintText(it, if (s.device != null) DIM else AMBER) } }
-        if (!ready && p.look.srGpu >= WinMl.FIRST) Box(Modifier.padding(top = 6.dp)) { HintText(S.accelOtherSize(w, h), AMBER) }
+        if (s != null && s.lost.isNotEmpty()) Box(Modifier.padding(top = 6.dp)) { HintText(S.accelLost(s.lost), AMBER) }
+        if (p.look.srGpu >= WinMl.FIRST) {
+            if (!ready) Box(Modifier.padding(top = 6.dp)) { HintText(S.accelOtherSize(w, h), AMBER) }
+            else if (p.look.srModel != ThermalSr.AUTO_MODEL && WinMl.passed(p.look.srGpu, p.look.srModel, w, h) == null)
+                Box(Modifier.padding(top = 6.dp)) { HintText(S.accelOtherModel(p.look.srModel), AMBER) }
+        }
+    }
+}
+
+/** Which models to set up, where each takes many minutes: at first the sharp one that keeps up
+ *  with a camera; later those still missing are there to add. */
+@Composable
+private fun AccelModels(w: Int, h: Int, onCancel: () -> Unit, onStart: (List<String>) -> Unit) {
+    val had = remember(w, h) { ThermalSr.LIGHT_FIRST.associateWith { m -> WinMl.ENGINES.indices.firstNotNullOfOrNull { WinMl.passed(WinMl.FIRST + it, m, w, h) } } }
+    var picked by remember { mutableStateOf(if (had.values.all { it == null }) setOf("v8t") else emptySet()) }
+    HintText(S.accelSlow, AMBER)
+    Spacer(Modifier.height(4.dp))
+    for (m in ThermalSr.LIGHT_FIRST.asReversed())
+        SettingsSwitch(S.srModelName(m), m in picked, { on -> picked = if (on) picked + m else picked - m },
+                       hint = had[m]?.let { S.accelHas(it.ms) })
+    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsButton(S.cancel, Modifier.weight(1f), onClick = onCancel)
+        SettingsButton(S.accelStart(picked.size), Modifier.weight(1f), enabled = picked.isNotEmpty(), strong = true) { onStart(ThermalSr.LIGHT_FIRST.filter { it in picked }) }
     }
 }
 
