@@ -28,6 +28,7 @@ import com.magnity.viewer.ui.SHEET_BG
 import com.magnity.viewer.ui.SettingsButton
 import com.magnity.viewer.ui.ThinSlider
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -353,9 +354,9 @@ private fun ReadoutBar(p: Player) {
         Modifier.fillMaxWidth().background(Color(0xFF161B22)).padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        ReadoutChip(S.max, d.max, Color(0xFFFF5040))
-        ReadoutChip(S.min, d.min, Color(0xFF40A0FF))
-        ReadoutChip(S.center, d.center(), Color.White)
+        MarkChip(p, MARK_MAX, S.max, d.max, Color(0xFFFF5040))
+        MarkChip(p, MARK_MIN, S.min, d.min, Color(0xFF40A0FF))
+        MarkChip(p, MARK_CENTRE, S.center, d.center(), Color.White)
         p.spots.forEachIndexed { i, (x, y) -> ReadoutChip("S${i + 1}", d.at(x, y), SPOT) }
         p.rois.forEachIndexed { i, b ->
             val st = Analysis.stats(d.raw, d.w, d.h, b)
@@ -366,10 +367,23 @@ private fun ReadoutBar(p: Player) {
     }
 }
 
+/** A readout with a mark on the picture: a click hides or shows that (its dot then a ring). */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ReadoutChip(k: String, v: Float?, col: Color) {
+private fun MarkChip(p: Player, bit: Int, k: String, v: Float?, col: Color) {
+    val on = p.marks and bit != 0
+    TooltipArea(delayMillis = 500, tooltip = {
+        Text(S.markTip(on), color = FG, fontSize = 12.sp,
+             modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF30363D)).padding(horizontal = 10.dp, vertical = 6.dp))
+    }) {
+        Box(Modifier.clip(RoundedCornerShape(6.dp)).clickable(role = Role.Checkbox) { p.toggleMark(bit) }) { ReadoutChip(k, v, col, on) }
+    }
+}
+
+@Composable
+private fun ReadoutChip(k: String, v: Float?, col: Color, filled: Boolean = true) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(9.dp).background(col, RoundedCornerShape(5.dp)))
+        Box(Modifier.size(9.dp).then(if (filled) Modifier.background(col, RoundedCornerShape(5.dp)) else Modifier.border(1.5.dp, col.copy(alpha = 0.6f), RoundedCornerShape(5.dp))))
         Spacer(Modifier.width(6.dp))
         Text(k, fontSize = 12.sp, color = Color.Gray)
         Spacer(Modifier.width(6.dp))
@@ -523,11 +537,12 @@ private fun Picture(p: Player) {
                   dstSize = IntSize(rect.width.toInt(), rect.height.toInt()),
                   filterQuality = if (p.look.smooth) FilterQuality.Low else FilterQuality.None)
         fun pos(x: Int, y: Int) = Offset(rect.left + (x + 0.5f) / d.w * rect.width, rect.top + (y + 0.5f) / d.h * rect.height)
-        labels.keep(pos(d.maxPos % d.w, d.maxPos / d.w)); labels.keep(pos(d.minPos % d.w, d.minPos / d.w))
+        if (p.marks and MARK_MAX != 0) labels.keep(pos(d.maxPos % d.w, d.maxPos / d.w))
+        if (p.marks and MARK_MIN != 0) labels.keep(pos(d.minPos % d.w, d.minPos / d.w))
         p.spots.forEach { (x, y) -> labels.keep(pos(x, y)) }
-        marker(pos(d.maxPos % d.w, d.maxPos / d.w), Color(0xFFFF5040), TempUnit.num(d.max), labels)
-        marker(pos(d.minPos % d.w, d.minPos / d.w), Color(0xFF40A0FF), TempUnit.num(d.min), labels)
-        cross(Offset(rect.center.x, rect.center.y), Color.White, 10f)
+        if (p.marks and MARK_MAX != 0) marker(pos(d.maxPos % d.w, d.maxPos / d.w), Color(0xFFFF5040), TempUnit.num(d.max), labels)
+        if (p.marks and MARK_MIN != 0) marker(pos(d.minPos % d.w, d.minPos / d.w), Color(0xFF40A0FF), TempUnit.num(d.min), labels)
+        if (p.marks and MARK_CENTRE != 0) cross(Offset(rect.center.x, rect.center.y), Color.White, 10f)
         p.spots.forEachIndexed { i, (x, y) ->
             d.at(x, y)?.let { v -> cross(pos(x, y), SPOT, 8f); labels.put(this, pos(x, y), "S${i + 1} " + TempUnit.num(v), SPOT) }
         }

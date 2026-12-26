@@ -141,6 +141,10 @@ object S {
     val record get() = t("Record", "錄影", "录像")
     val stopRecord get() = t("Stop", "停止", "停止")
     val recordFolder get() = t("Folder…", "資料夾…", "文件夹…")
+    val recordAs get() = t("Record as", "錄影格式", "录像格式")
+    val recordAsHint get() = t("MP4: a video of the picture with its marks, for any player. .mgt: every pixel's temperature, to open and measure in LibreTherm again.",
+        "MP4：畫面連同標記的影片，任何播放器都能開。.mgt：保留每個像素的溫度，可以在 LibreTherm 重新開啟和量測。",
+        "MP4：画面连同标记的视频，任何播放器都能打开。.mgt：保留每个像素的温度，可以在 LibreTherm 重新打开和测量。")
     val recordFolderTitle get() = t("Where to save recordings", "錄影存放的資料夾", "录像保存的文件夹")
     fun recording(n: Int, s: Float) = t("REC %d frames · %.1f s", "錄影中 %d 幀 · %.1f 秒", "录像中 %d 帧 · %.1f 秒").format(n, s)
     fun saved(name: String) = t("Saved $name", "已存 $name", "已保存 $name")
@@ -194,6 +198,11 @@ object S {
     val lineHint get() = t("Drag on the picture to draw the profile line; point at its chart to see the place on the line.", "在畫面上拖曳畫剖面線；游標移到圖表上，線上會標出對應位置。", "在画面上拖拽画剖面线；光标移到图表上，线上会标出对应位置。")
     // the report
     val htmlLang get() = t("en", "zh-Hant", "zh-Hans")
+    val marks get() = t("Marks on the picture", "畫面上的標記", "画面上的标记")
+    val marksHint get() = t("Also in snapshots, reports and videos. A click on Max, Min or Centre under the picture does the same.",
+        "照片、報告和影片也一樣。點畫面下方的「最高」「最低」「中心」也能開關。", "照片、报告和视频也一样。点画面下方的“最高”“最低”“中心”也能开关。")
+    fun markTip(on: Boolean) = if (on) t("Click to hide its mark on the picture", "點一下，隱藏畫面上的標記", "点一下，隐藏画面上的标记")
+        else t("Click to show its mark on the picture", "點一下，顯示畫面上的標記", "点一下，显示画面上的标记")
     val valuesBox get() = t("Values on the picture", "畫面上的數值表", "画面上的数值表")
     val valuesHint get() = t("max, min, centre, spots and boxes at the bottom left; saved in snapshots too", "左下角列出最高、最低、中心、測點和框，拍照也會存進去", "左下角列出最高、最低、中心、测点和框，拍照也会存进去")
     val report get() = t("Report", "報告", "报告")

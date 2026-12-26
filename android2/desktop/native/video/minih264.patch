@@ -1,0 +1,46 @@
+--- a/minih264e.h
++++ b/minih264e.h
+@@ -12,11 +12,11 @@
+ #endif
+ 
+ #ifndef H264E_SVC_API
+-#   define H264E_SVC_API 1
++#   define H264E_SVC_API 0       /* LibreTherm: plain H.264, */
+ #endif
+ 
+ #ifndef H264E_MAX_THREADS
+-#   define H264E_MAX_THREADS 4
++#   define H264E_MAX_THREADS 0   /* on the caller's thread */
+ #endif
+ 
+ /**
+@@ -8925,7 +8925,17 @@
+         UE(0);                                          // frame_crop_top_offset
+         UE((enc->frame.h - enc->param.height) >> 1);    // frame_crop_bottom_offset
+     }
+-    U1(0);      // vui_parameters_present_flag
++    // LibreTherm: say what the colours are (BT.709, limited range), or players guess by size
++    U1(1);      // vui_parameters_present_flag
++    U(2, 0);    // aspect_ratio_info_present_flag, overscan_info_present_flag
++    U1(1);      // video_signal_type_present_flag
++    U(3, 5);    // video_format: unspecified
++    U1(0);      // video_full_range_flag
++    U1(1);      // colour_description_present_flag
++    U(8, 1);    // colour_primaries
++    U(8, 1);    // transfer_characteristics
++    U(8, 1);    // matrix_coefficients
++    U(6, 0);    // chroma_loc, timing, nal_hrd, vcl_hrd, pic_struct, bitstream_restriction
+ 
+ #if H264E_SVC_API
+     if(profile_idc == SCALABLE_BASELINE)
+@@ -10525,8 +10535,8 @@
+         h264e_deblock_luma(mbyuv->yuv[0], mbyuv->stride[0], &par);
+ 
+         qp_this = qpy2qpc[qp_this + DQP_CHROMA];
+-        qp_left = qpy2qpc[qp_left + DQP_CHROMA];
+-        qp_top = qpy2qpc[qp_top + DQP_CHROMA];
++        qp_left = qpy2qpc[(qp_left > 51 ? 51 : qp_left) + DQP_CHROMA];   // LibreTherm: 255 outside the picture
++        qp_top = qpy2qpc[(qp_top > 51 ? 51 : qp_top) + DQP_CHROMA];   // LibreTherm: 255 outside the picture
+         cr++;
+     }
+ }

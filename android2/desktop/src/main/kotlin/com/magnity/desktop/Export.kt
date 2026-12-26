@@ -13,32 +13,47 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import javax.imageio.ImageIO
 
-/** What the window shows on top of the picture, for a snapshot. */
-class Overlay(val spots: List<Pair<Int, Int>>, val rois: List<Roi>, val line: Line?, val values: Boolean = false)
+/** What the window shows on top of the picture, for a snapshot; [marks]: which of the maximum,
+ *  minimum and centre are marked. */
+class Overlay(val spots: List<Pair<Int, Int>>, val rois: List<Roi>, val line: Line?, val values: Boolean = false, val marks: Int = MARKS)
+
+internal const val MARK_MAX = 1
+internal const val MARK_MIN = 2
+internal const val MARK_CENTRE = 4
+internal const val MARKS = 7
 
 /** Snapshots (PNG + a one-frame .mgt) and CSV files. */
 object Export {
     private const val BAR = 74          // the colour bar's column right of the picture, px
 
-    /** The picture as shown: markers, spot, boxes, profile line and the colour bar. */
-    fun picture(r: Rendered, look: Look, o: Overlay): BufferedImage {
-        val img = BufferedImage(r.pw + BAR, r.ph, BufferedImage.TYPE_INT_RGB)
-        img.setRGB(0, 0, r.pw, r.ph, r.argb, 0, r.pw)
+    /** The picture as shown: markers, spot, boxes, profile line and the colour bar; each of its
+     *  pixels [scale] × [scale]. */
+    fun picture(r: Rendered, look: Look, o: Overlay, scale: Int = 1): BufferedImage {
+        val pw = r.pw * scale; val ph = r.ph * scale
+        val img = BufferedImage(pw + BAR, ph, BufferedImage.TYPE_INT_RGB)
+        val d = (img.raster.dataBuffer as java.awt.image.DataBufferInt).data
+        for (y in 0 until ph) {
+            val to = y * img.width
+            if (scale == 1) System.arraycopy(r.argb, y * pw, d, to, pw)
+            else if (y % scale != 0) System.arraycopy(d, to - img.width, d, to, pw)
+            else for (x in 0 until pw) d[to + x] = r.argb[y / scale * r.pw + x / scale]
+        }
         val g = img.createGraphics()
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
-        g.font = Font(Font.MONOSPACED, Font.BOLD, maxOf(12, r.ph / 36))
-        val sx = r.pw.toFloat() / r.w; val sy = r.ph.toFloat() / r.h
+        g.font = Font(Font.MONOSPACED, Font.BOLD, maxOf(12, ph / 36))
+        val sx = pw.toFloat() / r.w; val sy = ph.toFloat() / r.h
         fun px(x: Float) = (x * sx).toInt()
         fun py(y: Float) = (y * sy).toInt()
         fun centre(p: Int) = Pair(px(p % r.w + 0.5f), py(p / r.w + 0.5f))
 
-        val (mxX, mxY) = centre(r.maxPos); ring(g, mxX, mxY, Color(0xFF5040)); label(g, mxX, mxY, TempUnit.num(r.max), r.pw)
-        val (mnX, mnY) = centre(r.minPos); ring(g, mnX, mnY, Color(0x40A0FF)); label(g, mnX, mnY, TempUnit.num(r.min), r.pw)
-        cross(g, r.pw / 2, r.ph / 2, Color.WHITE, 10)
+        fun extreme(p: Int, v: Float, c: Int) { val (x, y) = centre(p); ring(g, x, y, Color(c)); label(g, x, y, TempUnit.num(v), pw) }
+        if (o.marks and MARK_MAX != 0) extreme(r.maxPos, r.max, 0xFF5040)
+        if (o.marks and MARK_MIN != 0) extreme(r.minPos, r.min, 0x40A0FF)
+        if (o.marks and MARK_CENTRE != 0) cross(g, pw / 2, ph / 2, Color.WHITE, 10)
         o.spots.forEachIndexed { i, (x, y) -> r.at(x, y)?.let { v ->
             val c = Color(Analysis.SPOT_COLOUR)
-            cross(g, px(x + 0.5f), py(y + 0.5f), c, 8); label(g, px(x + 0.5f), py(y + 0.5f), "S${i + 1} " + TempUnit.num(v), r.pw, c)
+            cross(g, px(x + 0.5f), py(y + 0.5f), c, 8); label(g, px(x + 0.5f), py(y + 0.5f), "S${i + 1} " + TempUnit.num(v), pw, c)
         } }
         o.rois.forEachIndexed { i, roi ->
             val c = Color(Analysis.ROI_COLOURS[i % Analysis.ROI_COLOURS.size])
@@ -47,20 +62,20 @@ object Export {
             g.stroke = BasicStroke(3f); g.color = Color.BLACK; g.drawRect(x, y, w, h)
             g.stroke = BasicStroke(1.5f); g.color = c; g.drawRect(x, y, w, h)
             val s = Analysis.stats(r.raw, r.w, r.h, roi)
-            label(g, x, y + 4, "R${i + 1} " + TempUnit.num(s.mean), r.pw, c)
+            label(g, x, y + 4, "R${i + 1} " + TempUnit.num(s.mean), pw, c)
         }
         o.line?.let { l ->
             g.stroke = BasicStroke(3f); g.color = Color.BLACK
             g.drawLine(px(l.ax), py(l.ay), px(l.bx), py(l.by))
             g.stroke = BasicStroke(1.5f); g.color = Color.WHITE
             g.drawLine(px(l.ax), py(l.ay), px(l.bx), py(l.by))
-            label(g, px(l.ax), py(l.ay), "A", r.pw); label(g, px(l.bx), py(l.by), "B", r.pw)
+            label(g, px(l.ax), py(l.ay), "A", pw); label(g, px(l.bx), py(l.by), "B", pw)
         }
         if (o.values) {
             // bottom left, as in the window
             val rows = Analysis.values(r, o); val m = g.fontMetrics; val pad = 6
             val kw = rows.maxOf { m.stringWidth(it.name) }; val vw = rows.maxOf { m.stringWidth(it.text) }
-            val bh = rows.size * m.height + 2 * pad; val bw = kw + vw + 14 + 2 * pad; val y0 = r.ph - bh - 8
+            val bh = rows.size * m.height + 2 * pad; val bw = kw + vw + 14 + 2 * pad; val y0 = ph - bh - 8
             g.color = Color(0, 0, 0, 170); g.fillRect(8, y0, bw, bh)
             rows.forEachIndexed { i, v ->
                 val y = y0 + pad + m.ascent + i * m.height
@@ -70,7 +85,7 @@ object Export {
         }
         // the colour bar
         val lut = Palettes.lut(look.palette, r.gamma)
-        val bx = r.pw + 10; val top = 6; val bh = r.ph - 12
+        val bx = pw + 10; val top = 6; val bh = ph - 12
         for (yy in 0 until bh) { g.color = Color(lut[255 - yy * 255 / maxOf(bh - 1, 1)]); g.drawLine(bx, top + yy, bx + 14, top + yy) }
         g.color = Color.GRAY; g.stroke = BasicStroke(1f); g.drawRect(bx, top, 14, bh)
         g.color = Color.WHITE

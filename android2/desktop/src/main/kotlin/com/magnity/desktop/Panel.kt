@@ -142,6 +142,12 @@ private fun MeasureCard(p: Player) {
     }
     if (p.rois.isNotEmpty() || p.line != null || p.spots.isNotEmpty())
         SettingsButton(S.clearAll) { p.rois.clear(); p.line = null; p.spots.clear() }
+    SettingsItem(S.marks, info = S.marksHint) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((bit, name) in listOf(MARK_MAX to S.max, MARK_MIN to S.min, MARK_CENTRE to S.center))
+                SettingsButton(name, Modifier.weight(1f), strong = p.marks and bit != 0) { p.toggleMark(bit) }
+        }
+    }
     SettingsSwitch(S.valuesBox, p.values, { p.values = it; Settings.values = it }, info = S.valuesHint)
     SettingsSwitch(S.charts, p.charts, { p.charts = it })
     Emissivity(p)
@@ -315,6 +321,9 @@ private fun SettingsCardBody(p: Player, onOpen: () -> Unit, onRecordDir: () -> U
     }
     var snapDir by remember { mutableStateOf(Settings.snapshotDir) }
     var recDir by remember { mutableStateOf(Settings.recordDir) }
+    SettingsItem(S.recordAs, info = S.recordAsHint) {
+        Segmented(listOf(REC_BOTH to "MP4 + .mgt", REC_VIDEO to "MP4", REC_DATA to ".mgt"), p.recordAs) { p.pickRecordAs(it) }
+    }
     FolderRow(S.recordFolderTitle, recDir) { onRecordDir(); recDir = Settings.recordDir }
     FolderRow(S.snapshotFolderTitle, snapDir) {
         chooseFolder(S.snapshotFolderTitle, Settings.snapshotDir)?.let { Settings.snapshotDir = it.path; snapDir = it.path }

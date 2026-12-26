@@ -37,7 +37,8 @@ import java.util.concurrent.Executors
  * look. Frames are rendered on one background thread, the newest request wins; playback
  * follows the frames' own timestamps (× [speed]), skipping frames rather than falling behind.
  * A camera is read on its own thread ([startLive]); [startRecording] writes its frames to a
- * .mgt as they arrive, every one, whatever the display keeps up with.
+ * .mgt as they arrive, every one, whatever the display keeps up with, and the pictures shown to
+ * an MP4 ([VideoWriter]).
  */
 class Player(private val scope: CoroutineScope) {
     var file by mutableStateOf<MgtFile?>(null); private set
@@ -62,7 +63,10 @@ class Player(private val scope: CoroutineScope) {
     var lineAt by mutableStateOf<Float?>(null)
     /** The values box on the picture, also saved with it. */
     var values by mutableStateOf(Settings.values)
-    private fun overlay() = Overlay(spots.toList(), rois.toList(), line, values)
+    /** Which of the maximum, minimum and centre are marked on it (MARK_MAX …). */
+    var marks by mutableIntStateOf(Settings.marks); private set
+    fun toggleMark(bit: Int) { marks = marks xor bit; Settings.marks = marks }
+    private fun overlay() = Overlay(spots.toList(), rois.toList(), line, values, marks)
     /** The histogram / profile charts under the picture. */
     var charts by mutableStateOf(Settings.charts)
     /** The side panel: shown, the
@@ -137,6 +141,9 @@ class Player(private val scope: CoroutineScope) {
     @Volatile private var liveThread: Thread? = null
     private val recLock = Any()
     private var writer: MgtWriter? = null
+    private var video: VideoWriter? = null
+    /** The last recording's video while its end is written. */
+    @Volatile private var ending: VideoWriter? = null
     /** The orientation the recording was started in: its frames are written turned so (the
      *  phone's .mgt holds the oriented grid), whatever the picture does meanwhile. */
     private var recRotation = 0
@@ -196,6 +203,10 @@ class Player(private val scope: CoroutineScope) {
                 }
                 val (rd, img) = r.getOrElse { error = it.message ?: it.javaClass.simpleName; return@collect }
                 if (live !== fr.src) return@collect
+                synchronized(recLock) { video }?.let { v ->
+                    v.add(rd, l, overlay())
+                    if (synchronized(recLock) { writer } == null) { val k = v.frames; scope.launch { recFrames = k } }
+                }
                 ready.value = Ready(rd, img, fr.src, true)
             }
         }
@@ -567,37 +578,58 @@ class Player(private val scope: CoroutineScope) {
         check(src !== live)
     }
 
-    /** Start writing the camera's frames to a new .mgt in [dir]. */
+    /** What [startRecording] writes, from the next one on. */
+    var recordAs by mutableStateOf(Settings.recordAs); private set
+    fun pickRecordAs(v: String) { recordAs = v; Settings.recordAs = v }
+
+    /** Start writing the camera's frames to a new .mgt in [dir], and / or the pictures to an
+     *  .mp4 of the same name ([recordAs]). */
     fun startRecording(dir: File) {
         val src = live ?: return
-        val f = File(dir, "LibreTherm_" + SimpleDateFormat("yyyyMMdd_HHmmss").format(Date()) + "." + MgtFile.EXT)
+        val base = "LibreTherm_" + SimpleDateFormat("yyyyMMdd_HHmmss").format(Date())
         runCatching {
             dir.mkdirs()
             // the camera's own readings and emissivity (a custom ε is applied again on playback),
             // turned as shown, like the phone's
             val l = look
             val (ow, oh) = Renderer.orientedSize(src.width, src.height, l)
-            val w = MgtWriter(f, ow, oh, src.baseEmissivity)
-            synchronized(recLock) { recRotation = l.rotation; recMirror = l.mirror; writer = w }
-            recFile = f; recFrames = 0
+            val w = if (recordAs == REC_VIDEO) null else MgtWriter(File(dir, "$base.${MgtFile.EXT}"), ow, oh, src.baseEmissivity)
+            val v = if (recordAs == REC_DATA) null else VideoWriter(File(dir, "$base.mp4")) { e ->
+                scope.launch { error = S.recordFailed(e.message ?: e.javaClass.simpleName); if (w == null) stopRecording() }
+            }
+            synchronized(recLock) { recRotation = l.rotation; recMirror = l.mirror; writer = w; video = v }
+            recFile = w?.file ?: v!!.file; recFrames = 0
             Settings.recordDir = dir.path
         }.onFailure { error = S.recordFailed(it.message ?: it.javaClass.simpleName) }
     }
 
     fun toggleRecording() {
         if (live == null) return
-        if (recFile != null) notice = stopRecording()?.let { S.saved(it.path) }
-        else { notice = null; startRecording(File(Settings.recordDir)) }
+        if (recFile == null) { notice = null; startRecording(File(Settings.recordDir)); return }
+        val data = recFile?.takeIf { it.extension == MgtFile.EXT }
+        stopRecording()
+        val v = ending
+        if (v == null) { notice = data?.let { S.saved(it.path) }; return }
+        // the video's last pictures are still being written
+        scope.launch {
+            withContext(Dispatchers.IO) { v.join() }
+            val ok = v.frames > 0 && !v.failed
+            val names = listOfNotNull(v.file.takeIf { ok }?.path, data?.let { if (ok) it.name else it.path })
+            if (names.isNotEmpty()) notice = S.saved(names.joinToString(" + "))
+        }
     }
 
-    /** Close the recording; returns it, or null when none was running. */
-    fun stopRecording(): File? {
-        val w = synchronized(recLock) { writer.also { writer = null } } ?: return null
-        runCatching { w.close() }.onFailure { error = S.recordFailed(it.message ?: it.javaClass.simpleName) }
-        val f = recFile
+    /** Close the recording; its video's end is written in the background ([finishVideo]). */
+    fun stopRecording() {
+        val (w, v) = synchronized(recLock) { (writer to video).also { writer = null; video = null } }
+        if (w == null && v == null) return
+        w?.let { runCatching { it.close() }.onFailure { e -> error = S.recordFailed(e.message ?: e.javaClass.simpleName) } }
+        v?.finish(); ending = v
         recFile = null
-        return f
     }
+
+    /** Before the app goes: the video just stopped, to its end. */
+    fun finishVideo() { ending?.join(5000) }
 
     /** Length of the recording, ms. */
     fun durationMs(): Long = if (times.isEmpty()) 0 else times.last() - times.first()

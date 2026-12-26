@@ -133,6 +133,9 @@ The licence texts are in the packages' `legal/` folder (`desktop/packaging/legal
   ONNX Runtime GPU 1.32.0 (MIT). Desktop, Linux only, **not shipped**: the app downloads the
   makers' PyPI wheels when the user asks for CUDA; the licences are kept beside the libraries in
   `~/.cache/LibreTherm/cuda`.
+- minih264 and minimp4 (https://github.com/lieff/minih264, https://github.com/lieff/minimp4) —
+  CC0 1.0 (public domain), by lieff. The desktop's MP4 recording; minih264 with small changes
+  (`desktop/native/video/minih264.patch`), compiled into `libltvideo.so` / `ltvideo.dll`.
 - Dynarmic (https://github.com/azahar-emu/dynarmic) — 0BSD; with its bundled fmt (MIT), mcl
   (MIT), robin-map (MIT), xbyak (BSD 3-Clause), Zydis and Zycore (MIT), and Boost headers
   (Boost Software License 1.0). Linked into `magbridge` / `magbridge.exe`, the MAG160 helper
