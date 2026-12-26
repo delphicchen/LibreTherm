@@ -291,8 +291,15 @@ private fun CameraMenu(p: Player, few: Boolean) {
         BarButton(p.live?.label ?: S.camera, IC_CAMERA, if (few) "▾" else (p.live?.label ?: S.camera) + " ▾",
                   tint = if (p.live != null) Color(0xFF40D060) else FG) { open = true; p.scanCameras() }
         DropdownMenu(open, { open = false }) {
+            val rawFrames = @Composable { d: UvcRaw.Device ->
+                DropdownMenuItem(text = { Text("    " + S.rawFrames, fontSize = 12.sp) }, enabled = !p.rawBusy,
+                                 onClick = { open = false; p.saveRawFrames(d) })
+            }
+            // the camera in use may be missing from the list below (its formats can't be read then)
+            val shown = (p.live as? UvcSource)?.dev
             if (p.live != null) {
                 DropdownMenuItem(text = { Text(S.disconnect) }, onClick = { open = false; p.stopLive() })
+                shown?.let { rawFrames(it) }
                 HorizontalDivider()
             }
             for (c in p.cameras) {
@@ -308,6 +315,7 @@ private fun CameraMenu(p: Player, few: Boolean) {
                 if (c.needsSdk && Mag160.sdkReady())
                     DropdownMenuItem(text = { Text("    " + S.sdkChange, fontSize = 12.sp) },
                                      onClick = { open = false; if (pickSdk(p)) p.scanCameras() })
+                c.uvc?.takeIf { it.id != shown?.id }?.let { rawFrames(it) }
             }
             if (p.cameras.isEmpty())
                 Text(p.cameraNote ?: S.noCameras, fontSize = 12.sp, color = DIM,

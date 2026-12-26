@@ -511,8 +511,26 @@ class Player(private val scope: CoroutineScope) {
         }
     }
 
+    /** Save what camera [dev] sends, undecoded, next to the snapshots ([RawFrames]); the camera
+     *  shown is let go of first, as it may be that one. */
+    var rawBusy by mutableStateOf(false); private set
+    fun saveRawFrames(dev: UvcRaw.Device) {
+        if (rawBusy) return
+        rawBusy = true
+        val prev = liveThread
+        stopLive()
+        error = null; notice = S.rawReading
+        scope.launch {
+            withContext(Dispatchers.IO) { prev?.join(2000); runCatching { RawFrames.save(dev, File(Settings.snapshotDir)) } }
+                .onSuccess { notice = S.rawSaved(it.path) }
+                .onFailure { notice = null; error = S.saveFailed(it.message ?: it.javaClass.simpleName) }
+            rawBusy = false
+        }
+    }
+
     /** Show [open]'s camera, in place of a file or another camera. */
     fun startLive(label: String, open: () -> LiveSource) {
+        if (rawBusy) return
         val prev = liveThread
         stopLive()
         scope.launch {

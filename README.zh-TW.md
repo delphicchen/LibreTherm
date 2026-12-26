@@ -46,6 +46,7 @@ https://github.com/user-attachments/assets/e746394e-5896-42d5-a722-6e5bf1a623f8
 | 海康 **`2BDF:0102`** 模組（USB）：夜貓 JS-P20；HTI HT-203U、Topdon TC001 Mini 代碼相同 | 256×192 | 🧪 2.22 新增 — JS-P20 實測 25 fps，其他型號未測；發射率用相機自己的設定 | — |
 | 高德智感 **MobIR 2S** / **2T**（USB） | 256×192 | 🧪 實驗性 — 2S 實機可出圖；不控制對焦（原廠 ZM11A SDK） | — 不支援 |
 | Thermal Master **P3** / **P1**（USB） | 256×192 / 160×120 | 🧪 測試版（2.17.16，不需廠商 SDK）——P3 由使用者實機測過；只有高增益（−20…150 °C）；P1 未測試 | 🧪 沿用手機版程式（libusb）——P3 已在 Windows 11 實測（約 25 fps）；P1 未測試；Windows 需要 WinUSB 驅動（原廠電腦軟體會安裝） |
+| Thermal Master **X3**（AC020，USB） | 384×288 | — | 🧪 0.3.19 起測試中：依相機的格式清單寫成，還沒接過實機；30 fps；不用裝驅動 |
 | Seek Thermal **Compact** / **Compact PRO**（USB） | 206×154 / 320×240 | 🧪 測試版，2.23 起（不需廠商 SDK）——Compact 已實機測試；近似溫度（原始計數）；PRO 未測試 | 🧪 沿用手機版協定（libusb）——Compact 已於 Linux 實測；Windows 要 WinUSB（Zadig）；PRO 未測試 |
 
 ## ✨ 特色
@@ -119,13 +120,13 @@ https://github.com/user-attachments/assets/e746394e-5896-42d5-a722-6e5bf1a623f8
 
 </details>
 
-**下載**：[desktop-v0.3.18](https://github.com/delphicchen/LibreTherm/releases/tag/desktop-v0.3.18)，免安裝、已內附 Java：
+**下載**：[desktop-v0.3.19](https://github.com/delphicchen/LibreTherm/releases/tag/desktop-v0.3.19)，免安裝、已內附 Java：
 
-- **Windows 10 / 11（x64）**：`LibreTherm-desktop-0.3.18-windows-x64.exe`——單一檔案，雙擊就能開。
+- **Windows 10 / 11（x64）**：`LibreTherm-desktop-0.3.19-windows-x64.exe`——單一檔案，雙擊就能開。
   第一次啟動會解壓到 `%LOCALAPPDATA%\LibreTherm`（約 85 MB，幾秒鐘），之後啟動很快。
   目前沒有程式碼簽章，SmartScreen 可能會擋：按 **其他資訊 → 仍要執行**。另有免安裝 `.zip`
   （資料夾裡的 `LibreTherm.exe`）。
-- **Linux（x64）**：`LibreTherm-desktop-0.3.18-linux-amd64.deb`（Debian 12 以上 / Ubuntu 22.04 以上：`sudo apt install ./LibreTherm-desktop-0.3.18-linux-amd64.deb`，裝好後在「圖形」選單裡），或解開 `LibreTherm-desktop-0.3.18-linux-x64.tar.gz`，執行 `LibreTherm/bin/LibreTherm`。
+- **Linux（x64）**：`LibreTherm-desktop-0.3.19-linux-amd64.deb`（Debian 12 以上 / Ubuntu 22.04 以上：`sudo apt install ./LibreTherm-desktop-0.3.19-linux-amd64.deb`，裝好後在「圖形」選單裡），或解開 `LibreTherm-desktop-0.3.19-linux-x64.tar.gz`，執行 `LibreTherm/bin/LibreTherm`。
 
 **接下來**：實機測試（Tiny、HIK、Windows）、可見光融合；高德 MobIR 不在電腦版規劃內。細節與編譯方式見 [`android2/desktop/`](android2/desktop/README.md)。
 

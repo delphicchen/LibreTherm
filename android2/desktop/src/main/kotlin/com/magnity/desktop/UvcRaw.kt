@@ -1,5 +1,7 @@
 package com.magnity.desktop
 
+import java.io.File
+
 /**
  * Raw UVC frames through the OS's camera stack (native/uvcraw*.cpp): V4L2 on Linux, Media
  * Foundation on Windows — no driver to install. The library rides in the jar
@@ -10,7 +12,19 @@ object UvcRaw {
         override fun toString() = "$fourcc ${w}x$h"
     }
 
-    class Device(val id: String, val name: String, val formats: List<Format>)
+    class Device(val id: String, val name: String, val formats: List<Format>) {
+        /** Its USB ids, "vvvv:pppp"; null where the OS does not say. */
+        val usbId: String? by lazy {
+            Regex("vid_([0-9a-f]{4})&pid_([0-9a-f]{4})").find(id.lowercase())?.let { "${it.groupValues[1]}:${it.groupValues[2]}" }
+                ?: runCatching {
+                    val usb = File("/sys/class/video4linux/${File(id).name}/device").canonicalFile.parentFile
+                    File(usb, "idVendor").readText().trim() + ":" + File(usb, "idProduct").readText().trim()
+                }.getOrNull()
+        }
+    }
+
+    /** An open stream's frames, from one thread: the bytes of the next one, 0 on timeout. */
+    interface Reader : AutoCloseable { fun read(buf: ByteArray, timeoutMs: Int): Int }
 
     /** Loaded, or why not (the camera list then says so). */
     val loaded: Result<Unit> by lazy { runCatching { load() } }
@@ -34,9 +48,9 @@ object UvcRaw {
     }
 
     /** An open stream; [read] and [close] from one thread. */
-    class Stream internal constructor(private var h: Long, val format: Format) : AutoCloseable {
+    class Stream internal constructor(private var h: Long, val format: Format) : Reader {
         /** Bytes of the next frame in [buf], 0 on timeout; throws when the camera is gone. */
-        fun read(buf: ByteArray, timeoutMs: Int): Int {
+        override fun read(buf: ByteArray, timeoutMs: Int): Int {
             val n = nativeRead(h, buf, timeoutMs)
             if (n < 0) throw java.io.IOException("the camera stopped")
             return n

@@ -204,7 +204,8 @@ private fun QualityCard(p: Player) {
     if (!look.sr) HintText(S.srOffHint) else {
         val now = d?.srNote?.let(::srState)
         // Automatic's device was timed, no other
-        val times = if (look.srGpu != ThermalSr.AUTO) emptyMap() else ThermalSr.knownTimes().associate { (n, t) -> n to " · %.0f ms".format(t.ms) }
+        val px = p.shown?.let { it.w * it.h / (160f * 120f) } ?: 1f     // timed at 160×120
+        val times = if (look.srGpu != ThermalSr.AUTO) emptyMap() else ThermalSr.knownTimes().associate { (n, t) -> n to " · %.0f ms".format(t.ms * px) }
         PickRow(S.srQuality, look.srModel,
                 listOf(ThermalSr.AUTO_MODEL to S.srAutoModel) + ThermalSr.MODELS.keys.map { it to S.srModelName(it) + (times[it] ?: "") },
                 shown = now?.takeIf { look.srModel == ThermalSr.AUTO_MODEL }?.let { S.srAutoNow(S.srModelName(it.model).substringBefore(" — ")) }) {

@@ -31,6 +31,14 @@ class SrDevicesTest {
         for (n in listOf("NVIDIA GeForce RTX 2070", "Quadro RTX 4000", "NVIDIA GeForce GTX 1660", "AMD Radeon 890M")) assert(!SrDevices.rtx(n)) { n }
     }
 
+    /** 30 ms for a frame: that much for 160×120, a fraction of it for the bigger cameras. */
+    @Test fun budgetFollowsThePictureSize() {
+        assertEquals(30f, Renderer.per160(30f, 160, 120))
+        assertEquals(30f, Renderer.per160(30f, 120, 160))
+        assertEquals(30f / 2.56f, Renderer.per160(30f, 256, 192), 0.01f)
+        assertEquals(30f / 5.76f, Renderer.per160(30f, 384, 288), 0.01f)
+    }
+
     @Test fun note() {
         val s = srState("SR v8 · NVIDIA · CUDA · 10.8 ms")!!
         assertEquals("v8", s.model); assertEquals("NVIDIA · CUDA", s.device); assertEquals(10.8f, s.ms)

@@ -75,6 +75,13 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   start. Tested with a P3 on Windows 11; the P1 and Linux are untested. Windows: it needs the
   WinUSB driver, which the vendor's PC software already installs (else Zadig); one program at a
   time can use the camera. Linux: the .deb's udev rule gives the user the camera.
+- **Thermal Master X3** (`3474:0020`, in testing, issue #99): an ordinary UVC camera, so no
+  driver to install. Read at 384×578, 30 fps — by its size the Tiny2C's layout (picture, 2 info
+  rows, temperatures); not yet tried on a unit. Its 384×290 at 60 fps is not used.
+- **Save raw frames** (the camera menu, under each camera on the system's driver; or
+  `--raw-frames <#> <folder>`): a few undecoded frames of each uncompressed format and an
+  `info.txt`, in one .zip in the snapshot folder — to add a camera or check a layout. The frames
+  are pictures from the camera, and their info rows may hold its serial number.
 - **Seek Compact / Compact PRO**: the phone app's own `SeekSource.kt` on the same libusb
   stand-ins (no vendor SDK; Compact `289d:0010` tested on Linux, PRO `289d:0011` untested).
   Linux: the .deb's udev rule gives the user access. Windows: needs WinUSB (Zadig).
