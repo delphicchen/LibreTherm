@@ -1,6 +1,7 @@
 #!/bin/sh
 # The native pieces for Linux and Windows → $OUT/{linux,windows}-x64/: uvcraw (the host's g++ /
-# MinGW-w64 in Docker), magbridge (Linux) and ltsr (Thermal SR, both) in containers.
+# MinGW-w64 in Docker), magbridge (Linux), ltsr (Thermal SR, both) and ltvideo (MP4, both) in
+# containers.
 #   build.sh linux|windows <jdk dir with include/> <out dir>
 set -e
 cd "$(dirname "$0")"
@@ -15,6 +16,17 @@ sr() {
         -v "$(realpath "$src"):/ncnn:ro" -v "$inc:/jni:ro" -v "$bd:/b" "$img" sh -c \
         "[ -f /b/build.ninja ] || cmake -G Ninja -S /src -B /b -DNCNN_DIR=/ncnn -DJNI_INCLUDE=/jni -DSR_CORE_DIR=/appcpp $* > /b/cmake.log && ninja -C /b ltsr"
 }
+
+# video <image> <compiler prefix> <suffix> <jdk include> <jni os> <out file> [flags]: ltvideo in a container
+video() {
+    img=$1; cc=$2; sfx=$3; inc=$4; os=$5; to=$6; shift 6
+    docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/video:/src:ro" -v "$inc:/jni:ro" \
+        -v "$(realpath "$(dirname "$to")"):/out" "$img" sh -c \
+        "cd /tmp && ${cc}gcc$sfx -O3 -fPIC -w -c /src/h264.c /src/mp4.c && \
+         ${cc}g++$sfx -std=c++17 -O3 -Wall -shared -fPIC -I/jni -I/jni/$os /src/ltvideo_jni.cpp h264.o mp4.o \
+             -o /out/$(basename "$to") $*"
+}
+video/fetch_minih264.sh
 case $what in
 linux)
     mkdir -p "$out/linux-x64"
@@ -37,7 +49,9 @@ linux)
     docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/usb:/src:ro" -v "$jdk/include:/jni:ro" -v "$ubd:/b" \
         libretherm-magbridge-linux:1 sh -c \
         '[ -f /b/build.ninja ] || cmake -G Ninja -S /src -B /b -DJNI_INCLUDE=/jni > /b/cmake.log && ninja -C /b ltusb'
-    cp "$ubd/libltusb.so" "$out/linux-x64/libltusb.so" ;;
+    cp "$ubd/libltusb.so" "$out/linux-x64/libltusb.so"
+    video libretherm-magbridge-linux:1 "" -12 "$jdk/include" linux "$out/linux-x64/libltvideo.so" \
+        -static-libgcc -static-libstdc++ -Wl,--exclude-libs,ALL -s ;;
 windows)
     mkdir -p "$out/windows-x64"
     docker build -q -t magviewer-mingw:1 - < Dockerfile.mingw > /dev/null
@@ -72,6 +86,7 @@ windows)
         '[ -f /b/build.ninja ] || cmake -G Ninja -S /src -B /b -DCMAKE_TOOLCHAIN_FILE=/src/mingw64.cmake -DJNI_INCLUDE=/jni \
              -DLIBUSB_INCLUDE_DIR=/deps/libusb/include -DLIBUSB_LIBRARY=/deps/libusb/MinGW64/static/libusb-1.0.a > /b/cmake.log \
          && ninja -C /b ltusb'
-    cp "$ubd/ltusb.dll" "$out/windows-x64/ltusb.dll" ;;
+    cp "$ubd/ltusb.dll" "$out/windows-x64/ltusb.dll"
+    video magviewer-mingw:1 x86_64-w64-mingw32- -posix "$jdk/include" win32 "$out/windows-x64/ltvideo.dll" -static -s ;;
 *) echo "usage: build.sh linux|windows <jdk> <out>" >&2; exit 2 ;;
 esac

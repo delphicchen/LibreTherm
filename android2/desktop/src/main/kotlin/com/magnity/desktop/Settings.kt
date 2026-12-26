@@ -132,6 +132,15 @@ object Settings {
             p.put("recent", l.joinToString("\n"))
         }
 
+    /** Which of the maximum, minimum and centre are marked on the picture (MARK_MAX …). */
+    var marks: Int
+        get() = p.getInt("marks", MARKS) and MARKS
+        set(v) = p.putInt("marks", v)
+    /** What Record writes: REC_BOTH, REC_VIDEO or REC_DATA. */
+    var recordAs: String
+        get() = p.get("record_as", REC_BOTH).takeIf { it in setOf(REC_BOTH, REC_VIDEO, REC_DATA) } ?: REC_BOTH
+        set(v) = p.put("record_as", v)
+
     /** The picture keeps its proportions (else it is stretched to the window). */
     var keepAspect: Boolean
         get() = p.getBoolean("keep_aspect", true)

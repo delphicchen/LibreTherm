@@ -52,3 +52,25 @@ paste -d' ' "$out/fi_vector.txt" "$out/fi_flowplain.txt" | awk '
                    if (d > worst) worst = d; if (d > 0.01) over++; if (d > ($2 == "c6" ? 0.1 : 0.01)) bad++ }
     END { printf "frame_interp: vector patch fits = plain within %.1e px (%d of %d flow samples over 0.01)\n", worst, over, n
           if (bad) { print "FAIL frame_interp: the vector patch fits stray from the plain ones"; exit 1 } }'
+# the MP4 writer: read back with its own reader; where ffmpeg is, also decoded and compared
+../video/fetch_minih264.sh
+gcc -O3 -w -c -o "$out/h264.o" ../video/h264.c
+gcc -O3 -w -c -o "$out/mp4.o" ../video/mp4.c
+g++ -std=c++17 -O3 -Wall -o "$out/video_test" video_test.cpp "$out/h264.o" "$out/mp4.o"
+mkdir -p "$out/video"
+"$out/video_test" "$out/video" > "$out/video.txt" || { cat "$out/video.txt"; exit 1; }
+[ -z "$BENCH" ] || cat "$out/video.txt"
+if command -v ffmpeg > /dev/null; then
+    n=0
+    while read -r s _; do
+        f="$out/video/v$n"; n=$((n + 1))
+        db=$(ffmpeg -nostdin -v info -i "$f.mp4" -f rawvideo -pix_fmt rgb24 -s "$s" -r 25 -i "$f.rgb" -lavfi \
+            "[0:v]setpts=N/25/TB,format=gbrp[a];[1:v]setpts=N/25/TB,format=gbrp[b];[a][b]psnr" -f null - 2>&1 |
+            grep -o 'average:[0-9]*' | cut -d: -f2)
+        [ "${db:-0}" -ge 35 ] || { echo "FAIL video $s: ${db:-no} dB decoded"; exit 1; }
+    done < "$out/video.txt"
+    echo "video: $n MP4s read back and decoded, at least 35 dB"
+else
+    echo "video: $(wc -l < "$out/video.txt") MP4s read back"
+fi
+rm -f "$out"/video/v*.rgb

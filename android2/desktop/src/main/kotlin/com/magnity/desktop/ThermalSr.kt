@@ -76,7 +76,7 @@ object ThermalSr {
 
     /** A model's AUTO device and its time there. */
     class Timed(val device: Int, val ms: Float)
-    private val timed = HashMap<String, Timed>()
+    private val timed = java.util.concurrent.ConcurrentHashMap<String, Timed>()
     /** Those of [timed] taken from an earlier start's idle timing ([autoModel] may repeat one). */
     private val fromBefore = HashSet<String>()
 
@@ -144,8 +144,8 @@ object ThermalSr {
         return own.firstOrNull { it.index >= OpenVino.FIRST }?.index ?: vk
     }
 
-    /** The timings made so far ([timedAuto]), lightest model first. */
-    @Synchronized
+    /** The timings made so far ([timedAuto]), lightest model first. For the window: without the
+     *  lock, which a timing run holds for seconds. */
     fun knownTimes(): List<Pair<String, Timed>> = LIGHT_FIRST.mapNotNull { n -> timed[n]?.let { n to it } }
 
     /**

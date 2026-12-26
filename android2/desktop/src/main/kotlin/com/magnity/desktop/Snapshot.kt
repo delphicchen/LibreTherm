@@ -25,7 +25,7 @@ object Snapshot {
     }
 
     /**
-     * `--live-snapshot <camera # | mag160 | tm | file.mgt> out.png [frames] [rec.mgt | -] [MAG160 SDK]`:
+     * `--live-snapshot <camera # | mag160 | tm | file.mgt> out.png [frames] [rec.mgt | rec.mp4 | -] [MAG160 SDK]`:
      * reads [frames] frames (default 50) from a camera (its number in the list printed, or the
      * MAG160 — its SDK file taken first when given) or a recording replayed as one, the way the
      * window does — optionally recording them — and draws the last.
@@ -101,7 +101,7 @@ object Snapshot {
     fun live(args: List<String>) {
         System.setProperty("java.awt.headless", "true")
         if (args.size < 2) {
-            System.err.println("usage: --live-snapshot <camera # | mag160 | tm | file.mgt> out.png [frames] [rec.mgt | -] [MAG160 SDK]")
+            System.err.println("usage: --live-snapshot <camera # | mag160 | tm | file.mgt> out.png [frames] [rec.mgt | rec.mp4 | -] [MAG160 SDK]")
             exitProcess(2)
         }
         val src: LiveSource = if (args[0].endsWith(".${MgtFile.EXT}")) ReplaySource(File(args[0]))
@@ -119,7 +119,9 @@ object Snapshot {
         val look = testLook(Settings.loadLook())
         // recorded turned as shown, as the window does
         val (ow, oh) = Renderer.orientedSize(src.width, src.height, look)
-        val rec = args.getOrNull(3)?.takeIf { it != "-" }?.let { MgtWriter(File(it), ow, oh, src.baseEmissivity) }
+        val to = args.getOrNull(3)?.takeIf { it != "-" }?.let(::File)
+        val rec = to?.takeIf { it.extension != "mp4" }?.let { MgtWriter(it, ow, oh, src.baseEmissivity) }
+        val video = to?.takeIf { it.extension == "mp4" }?.let { VideoWriter(it) { e -> System.err.println("video: $e") } }
         val renderer = Renderer()
         var r: Rendered? = null
         val t0 = System.nanoTime()
@@ -129,9 +131,11 @@ object Snapshot {
                 val t = src.next(500) ?: run { timeouts++; null } ?: continue
                 rec?.add(Renderer.orient(t, src.width, src.height, look))
                 r = renderer.renderLive(src, t, src.width, src.height, n, (System.nanoTime() - t0) / 1_000_000, look, src.baseEmissivity)
+                video?.add(r!!, look, Overlay(emptyList(), emptyList(), null))
                 n++
             }
             rec?.close()
+            video?.let { it.close(); println("video: ${it.frames} pictures, ${it.dropped} left out, ${it.file.length()} B") }
             println("${src.label}: $n frames in %.2f s (%.1f fps), $timeouts timeouts; ${src.diag()}"
                 .format((System.nanoTime() - t0) / 1e9, n / ((System.nanoTime() - t0) / 1e9)))
         }

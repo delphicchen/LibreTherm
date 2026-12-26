@@ -17,8 +17,9 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   **Home / End** jump to the ends.
 - The **wheel** zooms the picture about the pointer, a right- or middle-drag moves it, **Ctrl+0**
   shows all of it; **F11** is full screen, **Esc** leaves it; **Ctrl+R** records a camera.
-- The picture shows max (red), min (blue) and the centre; the pointer reads the temperature
-  under it. **Tools**: *Spot* — a click pins a spot
+- The picture shows max (red), min (blue) and the centre; a click on one's readout under the
+  picture hides its mark (or **Marks on the picture**), in snapshots, reports and videos too. The
+  pointer reads the temperature under it. **Tools**: *Spot* — a click pins a spot
   (S1, S2 … up to 8), a click on it again removes it; *Box* — a
   drag draws a box (up to 8, mean / max / min each; a click on one removes it); *Profile line*
   — a drag draws the line A → B and opens its chart; pointing at the chart marks the place on
@@ -48,8 +49,9 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
 - Readouts always come from the recorded temperatures; denoise, DDE and smoothing change only
   the picture. Settings are kept between runs.
 - **Find cameras** lists the cameras; a click on one shows it live. **Record** writes every
-  frame to a `.mgt` (the phone's format; Videos/LibreTherm unless **Folder…** picks another),
-  **Stop** closes it. Nothing to install: V4L2 on Linux, Media Foundation on Windows.
+  frame to a `.mgt` (the phone's format) and the picture with its marks and colour bar to an
+  `.mp4` of the same name — or only one of the two (**Record as**) — in Videos/LibreTherm unless
+  **Folder…** picks another; **Stop** closes them. Nothing to install: V4L2 on Linux, Media Foundation on Windows.
   A camera that is not a thermal one is listed too, its brightness shown as °C — a test of the
   path only.
 - **Flat field** (processing panel, with a camera shown): a bigger or add-on lens's ring — the
@@ -98,6 +100,10 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   one live is kept and remembered. The model is the sharpest that runs within 75 % of the
   source's frame time. Without SR, or if it fails, the picture is smoothed ×4 instead and the panel
   says why.
+- **MP4** (`Video.kt`, `native/video/`): H.264 by minih264, written by minimp4, the same code on
+  both systems, so no codec has to be installed. Encoded on its own thread from the pictures the
+  display got to (the `.mgt` has every frame), each with its own time; the size is the first
+  picture's, a picture without upscaling enlarged to 480 lines or so.
 - **OpenVINO** (`OpenVino.kt`, `native/sr/ov_net.h`): Intel's GPUs and NPUs run the same models
   several times faster than through Vulkan (UHD 620, 160×120, whole call: v6 lite 52 → 10 ms, v6
   medium 94 → 18, v8c light 275 → 36, v8c 623 → 82). The graph is written from the ncnn files
@@ -141,7 +147,7 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   interpolation run off the UI thread, which on XWayland can wait up to a second in the GPU
   driver while the window is not on screen.
 - `LibreTherm --snapshot in.mgt out.png [frame]` renders one frame without a window and prints
-  its readouts; `--live-snapshot <camera # | mag160 | tm | file.mgt> out.png [frames] [rec.mgt | -] [SDK]`
+  its readouts; `--live-snapshot <camera # | mag160 | tm | file.mgt> out.png [frames] [rec.mgt | rec.mp4 | -] [SDK]`
   does the same from a camera (listing them) or a recording replayed as one; `--camera <# |
   mag160 | file.mgt>` starts the window on one. `LIBRETHERM_SR=off | cpu | <GPU #>`,
   `LIBRETHERM_SR_MODEL=auto | v8 | v8t | v6m | v6l` (or a model file's path without `.param`), `LIBRETHERM_SR_THREADS=<n>` and
@@ -192,6 +198,7 @@ unpacked at run time to a per-user cache folder:
 | camera library (`uvcraw_*.cpp`) | host g++ | `uvcraw.dll` |
 | Thermal SR (`native/sr/`, ncnn from source) | `libltsr.so`, Docker (Ubuntu 22.04) | `ltsr.dll` |
 | MAG160 helper (`native/magbridge/`, Dynarmic) | `magbridge`, Docker (Ubuntu 22.04) | `magbridge.exe`, libusb static |
+| MP4 writer (`native/video/`, minih264, minimp4) | `libltvideo.so`, Docker (Ubuntu 22.04) | `ltvideo.dll` |
 | USB for the JVM (`native/usb/`, HIK 4117, Thermal Master) | `libltusb.so` (system libusb), Docker | `ltusb.dll`, libusb static |
 
 Docker is needed. The sources they need are fetched on first use into `*/third_party/`

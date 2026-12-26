@@ -173,7 +173,7 @@ fun main(args: Array<String>) {
         Window(
             icon = icon,
             // a recording running is closed (its frame count written) before the app goes
-            onCloseRequest = { if (size == null) remember(); player.stopLive(); exitApplication() },
+            onCloseRequest = { if (size == null) remember(); player.stopLive(); player.finishVideo(); exitApplication() },
             title = player.file?.let { "${it.file.name} — ${S.appName}" }
                 ?: player.live?.let { "${it.label} — ${S.appName}" } ?: S.appName,
             state = state,
