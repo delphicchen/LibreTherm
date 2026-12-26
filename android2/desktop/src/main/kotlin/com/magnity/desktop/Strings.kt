@@ -272,23 +272,33 @@ object S {
         else -> t("Download NVIDIA CUDA (1.2 GB)", "下載 NVIDIA CUDA（1.2 GB）", "下载 NVIDIA CUDA（1.2 GB）")
     }
     val accelHint get() = if (NativeFiles.windows)
-        t("AMD Ryzen AI 300 and later, NVIDIA RTX 30 and later; Windows 11 24H2. Downloads the maker's engine from Microsoft, then compiles the models: this can take several minutes, once.",
-          "適用 AMD Ryzen AI 300 以後、NVIDIA RTX 30 以後，Windows 11 24H2。會從微軟下載廠商的加速元件並編譯模型，可能要幾分鐘，只做一次。",
-          "适用 AMD Ryzen AI 300 以后、NVIDIA RTX 30 以后，Windows 11 24H2。会从微软下载厂商的加速组件并编译模型，可能要几分钟，只做一次。")
+        t("AMD Ryzen AI 300 and later, NVIDIA RTX 30 and later; Windows 11 24H2. Downloads the maker's engine from Microsoft, then compiles the models, once: some minutes for NVIDIA, up to half an hour a model for AMD's NPU.",
+          "適用 AMD Ryzen AI 300 以後、NVIDIA RTX 30 以後，Windows 11 24H2。會從微軟下載廠商的加速元件並編譯模型，只做一次；NVIDIA 約幾分鐘，AMD 的 NPU 每個模型可能要半小時。",
+          "适用 AMD Ryzen AI 300 以后、NVIDIA RTX 30 以后，Windows 11 24H2。会从微软下载厂商的加速组件并编译模型，只做一次；NVIDIA 约几分钟，AMD 的 NPU 每个模型可能要半小时。")
     else t("NVIDIA GTX 16 / RTX 20 and later. Fetched once from PyPI, 1.7 GB on disk; NVIDIA's licence terms apply. The card already works through Vulkan without it; CUDA keeps its speed better at a camera's frame rate.",
            "適用 NVIDIA GTX 16／RTX 20 以後。從 PyPI 下載一次，佔 1.7 GB，適用 NVIDIA 的授權條款。不裝也能用 Vulkan 加速，CUDA 在相機的格率下速度較穩定。",
            "适用 NVIDIA GTX 16／RTX 20 以后。从 PyPI 下载一次，占 1.7 GB，适用 NVIDIA 的授权条款。不装也能用 Vulkan 加速，CUDA 在相机的帧率下速度更稳定。")
     val accelTitle get() = t("Maker's engine", "廠商加速引擎", "厂商加速引擎")
     val accelReady get() = t("ready", "已就緒", "已就绪")
     val accelAgain get() = t("Check again", "重新檢查", "重新检查")
+    val accelMore get() = t("Add models or check again…", "加入模型或重新檢查…", "添加模型或重新检查…")
+    val accelSlow get() = t("The first time, AMD's compiler can take 25 minutes or more for each model. You can go on using the app; keep the computer awake and plugged in. Each finished model is kept.",
+        "第一次設定時，AMD 的編譯器每個模型可能要 25 分鐘以上。這段時間可以繼續使用 App，但電腦要接著電源、不要睡眠。每完成一個就會保留。",
+        "第一次设置时，AMD 的编译器每个模型可能要 25 分钟以上。这段时间可以继续使用 App，但电脑要接着电源、不要睡眠。每完成一个就会保留。")
+    fun accelHas(ms: Float) = t("already set up · %.0f ms", "已設定 · %.0f ms", "已设置 · %.0f ms").format(ms)
+    fun accelStart(n: Int) = t(if (n == 1) "Set up 1 model" else "Set up $n models", "設定 $n 個模型", "设置 $n 个模型")
+    fun accelMinutes(n: Int) = if (n < 1) "" else t(" ($n min)", "（已 $n 分鐘）", "（已 $n 分钟）")
+    fun accelLost(models: List<String>) = t("Not usable there: ", "無法在上面使用：", "无法在上面使用：") + models.joinToString(t(", ", "、", "、"), transform = ::srModelName)
+    fun accelOtherModel(model: String) = t("${srModelName(model)} is not set up there yet: the automatic device runs it", "「${srModelName(model)}」還沒有在上面設定，目前用自動選的裝置執行", "“${srModelName(model)}”还没有在上面设置，目前用自动选的设备运行")
     val flatSetup get() = t("Run the calibration…", "執行校正…", "执行校正…")
     fun srBehind(ms: Float, fps: Float) = t("%.0f ms a frame does not keep up with %.0f fps: choose a lighter model or another device",
         "每格 %.0f ms，跟不上 %.0f fps：可改用較輕的模型或其他裝置", "每帧 %.0f ms，跟不上 %.0f fps：可改用较轻的模型或其他设备").format(ms, fps)
+    val cancel get() = t("Cancel", "取消", "取消")
     val accelStop get() = t("Stop", "停止", "停止")
     fun accelStep(s: WinMl.Setup.State) = when (s.step) {
         "download" -> if (s.of > 0) t("${s.label}: ${s.n} of ${s.of} MB…", "${s.label}：已下載 ${s.n}／${s.of} MB…", "${s.label}：已下载 ${s.n}／${s.of} MB…")
             else t("downloading the engine for ${s.label}…", "正在下載 ${s.label} 的加速元件…", "正在下载 ${s.label} 的加速组件…")
-        "model" -> t("${s.label}: compiling and checking model ${s.n} of ${s.of}…", "${s.label}：正在編譯並檢查模型 ${s.n}／${s.of}…", "${s.label}：正在编译并检查模型 ${s.n}／${s.of}…")
+        "model" -> t("${s.label}: compiling and checking model ${s.n} of ${s.of}, ${srModelName(s.model)}…", "${s.label}：正在編譯並檢查模型 ${s.n}／${s.of}：${srModelName(s.model)}…", "${s.label}：正在编译并检查模型 ${s.n}／${s.of}：${srModelName(s.model)}…")
         else -> t("looking for an NPU / RTX engine…", "正在尋找 NPU／RTX 加速元件…", "正在寻找 NPU／RTX 加速组件…")
     }
     fun accelEnd(s: WinMl.Setup.State): String? = when {

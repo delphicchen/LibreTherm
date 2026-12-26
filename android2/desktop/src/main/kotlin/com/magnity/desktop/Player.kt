@@ -114,9 +114,9 @@ class Player(private val scope: CoroutineScope) {
     /** Setting up AMD's NPU / NVIDIA's engine (WinMl.Setup): where it stands; null: not asked for. */
     var accel by mutableStateOf<WinMl.Setup.State?>(null); private set
     private var accelRun: WinMl.Setup? = null
-    fun startAccel() {
+    fun startAccel(models: List<String> = ThermalSr.LIGHT_FIRST) {
         val (w, h) = shown?.let { it.w to it.h } ?: (256 to 192)
-        accelRun = WinMl.Setup(w, h) { s ->
+        accelRun = WinMl.Setup(w, h, models) { s ->
             scope.launch {
                 accel = s
                 if (s.done) {

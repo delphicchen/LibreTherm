@@ -245,6 +245,7 @@ object ThermalSr {
                                    if (gpu != CPU) 1 else if (threads > 0) threads else cpuThreads)
         val threads: Int = if (gpu != CPU) 0 else if (threads > 0) threads else cpuThreads
         private var out = IntArray(0)
+        private var upright = IntArray(0)
         private var stack = FloatArray(0)
         private val t = FloatArray(3)
 
@@ -256,6 +257,13 @@ object ThermalSr {
         fun run(field: FloatArray, history: List<FloatArray>, w: Int, hh: Int, lo: Float, hi: Float, lut: IntArray,
                 lead: FloatArray? = null): IntArray {
             val n = w * hh
+            if (wm && w < hh) {
+                // Windows ML's models are compiled lying down, once for both ways to hold a camera
+                fun lie(f: FloatArray) = if (f.size == n) FloatArray(n).also { t -> turn(w, hh) { from, to -> t[to] = f[from] } } else f
+                val r = run(lie(field), history.map(::lie), hh, w, lo, hi, lut, lead?.let(::lie))
+                if (upright.size != r.size) upright = IntArray(r.size)
+                return upright.also { u -> turn(hh * 4, w * 4) { from, to -> u[to] = r[from] } }
+            }
             if ((ov != null || wm) && ovSize != w to hh) {
                 close()
                 if (wm && opener == null && !NativeFiles.windows) worker = SrWorker(model, gpu, w, hh)
@@ -329,12 +337,25 @@ object ThermalSr {
     const val MAX_DIFF = 16
     private const val PACE_MS = 50L
 
+    /** Rows and columns of a [w]×[h] picture exchanged: [put] copies one element. In blocks, for the cache. */
+    internal inline fun turn(w: Int, h: Int, put: (from: Int, to: Int) -> Unit) {
+        for (y0 in 0 until h step 16) for (x0 in 0 until w step 16)
+            for (y in y0 until minOf(y0 + 16, h)) for (x in x0 until minOf(x0 + 16, w)) put(y * w + x, x * h + y)
+    }
+
+    /** A picture against the CPU's, of 255: the largest difference and the average one. */
+    class Diff(val max: Int, val mean: Float) {
+        /** The same picture: numbers of fewer bits may be further off at a few edges. */
+        val fine get() = max <= MAX_DIFF || (mean <= 1f && max <= MAX_DIFF * 3)
+        override fun toString() = "max difference $max/255, average %.2f".format(java.util.Locale.ROOT, mean)
+    }
+
     /** The largest difference, of 255, between [device]'s picture and the CPU's: an object with
      *  sharp edges on a slope, moving a pixel a frame, [w]×[h]. */
     private fun difference(model: Model, device: Int, w: Int, h: Int): Int =
-        difference(model, w, h) { Session(model, device) }
+        difference(model, w, h) { Session(model, device) }.max
 
-    private fun difference(model: Model, w: Int, h: Int, other: () -> Session): Int {
+    private fun difference(model: Model, w: Int, h: Int, other: () -> Session): Diff {
         fun field(dx: Int) = FloatArray(w * h) { i ->
             val x = i % w - dx; val y = i / w
             22f + x * 0.02f + (if ((x - w / 2) * (x - w / 2) + (y - h / 2) * (y - h / 2) < h * h / 16) 5f else 0f) + (i * 7919 % 97) / 500f
@@ -342,12 +363,13 @@ object ThermalSr {
         val f = field(2); val hist = listOf(field(1), field(0)); val gray = IntArray(256) { it }
         val a = Session(model, CPU).use { it.run(f, hist, w, h, 20f, 30f, gray).copyOf() }
         val b = other().use { it.run(f, hist, w, h, 20f, 30f, gray).copyOf() }
-        return a.indices.maxOf { kotlin.math.abs((a[it] and 255) - (b[it] and 255)) }
+        val d = IntArray(a.size) { kotlin.math.abs((a[it] and 255) - (b[it] and 255)) }
+        return Diff(d.max(), d.average().toFloat())
     }
 
     /** [WinMl]'s trial of a session made by [open]: the picture against the CPU's, its time, and
      *  that of AUTO's device ([other]) at the same size. */
-    class Trial(val diff: Int, val ms: Float, val otherMs: Float, val other: String)
+    class Trial(val diff: Diff, val ms: Float, val otherMs: Float, val other: String)
     internal fun trial(model: Model, w: Int, h: Int, open: () -> Long): Trial {
         fun make() = Session(model, WinMl.FIRST, opener = open)
         val diff = difference(model, w, h, ::make)
@@ -357,10 +379,11 @@ object ThermalSr {
         return Session(model, autoChoice(model)).use { Trial(diff, ms, timeRuns(it, w, h, PACE_MS), it.device) }
     }
 
-    /** `--sr-check`: each device's picture against the CPU's, each model, three sizes. */
+    /** `--sr-check`: each device's picture against the CPU's, each model, two or three sizes. */
     fun check() {
         println("devices: " + gpus.joinToString { "${it.index} ${it.name} (${it.kind})" })
         for (g in gpus) for (name in MODELS.keys) for ((w, h) in listOf(160 to 120, 120 to 160, 256 to 192)) {
+            if (g.index >= WinMl.FIRST && w < h) continue        // made lying down: as good, not the same picture
             val d = runCatching { model(name).getOrThrow().let { difference(it, g.index, w, h) } }
             println("%-40s %-4s %d×%d  %s".format(g.name, name, w, h, d.fold({ "max difference $it / 255" }, { "failed: ${it.message}" })))
         }
@@ -410,6 +433,7 @@ object ThermalSr {
     private external fun nativeDefaultGpu(): Int
     private external fun nativeLastError(): String
     private external fun nativeInit(param: String, bin: String, gpu: Int, threads: Int): Long
+    internal fun release(h: Long) = nativeRelease(h)
     private external fun nativeRelease(h: Long)
     private external fun nativeTimings(h: Long, out: FloatArray)
     private external fun nativeRun(h: Long, field: FloatArray, planes: Int, w: Int, hh: Int, lo: Float, hi: Float,

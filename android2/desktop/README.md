@@ -111,11 +111,23 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   NVIDIA's RTX 30+ GPUs (TensorRT), Windows 11 24H2 and later. ONNX Runtime and the engine
   catalogue (`native/sr/fetch_winml.sh`, 22 MB) are a `winml` folder in the Windows package; the
   maker's engine is a download of Windows' own, made only when the user presses *Set up*. That
-  runs in a process of its own (`--accel-setup <w> <h>`, by hand too; its lines are kept in
-  `%LOCALAPPDATA%\LibreTherm\winml\setup.log`): each model is written as ONNX, compiled,
-  compared with the CPU's picture and timed, and only what passed is used in the app.
+  runs in a process of its own (`--accel-setup <w> <h> [model,…]`, by hand too; its lines are kept
+  in `%LOCALAPPDATA%\LibreTherm\winml\setup.log`, the runs before in `setup.1.log` … `setup.4.log`):
+  each model is written as ONNX (`SrOnnx.kt`), compiled, compared with the CPU's picture and timed,
+  and only what passed is used in the app. Each one is kept as soon as it passed, and serves the
+  picture upright and turned. AMD's compiler is slow (HX 370, the float models: 23–29 minutes
+  each), so there the user picks the models first.
+- **int8 for AMD's NPU**: it turns a float model into bfloat16 (HX 370, 256×192: v8c light 39 ms,
+  v8c 76 ms). v8c light also comes quantised as on the phones, int16 activations and int8 weights
+  (`src/main/resources/sr`, made by `sr_train/scripts/export_onnx_a16w8.py` from the same
+  checkpoint), and is tried first; the float one, its PReLU written as Mul + Max, follows if the
+  engine refuses it. On ONNX Runtime's CPU: at most 7 of 255 from the float picture, 0.13 on
+  average. Not yet run on an NPU. Intel's NPUs compute in FP16 or 8 bits, not int16: there
+  OpenVINO keeps the float models.
   `LIBRETHERM_ORT=<libonnxruntime.so / onnxruntime.dll>` tests all of it on ONNX Runtime's CPU.
-  Not yet run on such hardware. Ryzen 7040 / 8040 NPUs need int8 models and are refused.
+  `LIBRETHERM_FORMS=<0…6>` picks the graph's form, `LIBRETHERM_ACCEL_SLOW=1` shows the choice of
+  models anywhere. AMD's NPU is confirmed on an HX 370, NVIDIA's engine not yet on any card.
+  Ryzen 7040 / 8040 NPUs need int8 models of another kind and are refused.
 - **CUDA, Linux** (`Cuda.kt`, the same engine code): GTX 16 / RTX 20 and later, driver 580+. Not in
   the packages: the button downloads ONNX Runtime and NVIDIA's libraries from PyPI (1.2 GB, each
   file checked by SHA-256) into `~/.cache/LibreTherm/cuda` (1.7 GB; delete the folder to remove

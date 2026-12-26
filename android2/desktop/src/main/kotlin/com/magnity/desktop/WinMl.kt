@@ -1,9 +1,6 @@
 package com.magnity.desktop
 
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -17,8 +14,8 @@ import kotlin.concurrent.thread
  * which can take minutes; a driver may also crash. On Linux the engine is NVIDIA's CUDA, our own
  * download ([Cuda]), and always runs in its own process ([SrWorker]). So nothing of it is touched until the user
  * asks ([Setup]), and then first in a process of its own: it installs the engine, compiles each
- * model for the camera's size, compares the picture with the CPU's and times it. Only what
- * passed there runs in the app. A crash in the app all the same is noticed at the next start
+ * model chosen for the camera's size, compares the picture with the CPU's and times it. Only what
+ * passed there runs in the app, for pictures of that size upright or turned ([ThermalSr.Session]). A crash in the app all the same is noticed at the next start
  * ([trust]), and the engine left alone until it is set up again.
  */
 object WinMl {
@@ -27,8 +24,8 @@ object WinMl {
 
     class Engine(val ep: String, val kind: String, val label: String)
 
-    /** The engines taken, each on one kind of device. AMD's NPU: Ryzen AI 300 and later run the
-     *  float models used here; the first ones (7040 / 8040) only int8 ones, and are refused. */
+    /** The engines taken, each on one kind of device. AMD's NPU: Ryzen AI 300 and later; the
+     *  first ones (7040 / 8040) take only int8 models of another kind, and are refused. */
     val ENGINES = listOf(
         Engine("VitisAIExecutionProvider", "npu", "AMD Ryzen AI NPU"),
         Engine("NvTensorRtRtxExecutionProvider", "gpu", "NVIDIA RTX · TensorRT"),
@@ -61,6 +58,10 @@ object WinMl {
     fun fits(gpus: List<ThermalSr.Gpu>): Boolean =
         testLib != null || Cuda.possible || (dir != null && (gpus.any { it.index >= FIRST || SrDevices.rtx(it.name) } || ryzenAi))
 
+    /** Setting up takes long enough to choose the models first: AMD's compiler needed 23–29
+     *  minutes a model (HX 370, float ones). */
+    val slow: Boolean get() = ryzenAi || System.getenv("LIBRETHERM_ACCEL_SLOW") != null
+
     /** Opens the libraries, once; null when done, else why not. */
     private val opened: String? by lazy {
         val t = testLib; val d = dir
@@ -73,14 +74,15 @@ object WinMl {
 
     // ---- what the setup found, remembered ([Settings.accel]) ----
 
-    /** A model that passed for one size: [ms] a frame, [form] of the graph ([onnx]), [otherMs]
+    /** A model that passed for one size: [ms] a frame, [form] of the graph ([SrOnnx]), [otherMs]
      *  on AUTO's other device. */
     class Passed(val ms: Float, val form: Int, val otherMs: Float)
 
-    private fun key(e: Engine, model: String, w: Int, h: Int) = "${e.ep}|$model|${w}x$h"
+    /** The same for a picture upright and turned: [ThermalSr.Session] turns it. */
+    private fun key(ep: String, model: String, w: Int, h: Int) = "$ep|$model|${maxOf(w, h)}x${minOf(w, h)}"
     fun passed(device: Int, model: String, w: Int, h: Int): Passed? {
         val e = ENGINES.getOrNull(device - FIRST) ?: return null
-        val p = Settings.accel(key(e, model, w, h))?.split('\t') ?: return null
+        val p = Settings.accel(key(e.ep, model, w, h))?.split('\t') ?: return null
         return Passed(p.getOrNull(0)?.toFloatOrNull() ?: return null, p.getOrNull(1)?.toIntOrNull() ?: return null,
                       p.getOrNull(2)?.toFloatOrNull() ?: 0f)
     }
@@ -124,7 +126,7 @@ object WinMl {
         opened?.let { error(it) }
         closing                                  // an ordinary exit meanwhile is no crash
         Settings.setAccel(RUNNING, "${ProcessHandle.current().pid()}\t${e.label}")
-        return session(e, model, w, h, p.form)
+        return session(e, model, w, h, p.form, false)
     }
 
     private val closing by lazy { Runtime.getRuntime().addShutdownHook(Thread { survived() }) }
@@ -132,113 +134,59 @@ object WinMl {
     /** The first frame came out of [open]'s session: it did not crash. */
     fun survived() = Settings.setAccel(RUNNING, null)
 
-    private fun session(e: Engine, model: ThermalSr.Model, w: Int, h: Int, form: Int): Long {
+    /** The engines' versions as [setup] found them, before the app has noted them. */
+    private val versions = HashMap<String, String>()
+
+    /** [compile] false: AMD's engine, which takes minutes to, only loads what is there. */
+    private fun session(e: Engine, model: ThermalSr.Model, w: Int, h: Int, form: Int, compile: Boolean): Long {
         val text = model.param.readText(); val bin = model.bin.readBytes()
+        val int8 = if (form >= SrOnnx.INT8) int8(model.name, SrOnnx.perTensor(form)) ?: error("no int8 version") else null
         // named after the content: a new model never meets an old compiled form
-        val id = MessageDigest.getInstance("SHA-256").apply { update(text.toByteArray()); update(bin) }.digest()
+        val id = MessageDigest.getInstance("SHA-256").apply { update(text.toByteArray()); update(bin); int8?.let(::update) }.digest()
             .take(5).joinToString("") { "%02x".format(it) } + "_${w}x${h}_f$form"
         val to = File(NativeFiles.cacheHome, "LibreTherm/winml").apply { mkdirs() }
         val f = File(to, "$id.onnx")
         if (!f.isFile) {
             val tmp = File(to, "$id.${ProcessHandle.current().pid()}.tmp")
-            tmp.writeBytes(onnx(text, bin, w, h, form))
+            tmp.writeBytes(if (int8 != null) SrOnnx.int8(int8, w, h, form) else SrOnnx.onnx(text, bin, w, h, form))
             if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
         }
-        val version = Settings.accel(e.ep).orEmpty().replace(Regex("[^0-9A-Za-z.]"), "")
+        val version = (versions[e.ep] ?: Settings.accel(e.ep).orEmpty()).replace(Regex("[^0-9A-Za-z.]"), "")
         val compiled = File(to, "$id.${e.ep.take(6)}.$version.ctx.onnx")
-        return nativeInit(f.path, compiled.path, e.ep, e.kind, ThermalSr.paramChannels(text), w, h,
-                          if (model.iirLead) 2 else if (model.aligned) 1 else 0)
+        val floatEnds = SrOnnx.floatEnds(form)
+        val steps = if (int8 != null && !floatEnds) SrOnnx.steps(int8) else 0f to 0f
+        val s = nativeInit(f.path, compiled.path, e.ep, e.kind, ThermalSr.paramChannels(text), w, h,
+                           if (model.iirLead) 2 else if (model.aligned) 1 else 0, steps.first, steps.second, !floatEnds, compile)
+        // the two ends may run on the CPU, nothing else: it would pass for the NPU
+        if (s != 0L && floatEnds && e.kind != "cpu") {
+            val left = if (compiled.isFile) SrOnnx.ops(compiled.readBytes()) - setOf("EPContext", "QuantizeLinear", "DequantizeLinear") else mapOf("everything" to 1)
+            if (left.isNotEmpty()) { ThermalSr.release(s); compiled.delete(); error("left to the CPU: " + left.entries.joinToString { "${it.key} ×${it.value}" }) }
+        }
+        return s
     }
 
-    // ---- the model as ONNX ----
+    /** The quantised version of a bundled model, where there is one (sr_train/scripts/export_onnx_a16w8.py). */
+    private fun int8(model: String, perTensor: Boolean): ByteArray? =
+        ThermalSr.MODELS[model]?.let { WinMl::class.java.getResourceAsStream("/sr/${it.replace(Regex("_\\d+x.*"), "")}_a16w8${if (perTensor) "_t" else ""}.onnx") }
+            ?.use { it.readBytes() }
 
-    /** Forms of the graph, tried in this order: PReLU as itself, or as two ReLUs for an engine
-     *  that lacks it. */
-    const val FORMS = 2
+    /** The forms to try, in this order, until one runs. AMD's NPU computes int16 × int8 faster
+     *  than the bfloat16 it makes of a float model. */
+    private fun forms(e: Engine, model: String): List<Int> =
+        System.getenv("LIBRETHERM_FORMS")?.split(',')?.mapNotNull { it.toIntOrNull() }        // tests
+            ?: if (e.ep != "VitisAIExecutionProvider") listOf(SrOnnx.PRELU, SrOnnx.RELUS)
+            else (if (int8(model, false) != null) listOf(SrOnnx.INT8, SrOnnx.INT8_TENSOR, SrOnnx.INT8_ENDS, SrOnnx.INT8_TENSOR_ENDS) else emptyList()) +
+                 listOf(SrOnnx.MAX, SrOnnx.RELUS)
 
-    /** Protocol-buffer writer, as much as ONNX needs. */
-    private class Pb {
-        val o = ByteArrayOutputStream()
-        fun varint(v: Long) { var x = v; while (x and 0x7f.inv() != 0L) { o.write((x.toInt() and 0x7f) or 0x80); x = x ushr 7 }; o.write(x.toInt()) }
-        fun int(field: Int, v: Long) = apply { varint((field shl 3).toLong()); varint(v) }
-        fun bytes(field: Int, b: ByteArray) = apply { varint(((field shl 3) or 2).toLong()); varint(b.size.toLong()); o.write(b) }
-        fun str(field: Int, s: String) = bytes(field, s.toByteArray())
-        fun msg(field: Int, m: Pb) = bytes(field, m.o.toByteArray())
-    }
-
-    /**
-     * The ncnn model [param] / [bin] as an ONNX file for a [w]×[h] picture: `x` (1, channels, h, w)
-     * → `y` (1, 16, h, w), the convolutions and their activations. The rest — the first channel
-     * added, the ×4 shuffle, the clamp — is the native side's (wml_net.h).
-     */
-    internal fun onnx(param: String, bin: ByteArray, w: Int, h: Int, form: Int): ByteArray {
-        val b = ByteBuffer.wrap(bin).order(ByteOrder.LITTLE_ENDIAN)
-        val graph = Pb()
-        val nodes = ArrayList<Pb>(); val inits = ArrayList<Pb>()
-        fun floats(name: String, shape: List<Int>, half: Boolean): String {
-            val n = shape.reduce(Int::times)
-            val raw = ByteBuffer.allocate(n * 4).order(ByteOrder.LITTLE_ENDIAN)
-            repeat(n) { raw.putFloat(if (half) java.lang.Float.float16ToFloat(b.getShort()) else b.getFloat()) }
-            if (half && n % 2 == 1) b.getShort()
-            inits += Pb().apply { shape.forEach { int(1, it.toLong()) }; int(2, 1); str(8, name); bytes(9, raw.array()) }
-            return name
-        }
-        fun node(op: String, ins: List<String>, out: String, attrs: Map<String, List<Int>> = emptyMap()) {
-            nodes += Pb().apply {
-                ins.forEach { str(1, it) }; str(2, out); str(3, "${op}_${nodes.size}"); str(4, op)
-                for ((k, v) in attrs) msg(5, Pb().apply { str(1, k); v.forEach { int(8, it.toLong()) }; int(20, 7) })
-            }
-        }
-        val lines = param.lineSequence().map { it.trim().split(Regex("\\s+")) }.filter { it.size > 4 }.toList()
-        val chIn = ThermalSr.paramChannels(param)
-        var ch = chIn; var x = "x"; var i = 0
-        val last = lines.indexOfLast { it[0] == "Convolution" }
-        for ((at, l) in lines.withIndex()) {
-            val kv = l.mapNotNull { t -> t.split('=').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
-            when (l[0]) {
-                "Convolution" -> {
-                    val o = kv.getValue("0").toInt(); val k = kv.getValue("1").toInt(); val pad = kv["4"]?.toInt() ?: 0
-                    require(kv.getValue("6").toInt() == o * ch * k * k && kv["5"] == "1") { "unknown convolution ${l[1]}" }
-                    val half = when (val tag = b.getInt()) { 0x01306B47 -> true; 0 -> false; else -> error("unknown weights $tag in ${l[1]}") }
-                    val wt = floats("w$i", listOf(o, ch, k, k), half)
-                    val bias = floats("b$i", listOf(o), false)
-                    val out = if (at == last) "y" else "c$i"
-                    node("Conv", listOf(x, wt, bias), out, mapOf("kernel_shape" to listOf(k, k), "pads" to List(4) { pad }))
-                    ch = o; x = out; i++
-                }
-                "PReLU" -> {
-                    require(kv["0"] == "$ch" && at < last) { "unknown PReLU ${l[1]}" }
-                    val s = floats("s$i", listOf(ch, 1, 1), false)
-                    val out = "p$i"
-                    if (form == 0) node("PRelu", listOf(x, s), out)
-                    else {                       // max(x, 0) − slope · max(−x, 0)
-                        node("Relu", listOf(x), "${out}p"); node("Neg", listOf(x), "${out}n"); node("Relu", listOf("${out}n"), "${out}m")
-                        node("Mul", listOf("${out}m", s), "${out}s"); node("Sub", listOf("${out}p", "${out}s"), out)
-                    }
-                    x = out
-                }
-                "Input", "Split", "PixelShuffle", "Crop", "Interp", "BinaryOp", "Clip" -> Unit   // the fixed end: native
-                else -> error("unknown layer ${l[0]}")
-            }
-        }
-        require(ch == 16 && b.position() == bin.size) { "unknown model" }
-        fun value(name: String, c: Int) = Pb().apply {
-            val shape = Pb().apply { for (d in listOf(1, c, h, w)) msg(1, Pb().apply { int(1, d.toLong()) }) }
-            str(1, name); msg(2, Pb().msg(1, Pb().int(1, 1).msg(2, shape)))
-        }
-        nodes.forEach { graph.msg(1, it) }
-        graph.str(2, "thermal_sr")
-        inits.forEach { graph.msg(5, it) }
-        graph.msg(11, value("x", chIn)); graph.msg(12, value("y", 16))
-        return Pb().int(1, 8).str(2, "LibreTherm").msg(7, graph).msg(8, Pb().str(1, "").int(2, 17)).o.toByteArray()
-    }
 
     // ---- setting it up: the process of its own ----
 
-    /** `--accel-setup <w> <h>`: installs, compiles, compares and times, a line for each step on
-     *  stdout ([Setup] reads them; also of use by hand). */
+    /** `--accel-setup <w> <h> [model,…]`: installs, compiles, compares and times, a line for each
+     *  step on stdout ([Setup] reads them; also of use by hand). */
     fun setup(args: List<String>) {
-        val w = args.getOrNull(0)?.toIntOrNull() ?: 256; val h = args.getOrNull(1)?.toIntOrNull() ?: 192
+        val size = listOf(args.getOrNull(0)?.toIntOrNull() ?: 256, args.getOrNull(1)?.toIntOrNull() ?: 192)
+        val w = size.max(); val h = size.min()
+        val names = args.getOrNull(2)?.split(',')?.let { a -> ThermalSr.LIGHT_FIRST.filter { it in a } } ?: ThermalSr.LIGHT_FIRST
         fun say(vararg s: Any) { println(s.joinToString("\t")); System.out.flush() }
         if (testLib == null && Cuda.possible) runCatching {
             Cuda.install { mb, of -> say("STEP", "download", "NVIDIA · CUDA", mb, of) }
@@ -257,37 +205,41 @@ object WinMl {
             say("LOG", "${e.label}: devices " + kinds.joinToString().ifEmpty { "none" })
             if (e.kind !in kinds) continue
             say("ENGINE", e.ep, f.getOrNull(1).orEmpty())
-            // AMD's compiler leaves PRelu to the CPU (form 0), so it starts with the other one
-            var form = if (e.ep == "VitisAIExecutionProvider") 1 else 0
-            for ((i, name) in ThermalSr.LIGHT_FIRST.withIndex()) {
+            versions[e.ep] = f.getOrNull(1).orEmpty()
+            var settled: Int? = null             // the float form of the first model that ran
+            for ((i, name) in names.withIndex()) {
                 val m = ThermalSr.model(name).getOrNull() ?: continue
-                say("STEP", "model", e.label, i + 1, ThermalSr.LIGHT_FIRST.size)
-                while (form < FORMS) {
+                say("STEP", "model", e.label, i + 1, names.size, name, w, h, e.ep)
+                var passed = false
+                var int8 = true
+                for (form in SrOnnx.toTry(forms(e, name), settled)) {
+                    if (form >= SrOnnx.INT8 && !int8) continue
                     val t0 = System.nanoTime()
-                    val r = runCatching { ThermalSr.trial(m, w, h) { session(e, m, w, h, form) } }
+                    val r = runCatching { ThermalSr.trial(m, w, h) { session(e, m, w, h, form, true) } }
                     val sec = (System.nanoTime() - t0) / 1e9
                     val t = r.getOrNull()
-                    if (t != null && t.diff <= ThermalSr.MAX_DIFF) {
-                        say("PASS", e.ep, name, w, h, "%.2f".format(java.util.Locale.ROOT, t.ms), form,
-                            "%.2f".format(java.util.Locale.ROOT, t.otherMs), t.other, "max difference ${t.diff}/255, ready in %.0f s".format(sec))
-                        break
-                    }
-                    say("LOG", "$name form $form: " + (t?.let { "max difference ${it.diff}/255" } ?: r.exceptionOrNull()?.message))
-                    // the form is settled by the first model that runs; a wrong picture is no matter of form alone
-                    if (form == FORMS - 1) break
-                    form++
+                    val what = "$name as ${SrOnnx.NAMES[form]}: " + (t?.let { "${it.diff}" } ?: r.exceptionOrNull()?.message)
+                    if (t == null || !t.diff.fine) { say("LOG", what + " (%.0f s)".format(sec)); if (sec > SLOW_S) int8 = false; continue }
+                    passed = true
+                    if (form < SrOnnx.INT8) settled = form
+                    say("PASS", e.ep, name, w, h, "%.2f".format(java.util.Locale.ROOT, t.ms), form,
+                        "%.2f".format(java.util.Locale.ROOT, t.otherMs), t.other, what + ", ready in %.0f s".format(sec))
+                    break
                 }
+                if (!passed) say("LOST", e.ep, name)
             }
         }
         say(if (any) "END" else "NONE")
     }
 
     /** The setup as the app runs it. [state]: what to show, from its thread. */
-    class Setup(private val w: Int, private val h: Int, private val state: (State) -> Unit) {
-        /** [step]: download, install, model (with [label], [n] of [of]); at the [done] end [device]: a
-         *  set-up device's index, or null and [why]. [faster]: against AUTO's device, both ms. */
+    class Setup(private val w: Int, private val h: Int, private val models: List<String>, private val state: (State) -> Unit) {
+        /** [step]: download, install, model ([model], with [label], [n] of [of]), begun at [sinceMs];
+         *  at the [done] end [device]: a set-up device's index, or null and [why]; against AUTO's
+         *  device, both ms; [lost]: the models that did not pass. */
         class State(val step: String = "", val label: String = "", val n: Int = 0, val of: Int = 0, val done: Boolean = false,
-                    val device: Int? = null, val ms: Float = 0f, val otherMs: Float = 0f, val why: String? = null)
+                    val device: Int? = null, val ms: Float = 0f, val otherMs: Float = 0f, val why: String? = null,
+                    val model: String = "", val lost: List<String> = emptyList(), val sinceMs: Long = System.currentTimeMillis())
 
         @Volatile private var proc: Process? = null
         @Volatile private var stopped = false
@@ -296,60 +248,90 @@ object WinMl {
         fun cancel() { stopped = true; proc?.destroyForcibly() }
 
         fun start() = thread(name = "accel-setup", isDaemon = true) {
-            val log = StringBuilder()
-            val end = runCatching { read(log) }.getOrElse { State(done = true, why = it.message ?: it.javaClass.simpleName) }
-            runCatching { logFile.apply { parentFile.mkdirs() }.writeText(log.toString()) }
-            state(if (stopped) State(done = true) else end)
+            // written as it comes: a compile can take an hour, and the app may be closed meanwhile
+            val end = runCatching { newLog().bufferedWriter().use(::read) }
+                .getOrElse { State(done = true, why = it.message ?: it.javaClass.simpleName) }
+            state(if (stopped && end.device == null) State(done = true) else end)
         }
 
-        private fun read(log: StringBuilder): State {
+        private fun read(log: java.io.Writer): State {
+            fun note(line: String) { runCatching { log.append(line).append('\n').flush() } }
             state(State("install"))
-            val p = SrWorker.process("--accel-setup", "$w", "$h").redirectErrorStream(true).start()
+            val p = SrWorker.process("--accel-setup", "$w", "$h", models.joinToString(",")).redirectErrorStream(true).start()
             proc = p; heard = System.nanoTime()
+            if (stopped) p.destroyForcibly()
             p.outputStream.close()
-            // compiling is silent and slow: only half an hour without a word counts as hung
+            // compiling is silent and slow: only an hour without a word counts as hung
             thread(name = "accel-watch", isDaemon = true) {
-                while (!p.waitFor(5, TimeUnit.SECONDS)) if ((System.nanoTime() - heard) / 1e9 > SILENCE_S) { log.append("no answer, stopped\n"); p.destroyForcibly() }
+                while (!p.waitFor(5, TimeUnit.SECONDS)) if ((System.nanoTime() - heard) / 1e9 > SILENCE_S) { note("no answer, stopped"); p.destroyForcibly() }
             }
             Runtime.getRuntime().addShutdownHook(Thread { p.destroyForcibly() })
             var ended: String? = null; var why: String? = null
-            var best: State? = null; var label = ""
+            var best: State? = null; var label = ""; var model = ""
+            var had: Pair<String, String>? = null       // what the model being checked again passed with before
+            val lost = ArrayList<String>()
             p.inputStream.bufferedReader().forEachLine { line ->
-                heard = System.nanoTime(); log.append(line).append('\n')
+                heard = System.nanoTime(); note(line)
                 val f = line.split('\t')
                 when (f[0]) {
-                    "STEP" -> { label = f.getOrElse(2) { "" }; state(State(f[1], label, f.getOrNull(3)?.toIntOrNull() ?: 0, f.getOrNull(4)?.toIntOrNull() ?: 0)) }
-                    "ENGINE" -> { Settings.forgetAccel(f[1]); pending[f[1]] = f.getOrElse(2) { "" }.ifEmpty { "?" } }
-                    "PASS" -> runCatching {
+                    "STEP" -> {
+                        label = f.getOrElse(2) { "" }; model = f.getOrElse(5) { "" }
+                        // to be made again: what it was no longer counts
+                        if (f[1] == "model" && f.size > 8) runCatching {
+                            val k = key(f[8], model, f[6].toInt(), f[7].toInt())
+                            had = Settings.accel(k)?.let { k to it }
+                            Settings.setAccel(k, null)
+                        }
+                        state(State(f[1], label, f.getOrNull(3)?.toIntOrNull() ?: 0, f.getOrNull(4)?.toIntOrNull() ?: 0, model = model))
+                    }
+                    // another version of the engine: nothing made with the old one counts
+                    "ENGINE" -> f.getOrElse(2) { "" }.ifEmpty { "?" }.let { v -> if (Settings.accel(f[1]) != v) Settings.forgetAccel(f[1]); versions[f[1]] = v }
+                    "PASS" -> runCatching {              // kept at once: a later model may fail, or be stopped
                         val i = ENGINES.indexOfFirst { it.ep == f[1] }
-                        pending.remove(f[1])?.let { Settings.setAccel(f[1], it) }
-                        Settings.setAccel("${f[1]}|${f[2]}|${f[3]}x${f[4]}", f[5] + "\t" + f[6] + "\t" + f[7])
+                        Settings.setAccel(f[1], versions.getValue(f[1]))
+                        Settings.setAccel(key(f[1], f[2], f[3].toInt(), f[4].toInt()), f[5] + "\t" + f[6] + "\t" + f[7])
+                        model = ""
                         // compared on the sharpest model that passed
                         best = State(done = true, device = FIRST + i, ms = f[5].toFloat(), otherMs = f[7].toFloat(), label = ENGINES[i].label)
                     }
+                    "LOST" -> { lost += f.getOrElse(2) { "" }; model = "" }
                     "NO" -> why = f.getOrNull(2)
                     "FAIL" -> { ended = f[0]; why = f.getOrNull(1) }
                     "NONE", "END" -> ended = f[0]
                 }
             }
             val code = p.waitFor()
-            log.append("exit $code\n")
-            // what passed before a later model crashed the driver is not to be relied on either
-            if (ended == null) { ENGINES.forEach { Settings.forgetAccel(it.ep) }; return State(done = true, why = "crash", label = label.ifEmpty { if (NativeFiles.windows) "Windows ML" else "CUDA" }) }
-            return best ?: State(done = true, why = if (ended == "NONE") "none" else why ?: "failed")
+            note("exit $code")
+            if (stopped && model.isNotEmpty()) had?.let { (k, v) -> Settings.setAccel(k, v) }
+            if (ended == null && !stopped) {             // it died: with the model it was at
+                if (model.isNotEmpty()) lost += model
+                why = "crash"; label = label.ifEmpty { if (NativeFiles.windows) "Windows ML" else "CUDA" }
+            }
+            return best?.let { State(done = true, device = it.device, ms = it.ms, otherMs = it.otherMs, label = it.label, lost = lost) }
+                ?: State(done = true, why = if (ended == "NONE") "none" else why ?: "failed", label = label, lost = lost)
         }
-        private val pending = HashMap<String, String>()
+        private val versions = HashMap<String, String>()
     }
 
-    /** The last setup's lines, for a report. */
+    /** The last setup's lines, for a report; the ones before it: setup.1.log … setup.4.log. */
     val logFile: File get() = File(NativeFiles.cacheHome, "LibreTherm/winml/setup.log")
+    internal fun newLog(log: File = logFile): File {
+        log.parentFile.mkdirs()
+        fun old(n: Int) = if (n == 0) log else File(log.parentFile, "setup.$n.log")
+        old(4).delete()
+        for (n in 3 downTo 0) if (old(n).isFile) old(n).renameTo(old(n + 1))
+        return log
+    }
 
     private const val RUNNING = "running"
-    private const val SILENCE_S = 1800
+    /** An int8 form refused only after this long: the others would take as long. */
+    private const val SLOW_S = 600
+    private const val SILENCE_S = 3600
 
     private external fun nativeOpen(ort: String, catalog: String): String?
     private external fun nativeEngines(): Array<String>
     private external fun nativeReady(name: String): String?
     private external fun nativeKinds(name: String): Array<String>
-    private external fun nativeInit(model: String, compiled: String, ep: String, kind: String, ch: Int, w: Int, h: Int, mode: Int): Long
+    private external fun nativeInit(model: String, compiled: String, ep: String, kind: String, ch: Int, w: Int, h: Int, mode: Int,
+                                    sx: Float, sy: Float, whole: Boolean, compile: Boolean): Long
 }

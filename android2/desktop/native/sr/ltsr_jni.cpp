@@ -212,13 +212,15 @@ JNIEXPORT jobjectArray JNICALL Java_com_magnity_desktop_WinMl_nativeKinds(JNIEnv
 }
 
 /** A session for [w]×[h] of the .onnx [jmodel] on engine [jep]'s [jkind]; [jcompiled]: its
- *  compiled form's file; [mode]: as Session::mode. 0 on failure. */
+ *  compiled form's file; [mode]: as Session::mode; [sx], [sy]: a quantised model's steps, else 0;
+ *  [whole]: refuse one the engine leaves a part of to the CPU; [comp]: it may be compiled. 0 on failure. */
 JNIEXPORT jlong JNICALL Java_com_magnity_desktop_WinMl_nativeInit(
-        JNIEnv* env, jclass, jstring jmodel, jstring jcompiled, jstring jep, jstring jkind, jint ch, jint w, jint h, jint mode) {
+        JNIEnv* env, jclass, jstring jmodel, jstring jcompiled, jstring jep, jstring jkind, jint ch, jint w, jint h, jint mode,
+        jfloat sx, jfloat sy, jboolean whole, jboolean comp) {
     auto s = std::make_unique<Session>();
     s->wm = std::make_unique<wml::Net>();
     s->ovW = w; s->ovH = h; s->mode = mode;
-    const std::string e = s->wm->init(jstr(env, jmodel), jstr(env, jcompiled), jstr(env, jep), jstr(env, jkind), ch, w, h);
+    const std::string e = s->wm->init(jstr(env, jmodel), jstr(env, jcompiled), jstr(env, jep), jstr(env, jkind), ch, w, h, sx, sy, whole, comp);
     if (!e.empty()) { set_error(e); return 0; }
     return reinterpret_cast<jlong>(s.release());
 }
