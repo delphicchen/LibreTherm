@@ -5,6 +5,10 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## 2.24 — 2026-12-27
+- **Fusion: one tap saves three photos** of the same moment: visible (colour), infrared and fused. With geo-tag on, all
+  three carry the GPS position. Works on a paused picture too; switch it off in settings → storage.
+
 ## 2.23 — 2026-12-25
 - **AI align is faster and wider** (wide search): it finds the match about twice as far out, and a change of distance
   is corrected at once instead of sliding there. In simulations on our recordings it no longer locked onto a wrong picture.

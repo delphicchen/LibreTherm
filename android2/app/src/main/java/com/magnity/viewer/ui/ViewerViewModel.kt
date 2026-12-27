@@ -109,6 +109,15 @@ data class FrameResult(
     /** Wide search's parts before they were put together, kept while frame interpolation
      *  makes in-between frames there ([WideSrc]); null otherwise. */
     val wideSrc: WideSrc? = null,
+    /** What a fused frame was made of; null = no visible camera in it. */
+    val fused: FusedShot? = null,
+)
+
+/** The visible frame drawn into a fused frame, the mounting [rotation] that turns it upright,
+ *  and the thermal frame [p]: the visible and infrared photos saved with the fused one are
+ *  drawn from these, so all three show the same moment. */
+class FusedShot internal constructor(
+    val visible: RgbCamera.LumaFrame, val rotation: Int, internal val p: ViewerViewModel.Prepared,
 )
 
 /**
@@ -693,6 +702,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     var wideAiAlign: Boolean by pref("wide_ai_align", false)
     /** Snap/Rec also write the per-pixel temperatures as a .mgt file. */
     var saveThermalData: Boolean by pref("save_thermal_data", false)
+    /** Snap with the fusion on saves the visible and the infrared picture beside the fused one. */
+    var fusionPhotos: Boolean by pref("fusion_photos", true) { rgbCamera.keepColor = fusionPhotos }
     /** Timing overlay on the thermal image (the main screen's Debug button). */
     var debugOsd: Boolean by pref("debug_osd", false)
     /** The align panel is open because of that prompt (not the drawer button). */
@@ -913,6 +924,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         val want = fusionOn && appVisible && hasCameraPermission()
         if (want == (rgbCameraLazy.isInitialized() && rgbCamera.running)) return
         if (want) {
+            rgbCamera.keepColor = fusionPhotos
             rgbCamera.start { msg -> fusionOn = false; notice = str(R.string.n_visible_failed, msg) }
         } else {
             rgbCamera.stop()
@@ -1711,28 +1723,24 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             if (alignInFlight?.let { alignDone.compareAndSet(it, null) } == true) alignInFlight = null
             alignGen++
         }
-        // v8 takes the raw frames (it denoises across them itself), v8c also the denoised one
-        // in front; with DDE on either gets the DDE picture alone, as a single-frame model
-        // (the history planes = the current one, and for v8c the IIR frame too)
-        val v8 = srAligned
-        var img = gd?.res?.img ?: when {
-            v8 && !detailEnhance -> render(p.raw, ow, oh, slo, shi, p.rawHistory, lead = p.dn)
-            v8 -> render(p.shown, ow, oh, slo, shi)
-            else -> render(p.shown, ow, oh, slo, shi, p.history)
-        }
+        var img = gd?.res?.img ?: thermalPicture(p)
         // the align net ran beside the upscaler: its answer already counts for this frame
         if (gd == null && imageRanging()) alignCollect()
         t = lap(ST_UP, t)
         var inset: android.graphics.RectF? = null
         var afWindow: android.graphics.RectF? = null
         var afHal: List<android.graphics.RectF>? = null
+        var fused: FusedShot? = null
         if (fusionOn) {
             // EDGES: gate the overlay by the thermal gradient so visible structure
             // only fills flat thermal areas (fusion is display-only; the readouts
             // came from the raw field above)
             val gate = if (fusionMode == Fusion.Mode.EDGES)
                 thermalGate(p.dn, ow, oh, shi - slo) else null
-            fuse(img, gate, ow, oh, gd)?.let { (i, r) -> img = i; inset = r }
+            fuse(img, gate, ow, oh, gd)?.let { (i, r) ->
+                img = i; inset = r
+                fused = lastFuse?.let { FusedShot(it.first, fusionRotation, p) }
+            }
             afWindow = afBoxOut
             afHal = afHalBoxesOut
             if (fusionDumpLeft > 0) dumpFusion(p.raw, p.dn, ow, oh, slo, shi, gd, img)
@@ -1756,7 +1764,21 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             wideSrc = if (inset != null) wideSrcOut else null,
             afBox = afWindow,
             afHalBoxes = afHal,
+            fused = fused,
         )
+    }
+
+    /** The frame's thermal picture, upscaled and coloured (render thread; a reused buffer). */
+    internal fun thermalPicture(p: Prepared): ArgbImage {
+        // v8 takes the raw frames (it denoises across them itself), v8c also the denoised one
+        // in front; with DDE on either gets the DDE picture alone, as a single-frame model
+        // (the history planes = the current one, and for v8c the IIR frame too)
+        val v8 = srAligned
+        return when {
+            v8 && !detailEnhance -> render(p.raw, p.ow, p.oh, p.lo, p.hi, p.rawHistory, lead = p.dn)
+            v8 -> render(p.shown, p.ow, p.oh, p.lo, p.hi)
+            else -> render(p.shown, p.ow, p.oh, p.lo, p.hi, p.history)
+        }
     }
 
     /** [ThermalSource.videoFrame] turned the way the thermal grid would be (rotation, then

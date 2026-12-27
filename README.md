@@ -93,7 +93,7 @@ permission — you're streaming.
 | 🌡️ **°C or °F** | Show every temperature in Celsius or Fahrenheit; recordings stay in °C. |
 | 🚀 **4× AI super-resolution** | A thermal-tuned Real-ESRGAN model on the GPU via **LiteRT** or **ncnn + Vulkan** turns 160×120 into a crisp 640×480. |
 | ✨ **Anime4K GPU upscaling** | Sharp, clean display with a real-time CNN shader. |
-| 📸 **Snapshots** | One tap saves a PNG. |
+| 📸 **Snapshots** | One tap saves a PNG; with visible-light fusion on, three of the same moment: visible (colour), infrared and fused. |
 | 🎬 **Video recording** | Hardware **HEVC/H.265** encoding with automatic H.264 fallback. |
 | 🌡️ **Temperature captures** | Snapshots and recordings can also save a `.mgt` file holding every pixel's °C — reopen it in the app and read any position, in any frame, drawn with the same denoise and upscaling as the live view. |
 | 🔀 **Visible-light fusion (beta)** | Overlay the phone camera's edges on the thermal image (MSX-style), blend, or search in the wide visible view (with see-through +/− buttons that zoom in around the thermal image) — with alignment calibrated at several distances, a calibration wizard (simple: enter the lens spacing from a ruler and align far and near, no distances to measure; advanced: a fit over several measured distances), auto distance from centre-weighted lens focus (with a crosshair showing the patch it measures), and calibration export/import. **Calibrate first**: AI align builds on the calibration (see the note above). |

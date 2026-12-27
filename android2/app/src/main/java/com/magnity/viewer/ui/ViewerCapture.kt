@@ -7,6 +7,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Application
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.location.Location
 import android.location.LocationManager
 import android.provider.OpenableColumns
@@ -22,10 +23,14 @@ import com.magnity.viewer.media.FrameComposer
 import com.magnity.viewer.media.MediaSaver
 import com.magnity.viewer.media.ThermalStream
 import com.magnity.viewer.media.VideoRecorder
+import com.magnity.viewer.pipeline.ArgbImage
+import com.magnity.viewer.pipeline.VisiblePhoto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.Callable
+import java.util.concurrent.TimeUnit
 
 /* ViewerViewModel, part: what leaves the app — screenshots, video and .mgt recordings,
  * saved temperature captures and their geo-tag. The state lives in ViewerViewModel. */
@@ -91,6 +96,8 @@ private fun ViewerViewModel.composite(fr: FrameResult) = FrameComposer.compose(
 fun ViewerViewModel.takeScreenshot() {
     val fr = lastRealFrame ?: return
     val ctx = getApplication<Application>()
+    val shot = fr.fused?.takeIf { fusionPhotos }
+    if (shot != null) { saveFusionPhotos(fr, shot); return }
     viewModelScope.launch(Dispatchers.IO) {
         val loc = captureLocation()
         notice = try {
@@ -105,6 +112,47 @@ fun ViewerViewModel.takeScreenshot() {
         }
     }
 }
+
+/**
+ * A fused frame as three photos of the same moment, each geo-tagged when that is on: the
+ * visible camera's own picture, the thermal one alone (marks and scale as in the fused one)
+ * and the fused one — last, so the gallery shows it first. One that fails does not cost the
+ * others; the message names it.
+ */
+private fun ViewerViewModel.saveFusionPhotos(fr: FrameResult, shot: FusedShot) {
+    val ctx = getApplication<Application>()
+    viewModelScope.launch(Dispatchers.IO) {
+        val loc = captureLocation()
+        val stamp = MediaSaver.stamp()
+        val saved = ArrayList<String>(); val failed = ArrayList<String>()
+        var tagged = true
+        fun save(suffix: String, label: Int, picture: () -> Bitmap) {
+            val r = try {
+                MediaSaver.savePng(ctx, picture(), loc, stamp + suffix)
+            } catch (e: Throwable) {
+                Log.e(TAG, "photo $suffix failed", e); null
+            }
+            if (r == null) failed += str(label) else { saved += str(label); tagged = tagged && r.second }
+        }
+        save("_visible", R.string.photo_visible) {
+            val v = shot.visible
+            VisiblePhoto.upright(v.data, v.width, v.height, v.color, shot.rotation).toBitmap()
+        }
+        save("_ir", R.string.photo_ir) {
+            // drawn again from this frame's field, so nothing extra is kept for every frame
+            val bmp = renderExec.submit(Callable { thermalPicture(shot.p).toBitmap() }).get(15, TimeUnit.SECONDS)
+            composite(fr.copy(bitmap = bmp, inset = null, wide = null, wideSrc = null, fused = null))
+        }
+        save("_fusion", R.string.photo_fusion) { composite(fr) }
+        val sep = str(R.string.list_separator)
+        notice = if (saved.isEmpty()) str(R.string.n_snapshot_failed)
+            else str(R.string.n_photos_saved, saved.joinToString(sep)) + geoSuffix(loc, tagged) +
+                thermalSuffix(fr) +
+                if (failed.isEmpty()) "" else " " + str(R.string.n_photos_failed, failed.joinToString(sep))
+    }
+}
+
+private fun ArgbImage.toBitmap(): Bitmap = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
 
 /** Companion .mgt for a snapshot, when the option is on: the field behind the PNG. */
 private fun ViewerViewModel.thermalSuffix(fr: FrameResult): String {

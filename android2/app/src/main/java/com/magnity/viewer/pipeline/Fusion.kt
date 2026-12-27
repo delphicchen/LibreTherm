@@ -90,22 +90,6 @@ object Fusion {
             if (u < 0 || u >= un) -1 else u
         }
 
-    /** Row part of the raw sensor index of upright (ux, uy); see [colPart]. */
-    internal fun rowPart(uy: Int, rotation: Int, lw: Int, lh: Int) = when (rotation) {
-        90 -> uy
-        180 -> (lh - 1 - uy) * lw
-        270 -> lw - 1 - uy
-        else -> uy * lw
-    }
-
-    /** Column part: rowPart(uy) + colPart(ux) is the raw index for every rotation. */
-    internal fun colPart(ux: Int, rotation: Int, lw: Int, lh: Int) = when (rotation) {
-        90 -> (lh - 1 - ux) * lw
-        180 -> lw - 1 - ux
-        270 -> ux * lw
-        else -> ux
-    }
-
     /**
      * Sensor rect (x0, y0, x1, y1; ends exclusive) holding every luma pixel [compose]
      * reads for this registration — what [smoothEdges] has to cover. Null when the
@@ -160,9 +144,9 @@ object Fusion {
 
         // upright (ux,uy) → raw sensor index for the fixed mounting rotation, per axis
         val colOff = axisTable(dispW, invZoom, dx, uw)
-            .let { t -> IntArray(dispW) { if (t[it] < 0) -1 else colPart(t[it], rotation, lw, lh) } }
+            .let { t -> IntArray(dispW) { if (t[it] < 0) -1 else FusionTurn.colPart(t[it], rotation, lw, lh) } }
         val rowOff = axisTable(dispH, invZoom, dy, uh)
-            .let { t -> IntArray(dispH) { if (t[it] < 0) -1 else rowPart(t[it], rotation, lw, lh) } }
+            .let { t -> IntArray(dispH) { if (t[it] < 0) -1 else FusionTurn.rowPart(t[it], rotation, lw, lh) } }
         // gate column per display column (identity when display == thermal grid)
         val gCol = if (gate != null) IntArray(dispW) { it * gw / dispW } else null
 
@@ -279,8 +263,8 @@ object Fusion {
         for (x in 0 until uw) {
             val u = (winL + (x + 0.5f) / uw * winS) * uw - 0.5f
             val u0 = u.toInt().coerceIn(0, uw - 1)
-            col0[x] = colPart(u0, rotation, lw, lh)
-            col1[x] = colPart((u0 + 1).coerceAtMost(uw - 1), rotation, lw, lh)
+            col0[x] = FusionTurn.colPart(u0, rotation, lw, lh)
+            col1[x] = FusionTurn.colPart((u0 + 1).coerceAtMost(uw - 1), rotation, lw, lh)
             colF[x] = (u - u0).coerceIn(0f, 1f)
         }
         val tCol = IntArray(uw) { x ->
@@ -297,8 +281,8 @@ object Fusion {
         for (y in 0 until uh) {
             val v = (winT + (y + 0.5f) / uh * winS) * uh - 0.5f
             val v0 = v.toInt().coerceIn(0, uh - 1)
-            rowR0[y] = rowPart(v0, rotation, lw, lh)
-            rowR1[y] = rowPart((v0 + 1).coerceAtMost(uh - 1), rotation, lw, lh)
+            rowR0[y] = FusionTurn.rowPart(v0, rotation, lw, lh)
+            rowR1[y] = FusionTurn.rowPart((v0 + 1).coerceAtMost(uh - 1), rotation, lw, lh)
             rowFy[y] = (v - v0).coerceIn(0f, 1f)
             val tyi = if (y < ys || y >= ye) -1
                       else ((((winT + (y + 0.5f) / uh * winS) - 0.5f - dy) * z + 0.5f) * th).toInt()
