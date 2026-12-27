@@ -18,7 +18,7 @@ android {
         applicationId = "io.github.delphicchen.openthermal"
         minSdk = 29
         targetSdk = 35
-        versionCode = 130
+        versionCode = 131
         versionName = "2.24"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
