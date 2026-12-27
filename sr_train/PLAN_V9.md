@@ -24,5 +24,16 @@ recordings (`hd_eval.py`). Below that it is not worth new model files for every 
 **Colab**: `colab/v9/` (launch_v9.sh on the NUC, watch_v9.sh). Private recordings never leave our machines.
 
 ## Results
-12-27 16:04: training started on a Colab T4, watched from the laptop (session `v9lap`, `OUT=~/.cache/mv_work/v9`): c3 keep .8, then
-t64 keep .8, then c3 keep .6, about 2.5 h each. (to be filled in)
+**Run 1 (12-27) diverged**: 25.7 → 19.8 dB by 3000 iterations, edges 3.5× too hard. The range guard passed gradients straight
+through, so a value beyond it was pushed further out for good. Now the guard and the limit have their own gradients, the
+network's own pictures get a loss too (`--single 0.3`), lr 5e-5, and a run over 0.5 dB worse than its start stops itself.
+
+**Run 2 (12-27, 10,000 iterations each)**, against 2.25's averaging on the same simulated bursts (frames 13–24, dB):
+
+| run | still | hand | pan | object |
+|---|---|---|---|---|
+| c3 keep .8 (160×120) | +0.30 | +0.51 | +0.32 | +0.33 |
+| t64 keep .8 (256×192) | +0.22 | +0.60 | +0.34 | +0.38 |
+| c3 keep .6 | +0.22 | +0.39 | +0.43 | +0.28 |
+
+All pass the bar (hand and pan ≥ +0.3); the very first frame is up to 0.1 dB worse. Not yet tried on real recordings.

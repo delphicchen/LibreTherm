@@ -223,19 +223,10 @@ fun main(args: Array<String>) {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = ACCENT, background = SHEET_BG, surface = SHEET_BG, onSurface = FG, onSurfaceVariant = DIM,
                 surfaceContainer = Color(0xFF1C2128), outline = Color(0xFF3D444D), outlineVariant = Color(0xFF30363D))) {
-                App(player, onOpen = { chooseFile(window)?.let(player::open) },
-                    onRecordDir = { chooseDir()?.let { Settings.recordDir = it.path } })
+                App(player, onOpen = { chooseFile(window)?.let(player::open) })
             }
         }
     }
-}
-
-/** A folder for the recordings (AWT's dialog can't pick folders on Windows; Swing's can). */
-private fun chooseDir(): File? {
-    val c = javax.swing.JFileChooser(Settings.recordDir)
-    c.dialogTitle = S.recordFolderTitle
-    c.fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
-    return if (c.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) c.selectedFile else null
 }
 
 /** The system's open dialog, starting in the last folder; .mgt only. */

@@ -11,7 +11,7 @@ plugins {
 }
 
 group = "io.github.delphicchen.openthermal"
-version = "0.3.20"
+version = "0.3.21"
 
 /** The phone app's sources: only the platform-free pipeline files below are compiled here. */
 val phoneSrc = "../app/src/main/java"
@@ -165,6 +165,14 @@ val testsOnly = gradle.startParameter.taskNames.let { t ->
     tasks.isNotEmpty() && tasks.all { it == "test" || it.endsWith(":test") }
 }
 tasks.processResources { if (!testsOnly) dependsOn(nativeLinux, nativeWindows, srModels) }
+
+/** version.txt in the jar (AppInfo): the Windows package has no jpackage property to ask. */
+val versionFile = tasks.register("versionFile") {
+    val v = project.version.toString(); val out = layout.buildDirectory.dir("version-res")
+    inputs.property("version", v); outputs.dir(out)
+    doLast { out.get().file("version.txt").asFile.writeText(v) }
+}
+sourceSets["main"].resources.srcDir(versionFile)
 
 /** The bundled libraries' licences and THIRD_PARTY_NOTICES.md: legal/ in every package. */
 val appLegal = tasks.register<Sync>("appLegal") {

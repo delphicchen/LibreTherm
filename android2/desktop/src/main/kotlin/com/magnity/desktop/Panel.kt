@@ -70,7 +70,7 @@ internal const val CARD_SETTINGS = 3
 private val AMBER = Color(0xFFFFC060)
 
 @Composable
-internal fun SidePanel(p: Player, onOpen: () -> Unit, onRecordDir: () -> Unit) {
+internal fun SidePanel(p: Player, onOpen: () -> Unit) {
     Column(Modifier.width(320.dp).fillMaxHeight().background(SHEET_BG).verticalScroll(rememberScrollState()).padding(10.dp),
            verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val look = p.look
@@ -85,7 +85,7 @@ internal fun SidePanel(p: Player, onOpen: () -> Unit, onRecordDir: () -> Unit) {
                      if (look.sr) p.shown?.srNote?.let(::srState)?.let { S.srModelName(it.model).substringBefore(" — ") + " · %.0f ms".format(it.ms) } ?: S.srShort else S.srOff,
                      open(CARD_QUALITY), { toggle(CARD_QUALITY) }) { QualityCard(p) }
         SettingsCard(IC_ADVANCED, S.tabSettings, S.languageName(S.language) + " · " + TempUnit.symbol,
-                     open(CARD_SETTINGS), { toggle(CARD_SETTINGS) }) { SettingsCardBody(p, onOpen, onRecordDir) }
+                     open(CARD_SETTINGS), { toggle(CARD_SETTINGS) }) { SettingsCardBody(p, onOpen) }
     }
 }
 
@@ -315,20 +315,16 @@ private fun AccelModels(w: Int, h: Int, onCancel: () -> Unit, onStart: (List<Str
 }
 
 @Composable
-private fun SettingsCardBody(p: Player, onOpen: () -> Unit, onRecordDir: () -> Unit) {
+private fun SettingsCardBody(p: Player, onOpen: () -> Unit) {
     PickRow(S.languageTitle, S.language, S.LANGUAGES.map { it to S.languageName(it) }) { S.pickLanguage(it) }
     SettingsItem(S.tempUnitTitle) {
         Segmented(listOf(false to "°C", true to "°F"), TempUnit.fahrenheit) { TempUnit.fahrenheit = it; Settings.fahrenheit = it }
     }
-    var snapDir by remember { mutableStateOf(Settings.snapshotDir) }
-    var recDir by remember { mutableStateOf(Settings.recordDir) }
     SettingsItem(S.recordAs, info = S.recordAsHint) {
         Segmented(listOf(REC_BOTH to "MP4 + .mgt", REC_VIDEO to "MP4", REC_DATA to ".mgt"), p.recordAs) { p.pickRecordAs(it) }
     }
-    FolderRow(S.recordFolderTitle, recDir) { onRecordDir(); recDir = Settings.recordDir }
-    FolderRow(S.snapshotFolderTitle, snapDir) {
-        chooseFolder(S.snapshotFolderTitle, Settings.snapshotDir)?.let { Settings.snapshotDir = it.path; snapDir = it.path }
-    }
+    FolderRow(S.recordFolderTitle, p.recordDir) { p.pickRecordDir() }
+    FolderRow(S.snapshotFolderTitle, p.snapshotDir) { p.pickSnapshotDir() }
     if (p.file == null && p.live == null) { SettingsButton(S.open, strong = true, onClick = onOpen); return }
     SettingsFold(S.info) {
         p.file?.let { f ->

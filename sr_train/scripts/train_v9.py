@@ -26,8 +26,8 @@ p.add_argument('--out', required=True); p.add_argument('--opt', default=str(ROOT
 p.add_argument('--iters', type=int, default=10000); p.add_argument('--batch', type=int, default=8)
 p.add_argument('--crop', type=int, default=256); p.add_argument('--grad', type=int, default=6, help='steps with gradients')
 p.add_argument('--burn', type=int, default=12, help='up to this many steps before them')
-p.add_argument('--keep', type=float, default=0.8); p.add_argument('--lr', type=float, default=1e-4)
-p.add_argument('--eval', type=int, default=1000); p.add_argument('--max-crops', type=int, default=9000)
+p.add_argument('--keep', type=float, default=0.8); p.add_argument('--lr', type=float, default=5e-5); p.add_argument('--single', type=float, default=0.3, help="weight of the loss on the network's own pictures")
+p.add_argument('--eval', type=int, default=500); p.add_argument('--max-crops', type=int, default=9000)
 p.add_argument('--resume', action='store_true'); p.add_argument('--threads', type=int, default=0)
 a = p.parse_args()
 if a.threads: torch.set_num_threads(a.threads)
@@ -137,16 +137,15 @@ def judge(m, state_in, keep):
 
 show = lambda d: '  '.join(f"{k} {v[0]:.2f}/{v[1]:.2f}/{v[2]:.2f} s{v[3]:.3f}" for k, v in d.items())      # noqa: E731
 say(json.dumps(dict(vars(a), shape=shp, crops=len(files), gpu=torch.cuda.get_device_name(0) if dev.type == 'cuda' else 'cpu', amp=str(amp))))
-say('PSNR of frame 1 / 4-6 / 13-24, sharpness'); say('one picture', show(judge(start, False, 0.0))); say('app 2.25  ', show(judge(start, False, 0.9))); say(f'start k{a.keep}', show(judge(ema, True, a.keep)))
+say('PSNR of frame 1 / 4-6 / 13-24, sharpness'); say('one picture', show(judge(start, False, 0.0))); say('app 2.25  ', show(judge(start, False, 0.9))); base = judge(ema, True, a.keep); say(f'start k{a.keep}', show(base))
 t0 = time.time(); run = 0.
 for it in range(first, a.iters):
     hr, k1, k2 = batch(a.batch, a.crop)
     burn = 0 if random.random() < 0.25 else random.randint(1, a.burn)
     with torch.no_grad(): clip = v9.synth_clip(hr, k1, opt, burn + a.grad, kernel2=k2)
-    y, _ = v9.rollout(net, clip, keep=a.keep, burn=burn, amp=amp)
-    b = slice(12, -12)
-    pred, gt = y[:, burn:, b, b].flatten(0, 1)[:, None], clip['gt'][:, burn:, b, b].flatten(0, 1)[:, None]
-    loss = loss_fn(pred, gt)
+    y, _, own = v9.rollout(net, clip, keep=a.keep, burn=burn, amp=amp, singles=True)
+    b = slice(12, -12); cut = lambda z: z[:, burn:, b, b].flatten(0, 1)[:, None]       # noqa: E731
+    loss = loss_fn(cut(y), cut(clip['gt'])) + a.single * loss_fn(cut(own), cut(clip['gt']))
     opti.zero_grad(set_to_none=True); scaler.scale(loss).backward(); scaler.unscale_(opti)
     gn = torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
     scaler.step(opti); scaler.update(); sched.step()
@@ -162,5 +161,6 @@ for it in range(first, a.iters):
         torch.save({'params': sd, 'keep': a.keep}, out / f'net_{it + 1}.pth')
         torch.save(dict(net=net.state_dict(), ema=ema.state_dict(), opt=opti.state_dict(), sched=sched.state_dict(), scaler=scaler.state_dict(), iter=it + 1), out / 'last.tmp')
         os.replace(out / 'last.tmp', out / 'last.pt')
-        say(f'eval {it + 1}', show(judge(ema, True, a.keep)))
+        now = judge(ema, True, a.keep); say(f'eval {it + 1}', show(now))
+        if np.mean([now[k][2] - base[k][2] for k in now]) < -0.5: say('DIVERGED: worse than the start by over 0.5 dB, stopped'); sys.exit(3)
 say('TRAIN DONE')

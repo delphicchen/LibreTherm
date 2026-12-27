@@ -103,7 +103,7 @@ class Player(private val scope: CoroutineScope) {
     /** The recording being written, and its frames so far. */
     var recFile by mutableStateOf<File?>(null); private set
     var recFrames by mutableIntStateOf(0); private set
-    /** Cameras found by the last [scanCameras], or why there are none. */
+    /** Cameras found by the last [scanCameras]; [cameraNote]: what failed, or why no thermal one is there. */
     var cameras by mutableStateOf<List<CameraChoice>>(emptyList()); private set
     var cameraNote by mutableStateOf<String?>(null); private set
     /** Thermal SR's Vulkan devices, probed once in the background; null until then. */
@@ -316,6 +316,12 @@ class Player(private val scope: CoroutineScope) {
         if (r != look.rotation || m != look.mirror) { clearMarks(); look = look.copy(rotation = r, mirror = m) }
     }
 
+    /** Where recordings and snapshots go (Settings), shown in the toolbar and in the settings card. */
+    var recordDir by mutableStateOf(Settings.recordDir); private set
+    var snapshotDir by mutableStateOf(Settings.snapshotDir); private set
+    fun pickRecordDir() = chooseFolder(S.recordFolderTitle, recordDir)?.let { Settings.recordDir = it.path; recordDir = it.path }
+    fun pickSnapshotDir() = chooseFolder(S.snapshotFolderTitle, snapshotDir)?.let { Settings.snapshotDir = it.path; snapshotDir = it.path }
+
     /** The picture as shown, with its marks, to the snapshot folder (PNG + one-frame .mgt). */
     fun snapshot() {
         val r = shown ?: return
@@ -454,8 +460,12 @@ class Player(private val scope: CoroutineScope) {
                 list += CameraChoice(model.displayName, S.seekDetail) { SeekDesktopSource(model.pid) }
             }
             uvc.onSuccess { list += it }.onFailure { notes += S.cameraFailed(it.message ?: it.javaClass.simpleName) }
+            // a webcam alone is not what was looked for: say what is on USB instead
+            if (list.none { it.thermal }) notes += withContext(Dispatchers.IO) {
+                UsbSeen.hint(UsbSeen.items(list.mapNotNull { it.uvc }), LibUsb.problem())
+            }
             cameras = list
-            cameraNote = (notes + listOfNotNull(S.noCamera.takeIf { list.isEmpty() && notes.isEmpty() })).joinToString("\n").ifEmpty { null }
+            cameraNote = notes.joinToString("\n").ifEmpty { null }
         }
     }
 

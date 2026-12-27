@@ -16,6 +16,10 @@ object LibUsb {
         nativeList().mapNotNull { s -> s.split('\t').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 4 }?.let { Dev(it[0], it[1], it[2], it[3]) } }
     }.getOrDefault(emptyList())
 
+    /** Why nothing on USB can be listed at all, or null: the library's or libusb's own words. */
+    fun problem(): String? = loaded.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
+        ?: runCatching { if (nativeList().isEmpty()) nativeLastError().ifEmpty { null } else null }.getOrElse { it.message }
+
     /** A handle, or throws with libusb's reason (LIBUSB_ERROR_ACCESS: no permission / driver). */
     fun open(vid: Int, pid: Int): Long {
         loaded.getOrThrow()
