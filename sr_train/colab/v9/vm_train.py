@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""Starts the v9 runs on the VM (safe to run again: --resume). On an A100 / L4 all of them at once, on a T4 one after another."""
+import os, pathlib, subprocess, sys
+import torch
+W = pathlib.Path('/content/v9')
+RUNS = {'c3_k80': ('v8c_c3_20000_folded.pth', .8), 't64_k80': ('v8h_hk_12000_folded.pth', .8), 'c3_k60': ('v8c_c3_20000_folded.pth', .6)}
+ITERS = int(os.environ.get('V9_ITERS', 10000)); gb = torch.cuda.get_device_properties(0).total_memory / 1024 ** 3
+cmds = []
+for tag, (init, keep) in RUNS.items():
+    out = W / 'runs' / tag; out.mkdir(parents=True, exist_ok=True)
+    cmds.append((tag, f'{sys.executable} scripts/train_v9.py --hr /content/hr --val /content/cidis/dataset/thermal/val --init {W}/init/{init} '
+                      f'--out {out} --iters {ITERS} --keep {keep} --batch 8 --max-crops {9000 if gb > 30 else 6000} --resume >> {out}/out.log 2>&1'))
+def start(tag, cmd):
+    p = subprocess.Popen(cmd, shell=True, cwd=W / 'sr_train', stdin=subprocess.DEVNULL, start_new_session=True)
+    (W / 'runs' / tag / 'pid').write_text(str(p.pid)); print(tag, 'pid', p.pid)
+if gb > 20:
+    for tag, cmd in cmds: start(tag, cmd)
+else:
+    start(cmds[0][0], ' ; '.join(c for _, c in cmds))
