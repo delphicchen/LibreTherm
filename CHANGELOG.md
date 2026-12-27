@@ -5,6 +5,12 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## 2.26 — 2026-12-28
+- **New Thermal SR model, v9** (the full size, all cameras): the network now also sees the picture averaged so far, so it
+  adds to it instead of starting from three frames each time. On our 160×120 recordings: edges about 5 % sharper, and
+  straight lines that 2.25 drew double come out single, as in a photo of the same place. Fine texture can shimmer slightly more.
+- It needs "High quality" (on by default); medium, lite and micro are unchanged.
+
 ## 2.25 — 2026-12-27
 - **High quality picture** (on by default): the Thermal SR pictures of the last frames are averaged, following the hand's
   movement. On our recordings about a fifth of the noise and a quarter of the flicker are left, edges as sharp as before.

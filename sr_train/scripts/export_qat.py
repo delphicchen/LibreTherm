@@ -39,6 +39,12 @@ class SplitSR(nn.Module):
         return y.permute(0, 2, 3, 1)
 
 
+def turned(x):
+    """A v9 input (h, w, 25) transposed: also the shifts' x and y, and the average's places in each 4×4."""
+    p = [0, 1, 2, 3, 5, 4, 7, 6] + [8 + 4 * k + j for j in range(4) for k in range(4)] + [24]
+    return np.ascontiguousarray(x.transpose(1, 0, 2)[..., p])
+
+
 def run(path, xs):
     from ai_edge_litert.interpreter import Interpreter
     it = Interpreter(model_path=path, num_threads=2); it.allocate_tensors()
@@ -54,7 +60,7 @@ def run(path, xs):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--ckpt', required=True); ap.add_argument('--fp32', required=True); ap.add_argument('--out', required=True)
-    ap.add_argument('--widen', type=float, default=2.0); ap.add_argument('--test', type=int, default=6); ap.add_argument('mgt', nargs='+')
+    ap.add_argument('--widen', type=float, default=2.0); ap.add_argument('--test', type=int, default=6); ap.add_argument('--real', help='v9: the .npz of 25-plane inputs recorded from the app\'s loop, instead of the recordings'); ap.add_argument('mgt', nargs='*')
     a = ap.parse_args(); torch.set_num_threads(2)
     import litert_torch
     from ai_edge_quantizer import quantizer, recipe
@@ -63,7 +69,11 @@ def main():
     inputs = v6_inputs if C == 3 else v8c_inputs
     turn = bool(W > H)                                                           # the recordings are portrait
     ck = torch.load(a.ckpt, map_location='cpu'); net = SplitSR(ck['params'], tuple(ck.get('split', ()))).eval()
-    f = sorted(a.mgt); cal = [x for p in f[::2] for x in inputs(p, 60, turn=turn)[:3]]; test = [x for p in f[1::2] for x in inputs(p, 45, turn=turn)[:4]][:a.test]
+    if a.real:
+        xs = list(np.load(a.real)['x'])
+        if turn: xs = [turned(x) for x in xs]
+        cal, test = xs[::2], xs[1::2][::max(len(xs) // 2 // a.test, 1)][:a.test]
+    else: f = sorted(a.mgt); cal = [x for p in f[::2] for x in inputs(p, 60, turn=turn)[:3]]; test = [x for p in f[1::2] for x in inputs(p, 45, turn=turn)[:4]][:a.test]
     if cal[0].shape[0] != (120 if turn else 160): raise SystemExit('expects the portrait recordings')
     pad = lambda x: np.pad(x, ((0, H - x.shape[0]), (0, W - x.shape[1]), (0, 0)), mode='reflect')
     cal, test = [pad(x) for x in cal], [pad(x) for x in test]

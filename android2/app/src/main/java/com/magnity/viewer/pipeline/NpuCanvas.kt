@@ -7,7 +7,7 @@ internal object NpuCanvas {
     val EXACT = setOf(160 to 120, 120 to 160, 256 to 192, 192 to 256)
     private const val CANVAS_LONG = 320
     private const val CANVAS_SHORT = 240
-    /** The deepest network off its own shape (v8c light: 12 convs of 3×3) reaches 12 px. */
+    /** The deepest network off its own shape (v9 light: 12 convs of 3×3) reaches 12 px. */
     const val MIRROR = 16
 
     /** The network shape a [w] × [h] frame runs on: its own, or the canvas it fits (else

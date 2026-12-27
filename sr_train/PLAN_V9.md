@@ -36,4 +36,15 @@ network's own pictures get a loss too (`--single 0.3`), lr 5e-5, and a run over 
 | t64 keep .8 (256×192) | +0.22 | +0.60 | +0.34 | +0.38 |
 | c3 keep .6 | +0.22 | +0.39 | +0.43 | +0.28 |
 
-All pass the bar (hand and pan ≥ +0.3); the very first frame is up to 0.1 dB worse. Not yet tried on real recordings.
+All pass the bar (hand and pan ≥ +0.3); the very first frame is up to 0.1 dB worse. 
+
+**Real recordings** (eight at 160×120, the app's own averaging around either network; c3 keep .8 against 2.25): detail that
+two separate halves of a recording agree on +5 %, texture they do not agree on +14 %, edges +5 %, flicker +40 % — of very
+little: 0.4–0.7 of 255 display levels instead of 0.3–0.4 at the median pixel. No raised hot spots. With keep .9: +1, +13, +4,
++3 %. Against a visible photo of one scene, v9's added texture and its flicker sit on the photo's edges (1.8× and 1.5× as
+strong there as on plain ground; 1.2× and 1.1× with the photo displaced), and planks that 2.25 drew with double lines have
+the single gaps of the photo. Judged better by eye. **Shipped in 2.26 with keep .8.**
+
+**In the app**: `sraccum::recall` moves the average to the new frame before the network, `statePlanes` lays it into the 17
+planes, `blend` adds the picture. ncnn file: `scripts/pth_into_ncnn.py`; NPU / GPU files: `scripts/export_v9.py`; int8
+weights: `scripts/qat_v9.py` (inputs recorded from the averaging loop itself). The desktop app stays on v8c for now.

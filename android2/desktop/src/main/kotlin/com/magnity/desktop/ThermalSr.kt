@@ -6,10 +6,11 @@ import java.io.File
  * The phone's Thermal SR model on the PC (native/sr/ltsr_jni.cpp: ncnn, the phone's range
  * guard): on a Vulkan GPU — Intel, AMD or NVIDIA — or on the CPU; on an Intel GPU or NPU also
  * through OpenVINO ([OpenVino]), which is several times faster; on AMD NPUs and NVIDIA RTX GPUs
- * through Windows ML ([WinMl]) once the user has set that up. In the jar under /sr/, all
- * from the phone APK (app/src/main/assets/model*): v8c (sr_train/PLAN_V8.md), its
- * full model for 160×120 (v8) and the one for 256×192 (v8t: 40 % of the work), and v6's medium
- * and lite versions. v8c takes the denoised field and three raw ones, aligned natively.
+ * through Windows ML ([WinMl]) once the user has set that up. In the jar under /sr/:
+ * v8c (sr_train/PLAN_V8.md, models/v8c; the phone runs v9 since 2.26), its full model for
+ * 160×120 (v8) and the one for 256×192 (v8t: 40 % of the work), and v6's medium and lite
+ * versions, from the phone APK (app/src/main/assets/model*). v8c takes the denoised field and
+ * three raw ones, aligned natively.
  */
 object ThermalSr {
     class Gpu(val index: Int, val name: String, val kind: String)

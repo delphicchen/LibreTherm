@@ -69,6 +69,8 @@ struct Session {
     const float* raw = nullptr;     // the current field as raw as the model gets it, 0..1
     srfinish::Buffers hd;
     sraccum::State live, play;
+    sraccum::State look;            // hdStream 3's copy of live, from the prep to the picture (v9)
+    int ready = -1;                 // v9: sraccum::recall's answer for this frame, 0 or 1; −1 = not a v9 model
 };
 
 using namespace srcore;
@@ -95,22 +97,49 @@ void postBands(Session* s, const float* o0, const float* o1, const float* o2, in
     });
 }
 
+using ParFn = std::function<void(int)>;
+void onPool(int parts, const ParFn& fn) { srPool().run(parts, fn); }
+
+/** The average this frame joins, as set by nativeHd; null = none. */
+sraccum::State* average(Session* s) {
+    if (s->hdStream == 3) { s->look = s->live; return &s->look; }
+    sraccum::State* acc = s->hdStream == 1 ? &s->live : s->hdStream == 2 ? &s->play : nullptr;
+    if (acc && s->hdFresh) acc->reset();
+    return acc;
+}
+
+/** v9, before the network: the average moved to this frame and laid into the network's last
+ *  planes ([dst], [cs], [ps]: sraccum::statePlanes). No HD = no average, planes of 0. */
+void prepState(Session* s, int w, int h, float lo, float hi, float* dst, size_t cs, size_t ps) {
+    std::lock_guard<std::mutex> lk(g_pool_mu);
+    sraccum::State* acc = s->hdScale ? average(s) : nullptr;
+    sraccum::Params P; P.keep = sraccum::KEEP_V9;
+    const bool have = acc && sraccum::recall(*acc, s->raw, s->c0.data(), w, h, lo, hi, P, POST_BANDS, onPool);
+    static const sraccum::State none;
+    sraccum::statePlanes(have ? *acc : none, have, s->c0.data(), w, h, lo, hi, dst, cs, ps, POST_BANDS, onPool);
+    s->ready = have ? 1 : 0;
+}
+
 /** [postBands] for HD: [argb] is (w·4·hdScale) × (h·4·hdScale). [s]->raw and [s]->c0 are the
  *  frame's field, unfiltered and as it leads the model's input. */
 void postHd(Session* s, const float* o0, const float* o1, const float* o2, int w, int h, float lo, float hi,
             const jint* lut, jint* argb) {
-    auto par = [](int parts, const std::function<void(int)>& fn) { srPool().run(parts, fn); };
     std::lock_guard<std::mutex> lk(g_pool_mu);
-    sraccum::State look;
-    sraccum::State* acc = s->hdStream == 1 ? &s->live : s->hdStream == 2 ? &s->play : nullptr;
-    if (s->hdStream == 3) { look = s->live; acc = &look; }
-    if (acc && s->hdFresh) acc->reset();
-    srfinish::picture(s, s->hd, acc, o0, o1, o2, s->raw, s->c0.data(), w, h, lo, hi, POST_BANDS, par);
-    srfinish::colour(s->hd, w, h, s->hdScale, lut, argb, POST_BANDS, par);
+    sraccum::Params P;
+    sraccum::State* acc;
+    if (s->ready < 0) acc = average(s);
+    else {                                        // [prepState] has it ready
+        acc = s->hdStream == 1 ? &s->live : s->hdStream == 2 ? &s->play : s->hdStream == 3 ? &s->look : nullptr;
+        P.keep = sraccum::KEEP_V9;
+    }
+    srfinish::picture(s, s->hd, acc, o0, o1, o2, s->raw, s->c0.data(), w, h, lo, hi, POST_BANDS, onPool, P, s->ready);
+    srfinish::colour(s->hd, w, h, s->hdScale, lut, argb, POST_BANDS, onPool);
+    if (s->hdStream == 3) s->look = {};
 }
 
 using v8align::alignedFrames;
 using v8align::leadOf;
+using v8align::stateOf;
 
 /** v8align::prepAligned with the history frames on the pool, one each. */
 void prepAligned(Session* s, const float* field, int np, int F, int w, int h, float lo, float inv) {
@@ -215,6 +244,7 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativeGpuAvailable(JNIEnv*, jobjec
  * inCh    the network's input channels (read from the .param); a channel past [planes]
  *         gets plane 0
  * aligned v8: inCh = F frames + 2(F−1) shift planes; the history is aligned here first
+ *         (v8align::leadOf has the kinds; for v9 the average is moved to this frame here too)
  * out     (w*4)*(h*4) ARGB, caller-allocated
  */
 extern "C" JNIEXPORT jboolean JNICALL
@@ -254,7 +284,7 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativeRun(
         for (int c = 0; c < F; c++)
             std::copy(s->planar.begin() + (size_t)c * n, s->planar.begin() + (size_t)(c + 1) * n,
                       static_cast<float*>(in.channel(L + c)));
-        for (int c = L + F; c < ic; c++) in.channel(c).fill(s->frac[c - L - F]);
+        for (int c = L + F; c < ic - stateOf(aligned); c++) in.channel(c).fill(s->frac[c - L - F]);
     } else {
         for (int c = 0; c < np; c++) normalise(field + (size_t)c * n, n, lo, inv, in.channel(c), 1);
         const float* f0 = in.channel(0);
@@ -265,10 +295,12 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativeRun(
     const float* c0 = in.channel(0);
     env->ReleaseFloatArrayElements(jfield, field, JNI_ABORT);
     neighbourRange(c0, w, h, s->gmin, s->gmax);   // before the net: it may reuse [in]
-    if (hd) {
+    s->ready = -1;
+    if (hd || stateOf(aligned)) {
         s->c0.assign(c0, c0 + n);
         s->raw = aligned ? s->planar.data() : s->c0.data();
     }
+    if (stateOf(aligned)) prepState(s, w, h, lo, hi, in.channel(ic - stateOf(aligned)), in.cstep, 1);
 
     const auto t1 = clock::now();
     ncnn::Mat out;
@@ -344,7 +376,7 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativePrepNhwc(
             const float* p = s->planar.data() + (size_t)c * n;
             for (int i = 0; i < n; i++) dst[(size_t)i * ic + L + c] = p[i];
         }
-        for (int c = L + F; c < ic; c++)
+        for (int c = L + F; c < ic - stateOf(aligned); c++)
             for (int i = 0; i < n; i++) dst[(size_t)i * ic + c] = s->frac[c - L - F];
     } else {
         for (int c = 0; c < np; c++) normalise(field + (size_t)c * n, n, lo, inv, dst + c, ic);
@@ -355,9 +387,11 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativePrepNhwc(
     s->c0.resize(n);
     for (int i = 0; i < n; i++) s->c0[i] = dst[(size_t)i * ic];
     env->ReleaseFloatArrayElements(jfield, field, JNI_ABORT);
+    s->raw = aligned ? s->planar.data() : s->c0.data();
+    s->ready = -1;
+    if (stateOf(aligned)) prepState(s, w, h, lo, hi, dst + ic - stateOf(aligned), 1, ic);
     env->ReleaseFloatArrayElements(jdst, dst, 0);
     neighbourRange(s->c0.data(), w, h, s->gmin, s->gmax);
-    s->raw = aligned ? s->planar.data() : s->c0.data();
     s->lo = lo; s->hi = hi;
     s->prepMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
     return JNI_TRUE;

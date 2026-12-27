@@ -341,8 +341,55 @@ static void cameraFrame() {
     }
 }
 
+/** v9: what the network is shown of the average, against the plain definition (PLAN_V9.md), in both
+ *  layouts; and that asking first and blending later is the same as [accumulate]. */
+static void shownAverage() {
+    std::mt19937 rng(11);
+    sraccum::State a, b;
+    sraccum::Params P; P.keep = sraccum::KEEP_V9;
+    const size_t n = (size_t)w * h;
+    int with = 0, without = 0;
+    for (int k = 0; k < 24; k++) {
+        const float jump = k >= 18 ? 60.f : 0.f, lo = -0.02f * k, hi = 1.f + 0.01f * k;      // a cut at 18; the range glides
+        Frame f = shoot(1.3f * k + jump, 0.45f * k, rng, k > 9 && k < 14 ? 50 : -1, 0.002f * k, 1, patches);
+        for (Vec* v : {&f.net, &f.field}) for (float& x : *v) x = std::min(std::max((x - lo) / (hi - lo), 0.f), 1.f);
+        const bool have = sraccum::recall(a, f.field.data(), f.field.data(), w, h, lo, hi, P, 4, par);
+        Vec c(17 * n, -7.f), t(25 * n, -7.f);
+        sraccum::statePlanes(a, have, f.field.data(), w, h, lo, hi, c.data(), n, 1, 4, par);
+        sraccum::statePlanes(a, have, f.field.data(), w, h, lo, hi, t.data() + 8, 1, 25);
+        double worst = 0; int used = 0, unused = 0;
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            const size_t i = (size_t)y * w + x;
+            bool all = have;                                  // the share, bilinear, times "the model reaches there"
+            for (int j = 0; j < 16 && all; j++) {
+                const float u = x + (j % 4 + 0.5f) / 4 - 0.5f, v = y + (j / 4 + 0.5f) / 4 - 0.5f;
+                const int x0 = (int)std::floor(u), y0 = (int)std::floor(v);
+                auto at = [&](int p, int q) { return a.wl[(size_t)std::min(std::max(q, 0), h - 1) * w + std::min(std::max(p, 0), w - 1)]; };
+                const float fu = u - x0, fv = v - y0;
+                const float share = (at(x0, y0) * (1 - fu) + at(x0 + 1, y0) * fu) * (1 - fv) + (at(x0, y0 + 1) * (1 - fu) + at(x0 + 1, y0 + 1) * fu) * fv;
+                all = share > 0 && a.moved[(size_t)(4 * y + j / 4) * W + 4 * x + j % 4] > sraccum::NONE * 0.5f;
+            }
+            (all ? used : unused)++;
+            for (int j = 0; j < 17; j++) {
+                float want = 0;
+                if (j == 16) want = have ? 1.f - 1.f / a.n[i] : 0.f;
+                else if (all) want = std::min(std::max((a.moved[(size_t)(4 * y + j / 4) * W + 4 * x + j % 4] - lo) / (hi - lo), 0.f), 1.f) - f.field[i];
+                worst = std::max({worst, (double)std::fabs(c[j * n + i] - want), (double)std::fabs(t[25 * i + 8 + j] - want)});
+            }
+            for (int j = 0; j < 8; j++) if (t[25 * i + j] != -7.f) worst = 9;
+        }
+        CHECK(worst < 1e-5, "v9 planes %g off at frame %d", worst, k);
+        if (have) { with++; CHECK(used > (int)n / 2 && unused > 0, "v9 planes: %d of %zu used at frame %d", used, n, k); } else without++;
+        Vec p = f.net, q = f.net;
+        sraccum::blend(a, p.data(), f.field.data(), w, h, lo, hi, have, P, 4, par);
+        sraccum::accumulate(b, q.data(), f.field.data(), f.field.data(), w, h, lo, hi, P, 4, par);
+        CHECK(p == q && a.model == b.model && a.n == b.n && a.res == b.res, "recall + blend differ from accumulate at frame %d", k);
+    }
+    CHECK(with >= 20 && without >= 2, "v9 planes: %d frames with an average, %d without", with, without);
+}
+
 int main(int argc, char** argv) {
-    averaging(); turning(); fastPan(); movingObject(); finish(); badNumbers(); fusion(); cameraFrame();
+    shownAverage(); averaging(); turning(); fastPan(); movingObject(); finish(); badNumbers(); fusion(); cameraFrame();
     if (argc > 1 && std::string(argv[1]) == "bench") {
         std::mt19937 rng(1); sraccum::State s; double t = 0;
         for (int k = 0; k < 20; k++) {
