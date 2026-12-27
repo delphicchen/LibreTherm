@@ -221,7 +221,7 @@ internal fun ViewerViewModel.afHalBoxes(reg: Registration, win: FloatArray?): Li
  * draw into [img] in place; wide search returns the whole visible frame with the
  * thermal image inset, plus that inset's rect. Null = no visible frame yet, draw
  * thermal only. [gate] is the thermal-gradient gating field for EDGES
- * (see [thermalGate]); [t0] is when the thermal frame reached the app.
+ * (see [com.magnity.viewer.pipeline.EdgeGate]); [t0] is when the thermal frame reached the app.
  */
 internal fun ViewerViewModel.fuse(img: ArgbImage, gate: FloatArray?, gw: Int, gh: Int, t0: Long, gd: Guided? = null)
         : Pair<ArgbImage, android.graphics.RectF?>? {

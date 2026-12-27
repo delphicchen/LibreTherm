@@ -229,6 +229,31 @@ inline void overlayAxis(Axis& a, int n, float zoom, float d, int un) {
     for (int i = 0; i < n; i++) a.add((((i + 0.5f) / n - 0.5f) * iz + 0.5f + d) * un, un);
 }
 
+/** The brightness (0..255) of [px] in 8×8 blocks (every other pixel), smoothed over 3×3 of them,
+ *  into [lum] (cw × ch): whether the lines are drawn in white or in black. Pixel by pixel the
+ *  answer changed with the noise, which put specks on them. */
+template <class Px, class Par>
+void lumaBlocks(const Px* px, int W, int H, int cw, int ch, std::vector<float>& lum, int parts, Par&& par) {
+    std::vector<float> raw((size_t)cw * ch);
+    par(parts, [&](int k) {
+        for (int y = ch * k / parts; y < ch * (k + 1) / parts; y++) for (int x = 0; x < cw; x++) {
+            uint32_t r = 0, g = 0, b = 0, n = 0;
+            for (int j = 8 * y; j < std::min(8 * y + 8, H); j += 2) for (int i = 8 * x; i < std::min(8 * x + 8, W); i += 2, n++) {
+                const uint32_t c = (uint32_t)px[(size_t)j * W + i];
+                r += (c >> 16) & 0xFF; g += (c >> 8) & 0xFF; b += c & 0xFF;
+            }
+            raw[(size_t)y * cw + x] = (0.299f * (float)r + 0.587f * (float)g + 0.114f * (float)b) / (float)n;
+        }
+    });
+    lum.resize(raw.size());
+    for (int y = 0; y < ch; y++) for (int x = 0; x < cw; x++) {
+        float a = 0;
+        for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++)
+            a += raw[(size_t)std::min(std::max(y + j, 0), ch - 1) * cw + std::min(std::max(x + i, 0), cw - 1)];
+        lum[(size_t)y * cw + x] = a * (1.f / 9.f);
+    }
+}
+
 /**
  * EDGES ([lines]) or BLEND into the thermal pixels [px] (W × H, 0xAARRGGBB) in place.
  * [gate] (gw × gh, or null): the edge lines' share left where the thermal picture has
@@ -246,12 +271,19 @@ void overlay(Session& s, const Luma& l, Px* px, int W, int H, bool lines, float 
     Axis gx, gy;
     if (gate) for (int i = 0; i < W; i++) gx.add((i + 0.5f) / W * gw, gw);
     if (gate) for (int i = 0; i < H; i++) gy.add((i + 0.5f) / H * gh, gh);
+    const int cw = (W + 7) / 8, ch = (H + 7) / 8;
+    std::vector<float> lum; Axis lx, ly;
+    if (lines) {
+        lumaBlocks(px, W, H, cw, ch, lum, parts, par);
+        for (int i = 0; i < W; i++) lx.add((i + 0.5f) * 0.125f, cw);
+        for (int i = 0; i < H; i++) ly.add((i + 0.5f) * 0.125f, ch);
+    }
     const float st = std::min(std::max(strength, 0.f), 1.f);
     int xa = 0, xb = W;                                  // the columns with a visible pixel
     while (xa < W && ax.i0[xa] < 0) xa++;
     while (xb > xa && ax.i0[xb - 1] < 0) xb--;
     par(parts, [&](int k) {
-        std::vector<float> v(uw), g(gate ? gw : 0), t(W, 0.f);
+        std::vector<float> v(uw), g(gate ? gw : 0), t(W, 0.f), lr(lines ? cw : 0);
         const int* i0 = ax.i0.data(); const int* i1 = ax.i1.data(); const float* f = ax.f.data();
         for (int y = H * k / parts; y < H * (k + 1) / parts; y++) {
             if (ay.i0[y] < 0) continue;
@@ -274,13 +306,14 @@ void overlay(Session& s, const Luma& l, Px* px, int W, int H, bool lines, float 
                 lerpRow(gate + (size_t)gy.i0[y] * gw, gate + (size_t)gy.i1[y] * gw, gy.f[y], 0, gw, g.data());
                 for (int x = xa; x < xb; x++) t[x] *= g[gx.i0[x]] + gx.f[x] * (g[gx.i1[x]] - g[gx.i0[x]]);
             }
+            lerpRow(lum.data() + (size_t)ly.i0[y] * cw, lum.data() + (size_t)ly.i1[y] * cw, ly.f[y], 0, cw, lr.data());
             for (int x = xa; x < xb; x++) {
                 const float e = t[x] * st;
                 if (e <= 0.004f) continue;
                 const uint32_t c = (uint32_t)o[x];
                 const float R = (float)((c >> 16) & 0xFF), G = (float)((c >> 8) & 0xFF), B = (float)(c & 0xFF);
                 // toward white on dark colours, black on bright ones: seen on both
-                const float to = 0.299f * R + 0.587f * G + 0.114f * B < 128.f ? 255.f : 0.f;
+                const float to = lr[lx.i0[x]] + lx.f[x] * (lr[lx.i1[x]] - lr[lx.i0[x]]) < 128.f ? 255.f : 0.f;
                 o[x] = (Px)(0xFF000000u | (uint32_t)(int)(R + e * (to - R) + 0.5f) << 16 |
                             (uint32_t)(int)(G + e * (to - G) + 0.5f) << 8 | (uint32_t)(int)(B + e * (to - B) + 0.5f));
             }

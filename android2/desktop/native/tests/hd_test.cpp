@@ -288,6 +288,22 @@ static void fusion() {
         if (on) { if (!run) lines++; worst = std::max(worst, ++run); } else run = 0;
     }
     CHECK(lines == 2 && worst <= 3, "edges: %d lines, up to %d px", lines, worst);
+    // on a noisy picture half as bright as can be, a line is white or black, not both in turns
+    {
+        std::vector<uint8_t> luma(uw * uh); for (int i = 0; i < uw * uh; i++) luma[i] = visible(i % uw, i / uw);
+        std::mt19937 rng(9); std::normal_distribution<float> nd(0.f, 8.f);
+        fusionhd::Session s; std::vector<int32_t> px(tw * th), was;
+        for (auto& p : px) { const int v = std::min(std::max((int)(128 + nd(rng)), 0), 255); p = (int32_t)(0xFF000000u | (uint32_t)v * 0x010101u); }
+        was = px;
+        fusionhd::overlay(s, fusionhd::Luma{luma.data(), uw, uh, 0, 1}, px.data(), tw, th, true, 1.f, 1.6f, 0.02f, -0.03f, nullptr, 0, 0, 4, par);
+        int flips = 0, on = 0, last = 0;
+        for (int y = 100; y < 220; y++) for (int x = 0; x < tw / 2; x++) {
+            const int d = (px[y * tw + x] & 255) - (was[y * tw + x] & 255);
+            if (std::abs(d) < 60) continue;
+            on++; if (last && (d > 0) != (last > 0)) flips++; last = d;
+        }
+        CHECK(on > 100 && flips <= 12, "a line of %d pixels changes between white and black %d times", on, flips);
+    }
     // strength 0 draws nothing
     {
         std::vector<uint8_t> luma(uw * uh); for (int i = 0; i < uw * uh; i++) luma[i] = visible(i % uw, i / uw);

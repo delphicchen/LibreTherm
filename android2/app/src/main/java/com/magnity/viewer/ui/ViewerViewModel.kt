@@ -204,9 +204,6 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         /** Share of the previous smoothed edge map kept per visible frame — kills
          *  frame-to-frame Sobel flicker at the cost of one frame of trail. */
         internal const val EDGE_IIR_KEEP = 0.5f
-        /** Thermal gradient, as a fraction of the display range per pixel, at which
-         *  the EDGES overlay is fully suppressed (double-edge suppression knee). */
-        private const val GATE_GRAD_REL = 0.03f
         /** Sensor pixels added around the sampled patch when computing EDGES, so a small
          *  registration drift stays inside what already has history. */
         internal const val EDGE_ROI_MARGIN = 8
@@ -1784,7 +1781,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             // only fills flat thermal areas (fusion is display-only; the readouts
             // came from the raw field above)
             val gate = if (fusionMode == Fusion.Mode.EDGES)
-                thermalGate(p.dn, ow, oh, shi - slo) else null
+                edgeGate.of(p.dn, ow, oh, shi - slo) else null
             fuse(img, gate, ow, oh, p.t0, gd)?.let { (i, r) ->
                 img = i; inset = r
                 fused = lastFuse?.let { FusedShot(it.first, fusionRotation, p) }
@@ -2333,36 +2330,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         return (t[y0 * fr.w + x0] + t[y0 * fr.w + x1] + t[y1 * fr.w + x0] + t[y1 * fr.w + x1]) / 4f
     }
 
-    private var gateBuf: FloatArray? = null
-
-    /**
-     * Per-frame gating field for the EDGES overlay (w×h, 1 = thermally flat, the
-     * visible edge shows fully; →0 where the thermal gradient already carries
-     * structure, suppressing double edges). Gradients are measured against the
-     * display range so the gate is independent of the palette scale.
-     */
-    private fun thermalGate(field: FloatArray, w: Int, h: Int, range: Float): FloatArray {
-        val g = gateBuf?.takeIf { it.size == field.size }
-            ?: FloatArray(field.size).also { gateBuf = it }
-        val inv = 1f / (range.coerceAtLeast(0.1f) * GATE_GRAD_REL)
-        for (y in 0 until h) {
-            val ym = (if (y > 0) y - 1 else 0) * w
-            val yp = (if (y < h - 1) y + 1 else h - 1) * w
-            val row = y * w
-            for (x in 0 until w) {
-                val xm = if (x > 0) x - 1 else 0
-                val xp = if (x < w - 1) x + 1 else w - 1
-                val i = row + x
-                // horizontal taps use the ROW base + neighbour column — i already
-                // contains x, so field[i + xp] would run past the row end
-                val mag = abs(field[row + xp] - field[row + xm]) +
-                          abs(field[yp + x] - field[ym + x])
-                val t = mag * inv
-                g[i] = if (t >= 1f) 0f else 1f - t
-            }
-        }
-        return g
-    }
+    /** Where fusion's EDGES draws its lines (render thread). */
+    private val edgeGate = com.magnity.viewer.pipeline.EdgeGate()
 
     /** rotate then mirror, applied at input so markers/stats stay consistent. */
     private fun orient(src: FloatArray, w: Int, h: Int): FloatArray = ImageOps.orient(src, w, h, rotation, mirror)
