@@ -271,11 +271,11 @@ inline bool estimateAgainst(const float* hist, const Scratch& s, Hist& hb, float
     const float* bl[3] = {hist, hb.b1.data(), hb.b2.data()};
     summedArea(bl[2], s.lv[2].w, s.lv[2].h, hb.sat);
     float lim = 4.0f * (R + 1);
-    const float near = intSearch(s.lv[2], bl[2], hb.sat, dx, dy);
+    const float cost = intSearch(s.lv[2], bl[2], hb.sat, dx, dy);
     if (guess && std::max(std::fabs(guess[0]), std::fabs(guess[1])) > 2.0f * R) {
         const int cx = (int)std::lround(guess[0] / 4), cy = (int)std::lround(guess[1] / 4);
         float gx, gy;
-        if (intSearch(s.lv[2], bl[2], hb.sat, gx, gy, cx, cy) < near) { dx = gx; dy = gy; }
+        if (intSearch(s.lv[2], bl[2], hb.sat, gx, gy, cx, cy) < cost) { dx = gx; dy = gy; }
         lim = 4.0f * (std::max(std::abs(cx), std::abs(cy)) + R + 1);
     }
     const Level& c2 = s.lv[2];
