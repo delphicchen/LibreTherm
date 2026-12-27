@@ -24,5 +24,9 @@ recordings (`hd_eval.py`). Below that it is not worth new model files for every 
 **Colab**: `colab/v9/` (launch_v9.sh on the NUC, watch_v9.sh). Private recordings never leave our machines.
 
 ## Results
+**Run 1 (12-27) diverged**: 25.7 → 19.8 dB by 3000 iterations, edges 3.5× too hard. The range guard passed gradients straight
+through, so a value beyond it was pushed further out for good. Now the guard and the limit have their own gradients, the
+network's own pictures get a loss too (`--single 0.3`), lr 5e-5, and a run over 0.5 dB worse than its start stops itself.
+
 12-27 16:04: training started on a Colab T4, watched from the laptop (session `v9lap`, `OUT=~/.cache/mv_work/v9`): c3 keep .8, then
 t64 keep .8, then c3 keep .6, about 2.5 h each. (to be filled in)

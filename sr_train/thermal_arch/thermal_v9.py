@@ -224,9 +224,12 @@ def box3(x):
     return F.avg_pool2d(F.pad(x, [1] * 4, mode='replicate'), 3, 1)
 
 
-def rollout(net, clip, keep=0.9, burn=0, state_in=True, clamp=True, amp=None, g=1.6, eps=0.015):
+def rollout(net, clip, keep=0.9, burn=0, state_in=True, clamp=True, amp=None, g=1.6, eps=0.015, singles=False):
     """The app's loop over a clip: the pictures y (b, S, H, W), and per step the frames averaged n.
-    The first [burn] steps run without gradients. state_in False: a v8c network (8 inputs)."""
+    The first [burn] steps run without gradients. state_in False: a v8c network (8 inputs).
+    [singles]: also the network's own pictures before the range guard. The guard and the limit pass no gradient where
+    they cut, so a loss on y alone cannot pull such a value back: train on both (straight-through gradients drove the
+    first run into ever harder edges)."""
     b, S, h, w = clip['lead'].shape
     H, W = 4 * h, 4 * w
     dev = clip['lead'].device
@@ -234,7 +237,7 @@ def rollout(net, clip, keep=0.9, burn=0, state_in=True, clamp=True, amp=None, g=
                             indexing='ij')
     cx, cy = xs - (W - 1) / 2, ys - (H - 1) / 2
     lys, lxs = torch.meshgrid(torch.arange(h, device=dev), torch.arange(w, device=dev), indexing='ij')
-    state, n, outs, ns = None, None, [], []
+    state, n, outs, ns, own = None, None, [], [], []
 
     def one(i, state, n):
         lead = clip['lead'][:, i:i + 1]
@@ -269,26 +272,26 @@ def rollout(net, clip, keep=0.9, burn=0, state_in=True, clamp=True, amp=None, g=
             x = torch.cat([x, F.pixel_unshuffle((S_ - base) * gate, 4), 1 - 1 / nn], 1)
         with torch.autocast(dev.type, dtype=amp or torch.float16, enabled=amp is not None):
             r = body(net, x)
-        r = r.float() + base
+        raw = r = r.float() + base
         if clamp:                                                                # the app's range guard
             lo = -F.max_pool2d(F.pad(-lead, [1] * 4, mode='replicate'), 3, 1)
             hi = F.max_pool2d(F.pad(lead, [1] * 4, mode='replicate'), 3, 1)
             up = lambda z: F.interpolate(z, scale_factor=4, mode='bilinear', align_corners=False)      # noqa: E731
-            r = r + (torch.minimum(torch.maximum(r, up(lo) - 0.002), up(hi) + 0.01).clamp(0, 1) - r).detach()
+            r = torch.minimum(torch.maximum(r, up(lo) - 0.002), up(hi) + 0.01).clamp(0, 1)
         if state is None:
-            return r, nn, r
+            return r, nn, raw
         pad = F.pad(r.detach(), [2] * 4, mode='replicate')
         mu = F.avg_pool2d(pad, 5, 1)
         sg = (F.avg_pool2d(pad * pad, 5, 1) - mu * mu).clamp_min(0).sqrt() * g + eps
-        S_ = S_ + (torch.minimum(torch.maximum(S_, mu - sg), mu + sg) - S_).detach()
-        return r + W_ * (S_ - r), nn, r
+        S_ = torch.minimum(torch.maximum(S_, mu - sg), mu + sg)
+        return r + W_ * (S_ - r), nn, raw
 
     for i in range(S):
         if i < burn:
             with torch.no_grad():
-                state, n, _ = one(i, state, n)
+                state, n, raw = one(i, state, n)
         else:
-            state, n, _ = one(i, state, n)
-        outs.append(state)
+            state, n, raw = one(i, state, n)
+        outs.append(state); own.append(raw)
         ns.append(n.mean().detach())
-    return torch.cat(outs, 1), torch.stack(ns)
+    return (torch.cat(outs, 1), torch.stack(ns)) + ((torch.cat(own, 1),) if singles else ())

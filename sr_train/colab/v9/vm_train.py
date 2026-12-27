@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Starts the v9 runs on the VM (safe to run again: --resume). On an A100 / L4 all of them at once, on a T4 one after another."""
+"""Starts the v9 runs on the VM (safe to run again: --resume). On an A100 / L4 all of them at once, on a T4 one after another;
+a run that gets worse stops itself, and the next ones are not started then (/content/v9/ended tells vm_status.py)."""
 import os, pathlib, subprocess, sys
 import torch
 W = pathlib.Path('/content/v9')
@@ -16,4 +17,4 @@ def start(tag, cmd):
 if gb > 20:
     for tag, cmd in cmds: start(tag, cmd)
 else:
-    start(cmds[0][0], ' ; '.join(c for _, c in cmds))
+    start(cmds[0][0], '( ' + ' && '.join(c for _, c in cmds) + f' ) ; touch {W}/ended')
