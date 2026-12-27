@@ -134,7 +134,7 @@ fun App(p: Player, onOpen: () -> Unit) {
                         if (showing) Picture(p) else Start(p, onOpen)
                         // a camera that shows nothing (yet), or nothing useful, says so on its black picture
                         (p.liveWarning ?: S.waitingPicture.takeIf { p.live != null && p.shown == null })?.let {
-                            Text(it, Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 520.dp)
+                            Text(it, Modifier.align(if (p.shown == null) Alignment.Center else Alignment.TopCenter).padding(24.dp).widthIn(max = 520.dp)
                                 .background(Color(0xCC1C1C22), RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
                                  fontSize = 14.sp, color = if (p.liveWarning != null) HOT else FG)
                         }

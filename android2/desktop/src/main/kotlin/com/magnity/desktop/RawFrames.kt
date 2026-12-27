@@ -19,8 +19,12 @@ object RawFrames {
     private const val MODES = 4
     private val COMPRESSED = setOf("MJPG", "JPEG", "H264", "H265", "HEVC")
 
+    /** Formats never read: the Thermal Master X3's sends nothing and blocks the camera until it is
+     *  plugged in again (issue #99). */
+    private val BLOCKING = setOf(UvcRaw.Format("YUYV", 384, 578))
+
     /** The formats read: the layout we know first, then the smallest. */
-    fun modes(all: List<UvcRaw.Format>): List<UvcRaw.Format> = all.filter { it.fourcc !in COMPRESSED }.distinct()
+    fun modes(all: List<UvcRaw.Format>): List<UvcRaw.Format> = all.filter { it.fourcc !in COMPRESSED && it !in BLOCKING }.distinct()
         .sortedWith(compareBy({ CameraKind.of(it) == CameraKind.GENERIC }, { it.w * it.h })).take(MODES)
 
     private class Mode(val format: UvcRaw.Format, val frames: List<ByteArray>, val read: Int, val fps: Float, val note: String?)
@@ -86,6 +90,7 @@ object RawFrames {
         appendLine("LibreTherm Desktop ${AppInfo.version}, ${System.getProperty("os.name")} ${System.getProperty("os.version")}")
         appendLine("Camera: ${dev.name}, USB ${dev.usbId ?: "?"}")
         appendLine("Formats: ${dev.formats.joinToString()}${dev.problem?.let { " ($it)" } ?: ""}")
+        dev.formats.filter { it in BLOCKING }.distinct().forEach { appendLine("Not read: $it (blocks the camera)") }
         for (m in got) {
             appendLine()
             appendLine("${m.format}: ${m.frames.size} frames kept of ${m.read} read, %.1f fps, ${m.frames.firstOrNull()?.size ?: 0} bytes each${m.note?.let { " ($it)" } ?: ""}".format(m.fps))

@@ -40,24 +40,21 @@ enum class CameraKind(val title: String, val fmt: UvcRaw.Format?, val w: Int, va
     TINY1("Tiny1C / Tiny1B", UvcRaw.Format("YUYV", 256, 384), 256, 192),
     /** 256×386: YUYV picture, 2 info rows, then 256×192 temperatures in 1/64 K. */
     TINY2C("Tiny2C", UvcRaw.Format("YUYV", 256, 386), 256, 192),
-    /** The Tiny2C's layout at 384×288, from the camera's own list of formats (issue #99) and not
-     *  yet seen on a unit: the 1/64 K scale is the other AC020 cameras'. Its 384×290 at 60 fps
-     *  has room for only one of picture and temperatures; not read until we know which. */
-    X3("Thermal Master X3", UvcRaw.Format("YUYV", 384, 578), 384, 288),
+    /** 384×290: 288 rows of either the picture or the temperatures, then 2 more — which of them is
+     *  not known yet, so each frame is looked at ([isPicture]). Its 384×578, the Tiny2C's layout,
+     *  sends nothing on Windows and blocks the camera until it is plugged in again (issue #99): never opened. */
+    X3("Thermal Master X3", UvcRaw.Format("YUYV", 384, 290), 384, 288),
     GENERIC("", null, 0, 0);
 
     /** Where the temperature rows begin, bytes: after the picture and, on AC020, 2 info rows. */
-    val tempsAt: Int get() = if (this == TINY1) w * h * 2 else w * (h + 2) * 2
+    val tempsAt: Int get() = when (this) { TINY1 -> w * h * 2; X3 -> 0; else -> w * (h + 2) * 2 }
 
     /** Temperatures from one frame's bytes into [out] (w × h). */
     fun decode(b: ByteArray, n: Int, w: Int, h: Int, out: FloatArray): Boolean = when (this) {
         TINY1 -> u16Kelvin(b, n, tempsAt, out, auto = true)
         TINY2C -> u16Kelvin(b, n, tempsAt, out, auto = false)
-        X3 -> u16Kelvin(b, n, tempsAt, out, auto = true)
-        GENERIC -> {
-            if (n < w * h * 2) false
-            else { for (i in 0 until w * h) out[i] = (b[i * 2].toInt() and 0xff) / 8f + 10f; true }
-        }
+        X3 -> if (n >= w * h * 2 && isPicture(b, w * h)) brightness(b, n, w * h, out) else u16Kelvin(b, n, tempsAt, out, auto = true)
+        GENERIC -> brightness(b, n, w * h, out)
     }
 
     companion object {
@@ -66,6 +63,25 @@ enum class CameraKind(val title: String, val fmt: UvcRaw.Format?, val w: Int, va
         /** The format to show a camera in: a thermal layout first, else the smallest YUYV (GENERIC). */
         fun pick(all: List<UvcRaw.Format>): UvcRaw.Format? = all.firstOrNull { of(it) != GENERIC }
             ?: all.filter { it.fourcc == "YUYV" }.minByOrNull { it.w * it.h }
+
+        /** Whether [count] pixels are a YUYV picture, not u16 temperatures: every second byte is then
+         *  colour — 128 throughout in a grey one (as a temperature: 239…243 °C everywhere), else
+         *  jumping between U and V, where temperatures go on smoothly. */
+        fun isPicture(b: ByteArray, count: Int): Boolean {
+            var grey = true; var jumps = 0L; var last = b[1].toInt() and 0xff
+            for (i in 1 until count) {
+                val c = b[2 * i + 1].toInt() and 0xff
+                if (c !in 126..130) grey = false
+                jumps += kotlin.math.abs(c - last); last = c
+            }
+            return grey || jumps > 2L * count
+        }
+
+        private fun brightness(b: ByteArray, n: Int, count: Int, out: FloatArray): Boolean {
+            if (n < count * 2) return false
+            for (i in 0 until count) out[i] = (b[i * 2].toInt() and 0xff) / 8f + 10f
+            return true
+        }
 
         private fun u16Kelvin(b: ByteArray, n: Int, off: Int, out: FloatArray, auto: Boolean): Boolean {
             if (n < off + out.size * 2) return false
@@ -121,7 +137,8 @@ class UvcSource(val dev: UvcRaw.Device, private val fmt: UvcRaw.Format,
 
     /** The raw values now and then, for the info card, and whether the temperature rows are empty. */
     private fun look(t: FloatArray) {
-        if (t.all { it == t[0] }) flat++ else { flat = 0; warning = null }
+        val pictureOnly = kind == CameraKind.X3 && CameraKind.isPicture(buf, width * height)
+        if (!pictureOnly && t.all { it == t[0] }) flat++ else { flat = 0; warning = S.pictureOnly.takeIf { pictureOnly } }
         if (flat < 25 && frames % 25 != 1L) return
         fun raw(from: Int): Pair<Int, Int> {
             var lo = 65535; var hi = 0

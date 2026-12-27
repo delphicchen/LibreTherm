@@ -142,6 +142,9 @@ object S {
                                    "已存 $path — 內含相機拍到的畫面，可以附在 GitHub issue", "已保存 $path — 内含相机拍到的画面，可以附在 GitHub issue")
     fun cameraNoAnswer(why: String) = t("does not answer: $why. Unplugging it and plugging it in again may help.",
                                         "沒有回應：$why。可以試試拔掉再重新插上。", "没有响应：$why。可以试试拔掉再重新插上。")
+    val pictureOnly get() = t("Picture only — the °C shown are NOT real. We don't have this camera's temperatures yet: please save raw frames (camera menu) and send them to us.",
+                               "只有影像，顯示的 °C 不是真的溫度。我們還讀不到這台相機的溫度，請在相機選單儲存原始畫面並傳給我們。",
+                               "只有影像，显示的 °C 不是真的温度。我们还读不到这台相机的温度，请在相机菜单保存原始画面并发给我们。")
     val waitingPicture get() = t("Waiting for the first picture…", "等待第一張畫面…", "等待第一张画面…")
     fun afterFrames(n: Long) = t("after $n frames", "已收到 $n 格", "已收到 $n 帧")
     fun noFrames(s: Long) = t("it sent no picture for $s seconds. Unplug it, plug it in again and close other programs that use it.",
