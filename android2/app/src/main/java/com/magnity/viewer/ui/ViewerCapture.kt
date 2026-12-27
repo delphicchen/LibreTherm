@@ -187,7 +187,9 @@ fun ViewerViewModel.toggleRecording() {
         val fine = FrameComposer.finer(fr)
         try {
             val loc = captureLocation()
-            val r = VideoRecorder(ctx, w * fine, h * fine, loc)
+            // a phone whose encoders will not take the doubled size: the usual one
+            val r = runCatching { VideoRecorder(ctx, w * fine, h * fine, loc) }
+                .getOrElse { if (fine > 1) VideoRecorder(ctx, w, h, loc) else throw it }
             // a failed temperature file must not cost the video
             thermalWriter = if (saveThermalData)
                 runCatching { ThermalStream.Writer(ctx, fr.w, fr.h, emissivity) }
