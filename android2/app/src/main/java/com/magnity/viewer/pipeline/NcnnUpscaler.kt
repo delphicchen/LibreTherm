@@ -62,8 +62,11 @@ class NcnnUpscaler private constructor() : AutoCloseable {
     /** v8c: also the IIR-denoised current frame, in front of the raw ones and the network's
      *  skip ([inChannels] = 3·frames − 1). Its input blob is `aligned_iir`. */
     var iirLead = false; private set
-    /** The native input mode: 0 frames as they come, 1 v8, 2 v8c. */
-    private val alignMode get() = if (iirLead) 2 else if (aligned) 1 else 0
+    /** v9 (sr_train/PLAN_V9.md): v8c's input, then [STATE_PLANES] of the picture averaged so far
+     *  ([HdOut]; 0 without one), which the native side fills. Its input blob is `aligned_iir_state`. */
+    var state = false; private set
+    /** The native input mode: 0 frames as they come, 1 v8, 2 v8c, 3 v9. */
+    private val alignMode get() = if (state) 3 else if (iirLead) 2 else if (aligned) 1 else 0
     /** Loaded from the external files dir (an imported or pushed model), not the APK. */
     var fromFiles = false; private set
     /** The size of the loaded model, read from its `.param`. */
@@ -221,8 +224,9 @@ class NcnnUpscaler private constructor() : AutoCloseable {
             u.frames = ncnnParamFrames(param)
             u.aligned = ncnnParamAligned(param)
             u.iirLead = ncnnParamIirLead(param)
+            u.state = ncnnParamState(param)
             u.inChannels = when {
-                u.iirLead -> 3 * u.frames - 1
+                u.iirLead -> 3 * u.frames - 1 + (if (u.state) STATE_PLANES else 0)
                 u.aligned -> 3 * u.frames - 2
                 u.frames > 1 -> u.frames
                 else -> ncnnParamInputChannels(param)
@@ -231,7 +235,7 @@ class NcnnUpscaler private constructor() : AutoCloseable {
             u.deep = ncnnParamConvolutions(param) > V6_CONVOLUTIONS
             u.fromFiles = fromFiles
             Log.i(TAG, "ncnn model ${w}x$h (${asset?.first ?: p.name}): " +
-                (if (u.frames > 1) "${u.frames}-frame${if (u.iirLead) " aligned+IIR" else if (u.aligned) " aligned" else ""}" else "${u.inChannels}-channel") +
+                (if (u.frames > 1) "${u.frames}-frame${if (u.state) " aligned+IIR+average" else if (u.iirLead) " aligned+IIR" else if (u.aligned) " aligned" else ""}" else "${u.inChannels}-channel") +
                 " input, ${u.tier.name}")
             if (u.vulkan && !vulkanOk.containsKey(vkKey)) u.checkVulkan(vkKey, w, h, load)
             if (useNpu && asset != null && u.frames > 1)
@@ -315,9 +319,9 @@ class NcnnUpscaler private constructor() : AutoCloseable {
     private fun attachLiteRt(ctx: Context, w: Int, h: Int, evenIfSlower: Boolean, gpu: Boolean) {
         val sr = LiteRtSr.obtain(ctx, w, h, tier, evenIfSlower, gpu) ?: return
         // the NPU file must be the same kind of network: v8 takes aligned frames + shift planes,
-        // v8c the IIR frame in front of them
-        val kind = if (iirLead) "v8c" else if (aligned) "v8" else null
-        if ((sr.modelName == "v8" || sr.modelName == "v8c" || kind != null) && sr.modelName != kind) {
+        // v8c the IIR frame in front of them, v9 the averaged picture behind
+        val kind = if (state) "v9" else if (iirLead) "v8c" else if (aligned) "v8" else null
+        if ((sr.modelName in setOf("v8", "v8c", "v9") || kind != null) && sr.modelName != kind) {
             Log.i(TAG, "LiteRT model ${sr.modelName} does not match the ncnn one (aligned=$aligned): ncnn only")
             return
         }
@@ -483,24 +487,34 @@ internal fun ncnnParamInputChannels(param: String): Int {
 internal fun ncnnParamFrames(param: String): Int {
     val input = param.lineSequence().firstOrNull { it.startsWith("Input") } ?: return 1
     val name = input.trim().split(Regex("\\s+")).lastOrNull()
-    if (name != "frames" && name != "aligned" && name != "aligned_iir") return 1
+    if (name != "frames" && name != "aligned" && name != "aligned_iir" && name != "aligned_iir_state") return 1
     val kv = firstConvolution(param) ?: return 1
     val outCh = kv["0"]?.toIntOrNull()?.takeIf { it > 0 } ?: return 1
     val kw = kv["1"]?.toIntOrNull()?.takeIf { it > 0 } ?: 1
     val kh = kv["11"]?.toIntOrNull()?.takeIf { it > 0 } ?: kw
     val weights = kv["6"]?.toIntOrNull() ?: return 1
     val c = weights / (outCh * kw * kh)
-    // v8: F frames + 2(F−1) shift planes; v8c: + the IIR frame in front
-    return when (name) { "aligned" -> (c + 2) / 3; "aligned_iir" -> (c + 1) / 3; else -> c }.coerceIn(1, 8)
+    // v8: F frames + 2(F−1) shift planes; v8c: + the IIR frame in front; v9: + the average's planes
+    return when (name) {
+        "aligned" -> (c + 2) / 3; "aligned_iir" -> (c + 1) / 3
+        "aligned_iir_state" -> (c - STATE_PLANES + 1) / 3; else -> c
+    }.coerceIn(1, 8)
 }
 
 /** A v8 model (sr_train/PLAN_V8.md): input blob `aligned` — F raw frames, aligned by the native
  *  code, then 2(F−1) shift planes. */
 internal fun ncnnParamAligned(param: String): Boolean =
-    inputBlob(param).let { it == "aligned" || it == "aligned_iir" }
+    inputBlob(param).let { it == "aligned" || it == "aligned_iir" || it == "aligned_iir_state" }
 
-/** A v8c model: input blob `aligned_iir` — the IIR-denoised current frame, then v8's input. */
-internal fun ncnnParamIirLead(param: String): Boolean = inputBlob(param) == "aligned_iir"
+/** A v8c model: input blob `aligned_iir` — the IIR-denoised current frame, then v8's input; or a v9 one. */
+internal fun ncnnParamIirLead(param: String): Boolean =
+    inputBlob(param).let { it == "aligned_iir" || it == "aligned_iir_state" }
+
+/** A v9 model: input blob `aligned_iir_state` — v8c's input, then the averaged picture's planes. */
+internal fun ncnnParamState(param: String): Boolean = inputBlob(param) == "aligned_iir_state"
+
+/** How many those are (cpp/sr_accum.h, sraccum::STATE). */
+private const val STATE_PLANES = 17
 
 private fun inputBlob(param: String): String? =
     param.lineSequence().firstOrNull { it.startsWith("Input") }

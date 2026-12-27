@@ -21,6 +21,7 @@ PSNR 與假熱點（`gt_peaks` 6%/10%，越少越好）都在 CIDIS 驗證集上
 | v8b | 12-18 | 否 | 4/5 張對齊原始幀 + 位移平面 | 多加幀數，實拍閃爍沒有改善 |
 | **v8c** | 12-18 | **c3：android-v2.17.24（160×120，GPU/CPU + NPU）** | IIR 目前幀 + 3 張對齊原始幀 + 位移平面 | IIR 壓雜訊、原始幀給細節：邊緣 +6%、閃爍只多 +7.5% |
 | **v8c Tiny** | 12-19 | **t64：android-v2.17.24（256×192 完整，GPU/CPU + NPU）** | 同 v8c | v6 大小（10 層）的 v8c，給所有 256×192 相機 |
+| **v9** | 12-27 | **android-v2.26（c3：160×120；t64：其他尺寸與「精簡」）** | v8c + 累積平均畫面 16 面 + 1 − 1/n | 網路看得到 App 的累積平均：手持 +0.5、平移 +0.3 dB；實拍邊緣 +5 %，直線不再畫成雙線 |
 
 ## v5（2026-11-14，PLAN_V5.md）
 - RRDBNet 64/23 老師（`teachers/teacher_v5_rrdb_ema_fp16.pth`，之後 v6、v7、v8 t05 都用它），學生 RepSRVGG，訓練完 fold 成 SRVGG。
@@ -103,6 +104,13 @@ PSNR 與假熱點（`gt_peaks` 6%/10%，越少越好）都在 CIDIS 驗證集上
 - 電腦版 AMD NPU 用的 ONNX（`scripts/export_onnx_a16w8.py`，同一份權重，PReLU 改寫成 Max）：與 fp32 相比平均 0.33 階、最大 6.3；每層只用一個權重刻度的備用版平均 0.66、最大 21。還沒在 NPU 上跑過。
 - 取代所有 t64 檔；另有 160×120／120×160 的 `thermal_sr_light_*`，給 160×120 相機的「完整（省電）」（c3 仍是預設）。
 - ncnn 的 .bin 由 `scripts/pth_into_ncnn.py` 直接寫入（同一張圖；fp16 四捨五入，pnnx 是捨去）。
+
+## v9（2026-12-27，PLAN_V9.md）
+- 輸入 25 面：v8c 的 8 面 + App 累積平均的畫面（對齊到目前這幀、減去放大的目前幀，4×4 重排成 16 面）+ `1 − 1/n`。新的 17 面從 0 權重開始訓練，
+  所以起點就是 2.25 的畫面；累積迴圈照 App 跑（`thermal_arch/thermal_v9.py`）。ncnn 輸入名 `aligned_iir_state`。
+- Colab A100 三個模型各 10k 步（`colab/v9/`）；上線 c3 k80 與 t64 k80（平均保留 0.8），c3 k60 只封存。數字與實拍結果在 PLAN_V9.md。
+- 量化（`scripts/qat_v9.py`，NUC8 上 1200 步；`v9_qat/`）：真實輸入上與 fp32 相比平均 0.21–0.27 階；放進累積迴圈連跑 60 幀，誤差不累積（約 0.15 階）。
+- 電腦版仍用 v8c（`android2/desktop/models/v8c/`）。
 
 ## 評估圖與紀錄
 每個世代的 `eval/` 子資料夾：實拍對照圖（`cmp_*.jpg`）、合成評估與假熱點 log、Colab 狀態紀錄（`colab_status.log`）、
@@ -197,3 +205,16 @@ v8 系列的 loss 曲線（`loss.png`）。`v8/diagnostic/` 是多幀診斷（�
 | `v6_qat/thermal_sr_micro_160x120_a16w8.tflite` | `e4761feac1330d97` |
 | `v6_qat/thermal_sr_micro_192x256_a16w8.tflite` | `c9ecf842f06e78dc` |
 | `v6_qat/thermal_sr_micro_256x192_a16w8.tflite` | `cecede183e67d027` |
+| `v9/v9_c3_k60_10000.pth` | `322795b6c77805db` |
+| `v9/v9_c3_k80_10000.pth` | `4b3f1b3bbd41f158` |
+| `v9/v9_t64_k80_10000.pth` | `fbfa8c263e8b1dcb` |
+| `v9_qat/c3_v9_a16.pth` | `1cfa2f27511001cc` |
+| `v9_qat/t64_v9_a16.pth` | `8d14470b11295ef0` |
+| `v9_qat/thermal_sr_120x160_a16w8.tflite` | `8fcf37e3aa2acb32` |
+| `v9_qat/thermal_sr_160x120_a16w8.tflite` | `a4137ebf39922eb4` |
+| `v9_qat/thermal_sr_192x256_a16w8.tflite` | `2ff5e4346ab75fae` |
+| `v9_qat/thermal_sr_240x320_a16w8.npu` | `7b58258eebaf52b9` |
+| `v9_qat/thermal_sr_256x192_a16w8.tflite` | `7806c7f5c73e75f4` |
+| `v9_qat/thermal_sr_320x240_a16w8.npu` | `adb28cdc88dcda31` |
+| `v9_qat/thermal_sr_light_120x160_a16w8.tflite` | `48fe1f577ab80638` |
+| `v9_qat/thermal_sr_light_160x120_a16w8.tflite` | `75c350532985b4ea` |

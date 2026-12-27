@@ -136,15 +136,15 @@ val winMlFetch = tasks.register<Exec>("winMlFetch") {
 val nativeLinux = nativeTask("linux") { jdkLinux }
 val nativeWindows = nativeTask("windows") { jdkWindows }
 sourceSets["main"].resources.srcDir(layout.buildDirectory.dir("native-res"))
-/** Thermal SR, into the jar under /sr/ (ThermalSr), all the phone APK's own models: v8, its full
- *  model for 160×120; v8t, its full model for the Tinys' 256×192 (the graphs take any size), and
- *  v6's medium / lite versions. */
+/** Thermal SR, into the jar under /sr/ (ThermalSr): v8, v8c's full model for 160×120; v8t, the one
+ *  for 256×192 (the graphs take any size) — the phone's until 2.25, models/v8c; it runs v9 since,
+ *  which needs the averaged picture as well — and v6's medium / lite versions from the phone's APK. */
 val srModels = tasks.register<Sync>("srModels") {
-    from("../app/src/main/assets/model") {
+    from("models/v8c") {
         include("thermal_160x120_fp16.param", "thermal_160x120_fp16.bin")
         rename("thermal_(.*)", "thermal_v8_$1")
     }
-    from("../app/src/main/assets/model") {
+    from("models/v8c") {
         include("thermal_256x192_fp16.param", "thermal_256x192_fp16.bin")
         rename("thermal_(.*)", "thermal_v8t_$1")
     }

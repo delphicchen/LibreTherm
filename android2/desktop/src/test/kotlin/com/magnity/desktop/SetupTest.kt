@@ -39,7 +39,7 @@ class SetupTest {
     }
 
     @Test fun maxNeedsNoReluAndNoLargerSlope() {
-        val m = "../app/src/main/assets/model/thermal_256x192_fp16"
+        val m = "models/v8c/thermal_256x192_fp16"
         val ops = SrOnnx.ops(SrOnnx.onnx(File("$m.param").readText(), File("$m.bin").readBytes(), 160, 120, SrOnnx.MAX))
         assertFalse("Relu" in ops || "PRelu" in ops); assertEquals(ops["Mul"], ops["Max"])
     }

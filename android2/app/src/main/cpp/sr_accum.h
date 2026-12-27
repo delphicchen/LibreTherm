@@ -206,28 +206,20 @@ void detail(State& s, float* pic, const float* field, int w, int h, float lo, fl
 }
 
 /**
- * pic    4w×4h in and out: the network's picture after the range guard, 0..1 on [lo, hi]
- * field  w×h, the same frame's field (0..1 on [lo, hi]) the shift is measured on: as raw as there is
+ * What the average brings to a frame, before the network has drawn it: [s].moved the model on the
+ * frame's place, [s].wl / wres its share per pixel, [s].n the frames averaged there, this one
+ * included. false: nothing (the model starts again with this frame). [blend] is the other half.
+ * field  w×h, the frame's field (0..1 on [lo, hi]) the shift is measured on: as raw as there is
  * calm   w×h, the field (0..1) for the change test: its denoised form, or [field] again
  * par    runs par(parts, fn), fn(0 .. parts−1), on as many threads as it likes
- * true = averaged with the model, false = passed as it was
  */
 template <class Par = v8align::Serial>
-bool accumulate(State& s, float* pic, const float* field, const float* calm, int w, int h, float lo, float hi,
-                const Params& P = Params(), int parts = 4, Par&& par = Par()) {
+bool recall(State& s, const float* field, const float* calm, int w, int h, float lo, float hi,
+            const Params& P = Params(), int parts = 4, Par&& par = Par()) {
     const size_t n = (size_t)w * h;
     const int W = 4 * w, H = 4 * h;
     const float span = std::max(hi - lo, 1e-6f), inv = 1.f / span;
-    auto start = [&]() {
-        s.w = w; s.h = h; s.have = true; s.kept = 0;
-        s.model.resize(16 * n);
-        for (size_t i = 0; i < 16 * n; i++) s.model[i] = pic[i] * span + lo;
-        s.n.assign(n, 1.f);
-        s.res.assign(4 * n, 0.f);
-        s.at[0] = s.at[1] = s.var[0] = s.var[1] = s.wander = 0;
-        return false;
-    };
-    if (!s.have || s.w != w || s.h != h) return start();
+    if (!s.have || s.w != w || s.h != h) return false;
 
     s.small.resize(n);
     par(parts, [&](int k) { down4(s.model.data(), w, s.small.data(), h * k / parts, h * (k + 1) / parts); });
@@ -236,23 +228,19 @@ bool accumulate(State& s, float* pic, const float* field, const float* calm, int
     if (!v8align::setCurrent(field, w, h, s.v8) ||
         !v8align::estimateAgainst(s.small.data(), s.v8, s.hb, s.m.dx, s.m.dy, P.fast ? s.pan : nullptr)) {
         s.pan[0] = s.pan[1] = 0;
-        return start();
+        return false;
     }
     s.pan[0] = s.m.dx; s.pan[1] = s.m.dy;
     if (P.map) srmotion::refine(s.v8, s.small.data(), s.hb, s.m, parts, par);
 
     // the model on the new frame's place, and its sensor-size mean against the new field
-    s.moved.resize(16 * n); s.pic.resize(16 * n);
+    s.moved.resize(16 * n);
     s.diff.resize(n); s.box.resize(n);
     par(parts, [&](int k) {
         const int y0 = h * k / parts, y1 = h * (k + 1) / parts;
         std::vector<float> tmp(W + 4);
-        for (int y = 4 * y0; y < 4 * y1; y++) {
+        for (int y = 4 * y0; y < 4 * y1; y++)
             movedRow(s.model.data(), W, H, 4, s.m, y, tmp.data(), s.moved.data() + (size_t)y * W);
-            const float* p = pic + (size_t)y * W;
-            float* q = s.pic.data() + (size_t)y * W;
-            for (int x = 0; x < W; x++) q[x] = p[x] * span + lo;
-        }
         for (int y = y0; y < y1; y++) for (int x = 0; x < w; x++) {
             float a = 0, least = 0;
             for (int j = 0; j < 4; j++) {
@@ -275,7 +263,7 @@ bool accumulate(State& s, float* pic, const float* field, const float* calm, int
     // far more than usual, all over: the shift is wrong (a fast pan, another scene) or the whole
     // picture changed. The usual level follows, so a noisier scene is taken for one soon.
     const float usual = s.noise * inv;
-    if (s.noise > 0 && mad > 2.5f * usual + 2 * SIGMA_MIN) { s.noise *= 1.5f; return start(); }
+    if (s.noise > 0 && mad > 2.5f * usual + 2 * SIGMA_MIN) { s.noise *= 1.5f; return false; }
     s.noise = s.noise > 0 ? s.noise + (mad * span < s.noise ? 0.3f : 0.1f) * (mad * span - s.noise) : mad * span;
     const float q = 1.f / (P.kMove * (mad + SIGMA_MIN));
     s.conf.resize(n); s.wl.resize(n); s.nn.resize(n); s.wres.resize(n);
@@ -299,6 +287,35 @@ bool accumulate(State& s, float* pic, const float* field, const float* calm, int
     }
     s.n.swap(s.nn);
     s.kept = (float)(kept / (double)n);
+    return true;
+}
+
+/**
+ * The network's picture joins the average [recall] has moved to its place.
+ * pic    4w×4h in and out: the picture after the range guard, 0..1 on [lo, hi]
+ * have   what [recall] returned for this frame; false: the model starts again with it
+ * the rest as [recall]'s
+ */
+template <class Par = v8align::Serial>
+bool blend(State& s, float* pic, const float* field, int w, int h, float lo, float hi, bool have,
+           const Params& P = Params(), int parts = 4, Par&& par = Par()) {
+    const size_t n = (size_t)w * h;
+    const int W = 4 * w, H = 4 * h;
+    const float span = std::max(hi - lo, 1e-6f), inv = 1.f / span;
+    if (!have) {
+        s.w = w; s.h = h; s.have = true; s.kept = 0;
+        s.model.resize(16 * n);
+        for (size_t i = 0; i < 16 * n; i++) s.model[i] = pic[i] * span + lo;
+        s.n.assign(n, 1.f);
+        s.res.assign(4 * n, 0.f);
+        s.at[0] = s.at[1] = s.var[0] = s.var[1] = s.wander = 0;
+        return false;
+    }
+    s.pic.resize(16 * n);
+    par(parts, [&](int k) {
+        const size_t i0 = (size_t)4 * (h * k / parts) * W, i1 = (size_t)4 * (h * (k + 1) / parts) * W;
+        for (size_t i = i0; i < i1; i++) s.pic[i] = pic[i] * span + lo;
+    });
 
     // the picture: the moved model limited to the new picture's 5×5, mixed in by its weight, less
     // and less towards the ends of the display range: a pixel at one stays there, as beyond it the
@@ -371,6 +388,57 @@ bool accumulate(State& s, float* pic, const float* field, const float* calm, int
     s.wander = std::min(std::max((std::sqrt(s.var[0] + s.var[1]) - P.still) / (P.moved - P.still), 0.f), 1.f);
     if (P.detail > 0) detail(s, pic, field, w, h, lo, hi, P, P.detail * s.wander, parts, par);
     return true;
+}
+
+/** [recall] and [blend] at once, for a network that does not look at the average. */
+template <class Par = v8align::Serial>
+bool accumulate(State& s, float* pic, const float* field, const float* calm, int w, int h, float lo, float hi,
+                const Params& P = Params(), int parts = 4, Par&& par = Par()) {
+    const bool have = recall(s, field, calm, w, h, lo, hi, P, parts, par);
+    return blend(s, pic, field, w, h, lo, hi, have, P, parts, par);
+}
+
+/** A v9 network (sr_train/PLAN_V9.md) sees the average: STATE more input planes, w×h each. The
+ *  first 16 are what it holds in each sensor pixel's 4×4 (row by row), less [lead] (w×h, 0..1:
+ *  the network's first plane), 0 where it has nothing; the last is 1 − 1/n, n frames averaged. */
+constexpr int STATE = 17;
+static_assert(STATE == 17 && v8align::stateOf(3) == STATE, "v8_align.h and NcnnUpscaler.kt have it too");
+/** … and is trained for this as [Params::keep]. */
+constexpr float KEEP_V9 = 0.80f;
+
+/** Those planes after [recall] ([have]: its answer): plane c of pixel i goes to dst[c·cs + i·ps]. */
+template <class Par = v8align::Serial>
+void statePlanes(const State& s, bool have, const float* lead, int w, int h, float lo, float hi,
+                 float* dst, size_t cs, size_t ps, int parts = 4, Par&& par = Par()) {
+    const size_t n = (size_t)w * h;
+    const int W = 4 * w;
+    const float inv = 1.f / std::max(hi - lo, 1e-6f);
+    if (!have) {
+        for (int c = 0; c < STATE; c++) for (size_t i = 0; i < n; i++) dst[c * cs + i * ps] = 0.f;
+        return;
+    }
+    auto on = [&](int x, int y) {
+        return s.wl[(size_t)std::min(std::max(y, 0), h - 1) * w + std::min(std::max(x, 0), w - 1)] > 0;
+    };
+    par(parts, [&](int part) {
+    for (int y = h * part / parts; y < h * (part + 1) / parts; y++) for (int x = 0; x < w; x++) {
+        const size_t i = (size_t)y * w + x;
+        const float* m = s.moved.data() + (size_t)4 * y * W + 4 * x;
+        // used in all 16 places: the model reaches there, and its share (bilinear) is not 0
+        bool use = on(x, y);
+        if (!use) {
+            use = true;
+            for (int b = -1; b <= 1 && use; b += 2) for (int a = -1; a <= 1; a += 2)
+                use = use && (on(x + a, y) || on(x, y + b) || on(x + a, y + b));
+        }
+        for (int j = 0; j < 4 && use; j++) for (int k = 0; k < 4; k++) use = use && m[(size_t)j * W + k] > NONE * 0.5f;
+        const float l = lead[i];
+        float* d = dst + i * ps;
+        for (int j = 0; j < 4; j++) for (int k = 0; k < 4; k++)
+            d[(4 * j + k) * cs] = use ? std::min(std::max((m[(size_t)j * W + k] - lo) * inv, 0.f), 1.f) - l : 0.f;
+        d[16 * cs] = 1.f - 1.f / s.n[i];
+    }
+    });
 }
 
 }  // namespace sraccum

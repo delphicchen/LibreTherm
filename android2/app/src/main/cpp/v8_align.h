@@ -346,9 +346,11 @@ inline void alignBurst(float* planes, int F, int w, int h, Scratch& s, float* fr
 
 /** A model's input kind: 0 = frames as they come (v6/v7), 1 = v8 — F = (inCh + 2) / 3 raw
  *  frames, then 2(F−1) shift planes; 2 = v8c — the IIR-denoised current frame first (also the
- *  skip), then F = (inCh + 1) / 3 raw frames and the planes. The fields come in that order. */
-inline int leadOf(int mode) { return mode == 2 ? 1 : 0; }
-inline int alignedFrames(int ic, int mode) { return (ic + 2 - leadOf(mode)) / 3; }
+ *  skip), then F = (inCh + 1) / 3 raw frames and the planes. The fields come in that order.
+ *  3 = v9 — v8c's, then the average's planes (sraccum::statePlanes). */
+inline int leadOf(int mode) { return mode >= 2 ? 1 : 0; }
+constexpr int stateOf(int mode) { return mode == 3 ? 17 : 0; }
+inline int alignedFrames(int ic, int mode) { return (ic - stateOf(mode) + 2 - leadOf(mode)) / 3; }
 
 /** [np] fields normalised into s->planar (missing frames: the current one), each history frame
  *  moved onto the current one, the remainders into s->frac. [S]: the caller's session, with

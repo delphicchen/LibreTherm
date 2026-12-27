@@ -139,13 +139,14 @@ void up2Rows(const float* p, int W, int H, const uint32_t* lut, Px* out, int y0,
  * o0 (o1, o2: RGB models, averaged)  the network's output, 4w × 4h
  * s      the session with gmin / gmax of this frame (srcore::neighbourRange)
  * acc    the average to add this picture to, or null
- * field, calm  see sraccum::accumulate
+ * field, calm  see sraccum::recall
+ * ready  a v9 network's picture: sraccum::recall has been called for this frame and said 0 or 1
  * Leaves the float picture, 0..1, in [b].sharp.
  */
 template <class S, class Par>
 void picture(const S* s, Buffers& b, sraccum::State* acc, const float* o0, const float* o1, const float* o2,
              const float* field, const float* calm, int w, int h, float lo, float hi, int parts, Par&& par,
-             const sraccum::Params& P = sraccum::Params()) {
+             const sraccum::Params& P = sraccum::Params(), int ready = -1) {
     const int W = 4 * w, H = 4 * h;
     b.pic.resize((size_t)W * H); b.sharp.resize((size_t)W * H);
     par(parts, [&](int k) {
@@ -167,7 +168,8 @@ void picture(const S* s, Buffers& b, sraccum::State* acc, const float* o0, const
             }
         }
     });
-    if (acc) sraccum::accumulate(*acc, b.pic.data(), field, calm, w, h, lo, hi, P, parts, par);
+    if (acc && ready < 0) sraccum::accumulate(*acc, b.pic.data(), field, calm, w, h, lo, hi, P, parts, par);
+    else if (acc) sraccum::blend(*acc, b.pic.data(), field, w, h, lo, hi, ready > 0, P, parts, par);
     const float amount = SHARP_STILL + (acc ? acc->wander : 0.f) * (SHARP - SHARP_STILL);
     par(parts, [&](int k) { sharpRows(s, b.pic.data(), w, h, amount, b.sharp.data(), H * k / parts, H * (k + 1) / parts); });
 }

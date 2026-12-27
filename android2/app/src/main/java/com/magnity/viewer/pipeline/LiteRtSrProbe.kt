@@ -42,7 +42,7 @@ object LiteRtSrProbe {
     private const val RUNS = 10
     /** The CPU reference is slow (test13: 430 ms) and its time is not the point. */
     private const val CPU_RUNS = 2
-    /** The medium model: full takes v8c's 8 planes, the test input holds 3 plain frames. */
+    /** The medium model: full takes v9's 25 planes, the test input holds 3 plain frames. */
     private const val PREFIX = "thermal_sr_medium"
     private val NPU_MODELS = listOf("fp32", "a16w8")
     private val FLOAT_IO = JSONObject("{\"dtype\":\"float32\",\"scale\":0,\"zero_point\":0}")
@@ -216,9 +216,9 @@ object LiteRtSrProbe {
                     log("$prefix ${w}x$h ncnn on ${if (u.vulkan) "Vulkan" else "CPU"}: median %.1f ms (min %.1f)"
                         .format(t[RUNS / 2], t[0]))
                 }
-                // v8c: the lead, three frames, four shift planes (none: a still scene)
+                // v9: the lead, three frames, four shift planes (none: a still scene), no average yet
                 val x = if (!light) FloatArray(w * h * F) { planes[it % F][it / F] }
-                        else FloatArray(w * h * 8) { val c = it % 8; if (c > 3) 0f else planes[maxOf(c - 1, 0)][it / 8] }
+                        else FloatArray(w * h * 25) { val c = it % 25; if (c > 3) 0f else planes[maxOf(c - 1, 0)][it / 25] }
                 val env = LiteRtSr.environment(ctx)
                 val ref = runOne(ctx, env, m, "fp32", Accelerator.CPU, true, x, null, log, CPU_RUNS)
                 runOne(ctx, env, m, "fp32", Accelerator.GPU, true, x, ref, log)
