@@ -115,6 +115,8 @@
     <string name="min_span">最小温宽（自动范围）</string>
     <string name="min_span_hint">自动范围会把色板拉伸到画面中的温度范围。整个画面温差不到一度时，这样拉伸会把传感器本身的噪声画成斑块和假纹理（超分还会把它锐化）。自动范围不会窄于这个温宽；更平坦的场景会落在色板中段。想看非常细微的温差就调低；平坦的场景看起来斑驳就调高。手动范围不受此限制。</string>
     <string name="video_only">相机自己的画面——目前没有温度</string>
+    <string name="hd_picture">高画质</string>
+    <string name="hd_picture_hint">多帧叠加去噪点，可见光细节与线条更精细</string>
     <string name="temporal_denoise">时域降噪</string>
     <string name="spatial_denoise">空间降噪</string>
     <string name="detail_enhance">细节增强（DDE）</string>
@@ -268,6 +270,7 @@
     <string name="n_ncnn_failed">ncnn 失败，改用通用超分：%1$s</string>
     <string name="n_snapdragon_apk">这台骁龙手机的 NPU 可以加速超分：到 GitHub Releases 下载骁龙版（…-snapdragon.apk）直接覆盖安装。</string>
     <string name="n_sr_too_slow">热成像超分在这台相机上太慢（每帧 %1$.0f ms，约 %2$.0f fps）—— 已改用通用超分。再选一次热成像超分就会保留。</string>
+    <string name="n_hd_down">高画质在这部手机上太慢（每帧 %1$.0f ms）—— 已改用较轻的做法。关掉再打开就会重试。</string>
     <string name="n_sr_tier_down">热成像超分在这台相机上太慢（每帧 %1$.0f ms，约 %2$.0f fps）—— 已改用%3$s模型。再选一次大小就会保留。</string>
     <string name="n_anime4k_failed">通用超分（GPU）失败，改用双三次插值：%1$s</string>
     <string name="n_sr_imported">超分模型已导入（%1$s）—— 选热成像超分即可使用</string>

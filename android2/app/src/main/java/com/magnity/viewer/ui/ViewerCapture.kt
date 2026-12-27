@@ -24,6 +24,8 @@ import com.magnity.viewer.media.MediaSaver
 import com.magnity.viewer.media.ThermalStream
 import com.magnity.viewer.media.VideoRecorder
 import com.magnity.viewer.pipeline.ArgbImage
+import com.magnity.viewer.pipeline.Chroma
+import com.magnity.viewer.pipeline.HdOut
 import com.magnity.viewer.pipeline.VisiblePhoto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -89,16 +91,23 @@ private fun ViewerViewModel.captureLocation(): Location? =
 
 // ---- screenshot / video ---------------------------------------------------
 
-private fun ViewerViewModel.composite(fr: FrameResult) = FrameComposer.compose(
+/** [scale]: as fine as the frame's own pixels unless a running video has its size already. */
+private fun ViewerViewModel.composite(fr: FrameResult, scale: Int = FrameComposer.finer(fr)) = FrameComposer.compose(
     fr, displayLut(), showMaxRoi, showMinRoi, measures,
-    if (showCenter) centerCelsius(fr) else null)
+    if (showCenter) centerCelsius(fr) else null, scale)
+
+/** [work] on the IO threads, with [fr]'s Bitmap kept from being drawn over meanwhile. */
+private fun ViewerViewModel.withFrame(fr: FrameResult, work: () -> Unit) {
+    frameBitmaps.hold(fr.bitmap)
+    viewModelScope.launch(Dispatchers.IO) { work() }.invokeOnCompletion { frameBitmaps.release(fr.bitmap) }
+}
 
 fun ViewerViewModel.takeScreenshot() {
     val fr = lastRealFrame ?: return
     val ctx = getApplication<Application>()
     val shot = fr.fused?.takeIf { fusionPhotos }
     if (shot != null) { saveFusionPhotos(fr, shot); return }
-    viewModelScope.launch(Dispatchers.IO) {
+    withFrame(fr) {
         val loc = captureLocation()
         notice = try {
             MediaSaver.savePng(ctx, composite(fr), loc)
@@ -121,7 +130,13 @@ fun ViewerViewModel.takeScreenshot() {
  */
 private fun ViewerViewModel.saveFusionPhotos(fr: FrameResult, shot: FusedShot) {
     val ctx = getApplication<Application>()
-    viewModelScope.launch(Dispatchers.IO) {
+    // first of all, on this thread: its memory is soon a newer frame's
+    val visible = shot.visible.withFull { p ->
+        fun bytes(b: java.nio.ByteBuffer, from: Int) =
+            b.duplicate().run { position(from); ByteArray(remaining()).also { get(it) } }
+        p?.let { VisibleShot(bytes(it.y, 0), it.w, it.h, if (it.hasColor) Chroma(bytes(it.uv, 0), bytes(it.uv, 1), it.w, 2) else null) }
+    } ?: shot.visible.let { VisibleShot(it.data, it.width, it.height, it.color) }
+    withFrame(fr) {
         val loc = captureLocation()
         val stamp = MediaSaver.stamp()
         val saved = ArrayList<String>(); val failed = ArrayList<String>()
@@ -135,12 +150,11 @@ private fun ViewerViewModel.saveFusionPhotos(fr: FrameResult, shot: FusedShot) {
             if (r == null) failed += str(label) else { saved += str(label); tagged = tagged && r.second }
         }
         save("_visible", R.string.photo_visible) {
-            val v = shot.visible
-            VisiblePhoto.upright(v.data, v.width, v.height, v.color, shot.rotation).toBitmap()
+            VisiblePhoto.upright(visible.y, visible.w, visible.h, visible.color, shot.rotation).toBitmap()
         }
         save("_ir", R.string.photo_ir) {
             // drawn again from this frame's field, so nothing extra is kept for every frame
-            val bmp = renderExec.submit(Callable { thermalPicture(shot.p).toBitmap() }).get(15, TimeUnit.SECONDS)
+            val bmp = renderExec.submit(Callable { thermalPicture(shot.p, HdOut.LOOK).toBitmap() }).get(15, TimeUnit.SECONDS)
             composite(fr.copy(bitmap = bmp, inset = null, wide = null, wideSrc = null, fused = null))
         }
         save("_fusion", R.string.photo_fusion) { composite(fr) }
@@ -151,6 +165,8 @@ private fun ViewerViewModel.saveFusionPhotos(fr: FrameResult, shot: FusedShot) {
                 if (failed.isEmpty()) "" else " " + str(R.string.n_photos_failed, failed.joinToString(sep))
     }
 }
+
+private class VisibleShot(val y: ByteArray, val w: Int, val h: Int, val color: Chroma?)
 
 private fun ArgbImage.toBitmap(): Bitmap = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
 
@@ -168,9 +184,12 @@ fun ViewerViewModel.toggleRecording() {
     val ctx = getApplication<Application>()
     viewModelScope.launch(Dispatchers.IO) {
         val (w, h) = FrameComposer.outSize(fr)
+        val fine = FrameComposer.finer(fr)
         try {
             val loc = captureLocation()
-            val r = VideoRecorder(ctx, w, h, loc)
+            // a phone whose encoders will not take the doubled size: the usual one
+            val r = runCatching { VideoRecorder(ctx, w * fine, h * fine, loc) }
+                .getOrElse { if (fine > 1) VideoRecorder(ctx, w, h, loc) else throw it }
             // a failed temperature file must not cost the video
             thermalWriter = if (saveThermalData)
                 runCatching { ThermalStream.Writer(ctx, fr.w, fr.h, emissivity) }
@@ -227,7 +246,8 @@ fun ViewerViewModel.stopRecording() {
 internal fun ViewerViewModel.feedRecorder(fr: FrameResult) {
     val r = recorder ?: return
     val (w, h) = FrameComposer.outSize(fr)
-    if (w != r.width || h != r.height) return     // rotated mid-recording: skip
+    val fine = r.width / w                        // the video's, whatever this frame's
+    if (fine < 1 || w * fine != r.width || h * fine != r.height) return     // rotated mid-recording: skip
     // fr.temps is this frame's own array and never written again
     val t = thermalWriter?.takeIf { !fr.videoOnly && it.width == fr.w && it.height == fr.h }
     if (t != null && thermalBacklog.get() < THERMAL_BACKLOG_MAX) {
@@ -246,7 +266,7 @@ internal fun ViewerViewModel.feedRecorder(fr: FrameResult) {
     recExec.execute {
         var broke = false
         try {
-            val bmp = composite(fr)
+            val bmp = composite(fr, fine)
             val cur = recorder
             if (cur === r && bmp.width == r.width && bmp.height == r.height) r.addFrame(bmp)
         } catch (e: Throwable) {
@@ -291,19 +311,21 @@ fun ViewerViewModel.closePlayback() {
 /**
  * Playback (.mgt): [field] through the live view's upscaler (the button's mode, model
  * and size) on the render thread, coloured with [lut]. Returns the frame's own Bitmap —
- * the upscaler reuses its pixel buffers.
+ * the upscaler reuses its pixel buffers. [fresh]: not the frame after the last one.
  */
 suspend fun ViewerViewModel.renderForPlayback(field: FloatArray, w: Int, h: Int, lo: Float, hi: Float,
                               history: List<FloatArray>, lut: IntArray,
-                              raw: FloatArray = field, rawHistory: List<FloatArray> = history): android.graphics.Bitmap =
+                              raw: FloatArray = field, rawHistory: List<FloatArray> = history,
+                              fresh: Boolean = false): android.graphics.Bitmap =
     kotlinx.coroutines.suspendCancellableCoroutine { c ->
         val queued = runCatching {
             renderExec.execute {
                 if (!c.isActive) return@execute           // superseded by a newer frame
                 c.resumeWith(runCatching {
                     // v8 (PLAN_V8.md) takes the unfiltered fields; the range stays the filtered one's
-                    val img = if (srAligned) render(raw, w, h, lo, hi, rawHistory, lut, lead = field)
-                              else render(field, w, h, lo, hi, history, lut)
+                    val hd = hdOut(w, h, HdOut.PLAYBACK, fresh || rawHistory.isEmpty())
+                    val img = if (srAligned) render(raw, w, h, lo, hi, rawHistory, lut, lead = field, hd = hd)
+                              else render(field, w, h, lo, hi, history, lut, hd = hd)
                     android.graphics.Bitmap.createBitmap(img.px, 0, img.w, img.w, img.h,
                         android.graphics.Bitmap.Config.ARGB_8888)
                 })

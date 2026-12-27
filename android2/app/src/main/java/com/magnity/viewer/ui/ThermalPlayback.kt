@@ -130,7 +130,8 @@ class ThermalPlayback(private val reader: ThermalStream.Reader, val name: String
                 if (v > mx) { mx = v; mxI = p }
             }
             val key = dnOn to strength
-            if (idx != filteredUpTo + 1 || key != filterKey) {
+            val jumped = idx != filteredUpTo + 1 || key != filterKey
+            if (jumped) {
                 denoise.reset(); history.clear(); rawHistory.clear(); filterKey = key
                 for (j in maxOf(0, idx - WARM_FRAMES) until idx) feed(reader.frame(j).temps, dnOn, strength)
             }
@@ -138,7 +139,7 @@ class ThermalPlayback(private val reader: ThermalStream.Reader, val name: String
             filteredUpTo = idx
             // same auto range as the live view, so a capture looks like what was on screen
             val (lo, hi) = ImageOps.autoRange(shown, minSpan)
-            val bmp = vm.renderForPlayback(shown, w, h, lo, hi, before, lut, t, rawBefore)
+            val bmp = vm.renderForPlayback(shown, w, h, lo, hi, before, lut, t, rawBefore, fresh = jumped)
             Rendered(f.tMs, t, mn, mx, mnI, mxI, lo, hi, bmp)
         } }
         index = idx

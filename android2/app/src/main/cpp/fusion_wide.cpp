@@ -8,19 +8,10 @@
 #include <jni.h>
 
 #include <cstdint>
-#include <mutex>
 
-#include "row_pool.h"
+#include "fusion_pool.h"
 
 namespace {
-
-constexpr int BANDS = 4;
-std::mutex g_mu;    // the render and the present thread both compose wide frames
-
-RowPool& pool() {
-    static RowPool* p = new RowPool(BANDS - 1);   // lives for the process, as frame_interp's
-    return *p;
-}
 
 /** Kotlin's Float.toInt() for the values here (0 .. 255.5, never NaN): truncation. */
 inline int toInt(float v) { return (int)v; }
@@ -77,8 +68,8 @@ Java_com_magnity_viewer_pipeline_FusionNative_nativeWideRows(
                 }
             }
         };
-        std::lock_guard<std::mutex> lk(g_mu);
-        pool().run(BANDS, [&](int i) { rows(uh * i / BANDS, uh * (i + 1) / BANDS); });
+        std::lock_guard<std::mutex> lk(fusionMutex());
+        fusionPool().run(FUSION_BANDS, [&](int i) { rows(uh * i / FUSION_BANDS, uh * (i + 1) / FUSION_BANDS); });
     }
     // release in reverse order; only [out] was written
     auto rel = [env](jarray a, void* p, jint mode) { if (a && p) env->ReleasePrimitiveArrayCritical(a, p, mode); };

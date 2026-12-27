@@ -991,10 +991,12 @@ private fun ThermalImage(
                       dstSize = IntSize(dw.toInt(), dh.toInt()), filterQuality = FilterQuality.Low)
             val ix = dx + wideInset.left * dw; val iy = dy + wideInset.top * dh
             val iw = wideInset.width() * dw; val ih = wideInset.height() * dh
-            val line = dw / wideBase.width                       // one frame pixel, as composeWide's
+            // as composeWide's: one frame pixel, two in HD
+            val line = dw / wideBase.width * maxOf(1, minOf(wideBase.width, wideBase.height) / 480)
+            val mixed = if (warp.vivid) gw.wideShader(warp, ix, iy, iw, ih, dx, dy, dw, dh) else null
             clipRect(dx, dy, dx + dw, dy + dh) {
-                drawRect(ShaderBrush(gw.shader(warp, ix, iy, iw, ih)), topLeft = Offset(ix, iy),
-                         size = Size(iw, ih), alpha = warp.alpha)
+                drawRect(ShaderBrush(mixed ?: gw.shader(warp, ix, iy, iw, ih)), topLeft = Offset(ix, iy),
+                         size = Size(iw, ih), alpha = if (mixed != null) 1f else warp.alpha)
                 drawRect(WIDE_OUTLINE, topLeft = Offset(ix + line / 2, iy + line / 2),
                          size = Size(iw - line, ih - line), style = Stroke(line))
             }

@@ -265,6 +265,7 @@ class NcnnUpscaler private constructor() : AutoCloseable {
         handle: Long, field: FloatArray, planes: Int, w: Int, h: Int, lo: Float, hi: Float,
         inChannels: Int, aligned: Int, dst: FloatArray,
     ): Boolean
+    private external fun nativeHd(handle: Long, scale: Int, stream: Int, fresh: Boolean)
     private external fun nativePost(
         handle: Long, net: FloatArray, w: Int, h: Int, lut: IntArray, out: IntArray,
     ): Boolean
@@ -365,13 +366,15 @@ class NcnnUpscaler private constructor() : AutoCloseable {
      * fields before this one, newest first (same size, °C); only a multi-frame model reads
      * it, and with fewer than it takes the current field stands in for the missing ones.
      * [lead]: a v8c model's IIR-denoised current field (default: [field]).
+     * [hd]: finish the picture in HD ([HdOut]); null = the plain 4× one.
      */
     fun render(
         field: FloatArray, w: Int, h: Int, lo: Float, hi: Float, lut: IntArray,
-        history: List<FloatArray> = emptyList(), lead: FloatArray? = null,
+        history: List<FloatArray> = emptyList(), lead: FloatArray? = null, hd: HdOut? = null,
     ): ArgbImage {
-        val ow = w * 4
-        val oh = h * 4
+        nativeHd(handle, hd?.scale ?: 0, hd?.stream ?: 0, hd?.fresh ?: false)
+        val ow = w * 4 * (hd?.scale ?: 1)
+        val oh = h * 4 * (hd?.scale ?: 1)
         if (out.size != ow * oh) out = IntArray(ow * oh)
         val n = w * h
         val past = history.filter { it.size == n }.take(frames - 1)
@@ -423,6 +426,16 @@ class NcnnUpscaler private constructor() : AutoCloseable {
         npuSr = null                                  // LiteRtSr keeps the compiled model
         if (handle != 0L) nativeRelease(handle)
     }
+}
+
+/**
+ * How [NcnnUpscaler.render] finishes its picture in HD (cpp/sr_finish.h): averaged with the
+ * frames before it, each moved onto this one, and [scale] (1 or 2) times the 4× size. Whose
+ * average: [LIVE] or [PLAYBACK], which this frame joins ([fresh]: starting it again), or [LOOK],
+ * the live one without joining it — a frame drawn again for a photo.
+ */
+class HdOut(val scale: Int, val stream: Int, val fresh: Boolean) {
+    companion object { const val LIVE = 1; const val PLAYBACK = 2; const val LOOK = 3 }
 }
 
 /**

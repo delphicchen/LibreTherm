@@ -25,9 +25,11 @@ import java.nio.ByteOrder
 class GpuWarp {
     /** One in-between frame: the two real display frames and the flow between them. Wide
      *  search: [prev] / [cur] are the thermal pictures, drawn into [inset] (normalised to
-     *  [base], the visible frame of the moment in between) at opacity [alpha]. */
+     *  [base], the visible frame of the moment in between) at opacity [alpha]; [vivid]: mixed
+     *  as FusionHd does, the thermal colours kept ([wideShader]). */
     class Frame(val prev: Bitmap, val cur: Bitmap, val flow: Bitmap,
-                val base: Bitmap? = null, val inset: android.graphics.RectF? = null, val alpha: Float = 1f)
+                val base: Bitmap? = null, val inset: android.graphics.RectF? = null, val alpha: Float = 1f,
+                val vivid: Boolean = false)
 
     private val uiShader = RuntimeShader(SHADER)        // compiles here: throws if it cannot
     private val flows = arrayOfNulls<Bitmap>(3)          // in turn: never the one on screen
@@ -57,6 +59,21 @@ class GpuWarp {
      *  to [dw]×[dh] — the rect drawImage would put the frame in (UI thread). */
     fun shader(f: Frame, ox: Float, oy: Float, dw: Float, dh: Float): Shader =
         configure(uiShader, f, ox, oy, dw, dh)
+
+    private var wideUi: RuntimeShader? = null
+
+    /** [shader] for a [Frame.vivid] frame, mixed with its base, which is drawn at ([bx], [by])
+     *  and [bw]×[bh]: opaque, no paint alpha (UI thread). Null = this phone will not compile it. */
+    fun wideShader(f: Frame, ox: Float, oy: Float, dw: Float, dh: Float,
+                   bx: Float, by: Float, bw: Float, bh: Float): Shader? {
+        val base = f.base ?: return null
+        val s = wideUi ?: runCatching { RuntimeShader(WIDE_SHADER) }.getOrNull()?.also { wideUi = it } ?: return null
+        s.setInputShader("base", linear(base))
+        val kx = base.width / bw; val ky = base.height / bh
+        s.setFloatUniform("baseMap", kx, ky, -bx * kx, -by * ky)
+        s.setFloatUniform("weight", f.alpha)
+        return configure(s, f, ox, oy, dw, dh)
+    }
 
     /** [f] drawn at its display frames' own size, off screen (present thread): the one-off
      *  check against the CPU warp. Its own shader object — the UI thread's is not shared. */
@@ -89,7 +106,7 @@ class GpuWarp {
     companion object {
         /** Coordinates with pixel centres at +0.5, as AGSL's; frame_interp.cpp's warp has them
          *  at whole numbers, hence its "− 0.5"s, which cancel out here. */
-        private const val SHADER = """
+        private const val WARP = """
             uniform shader prev;        // the two real display frames
             uniform shader cur;
             uniform shader flow;        // per field pixel: flow (field px), the newer frame's weight
@@ -98,13 +115,30 @@ class GpuWarp {
             uniform float2 fieldScale;  // display-frame pixels per field pixel
             uniform float2 size;        // display frame width, height
 
-            half4 main(float2 p) {
+            half3 between(float2 p) {
                 float2 q = (p - origin) / scale;
                 float4 f = float4(flow.eval(q / fieldScale));
                 float2 d = 0.5 * fieldScale * f.rg;
                 half4 a = prev.eval(clamp(q - d, float2(0.5), size - 0.5));
                 half4 b = cur.eval(clamp(q + d, float2(0.5), size - 0.5));
-                return half4(mix(a.rgb, b.rgb, half(f.b)), 1.0);
+                return mix(a.rgb, b.rgb, half(f.b));
+            }
+        """
+        private const val SHADER = WARP + """
+            half4 main(float2 p) { return half4(between(p), 1.0); }
+        """
+        /** Into the visible frame as fusion_hd.h's wide() mixes: 1.6 is its CHROMA. */
+        private const val WIDE_SHADER = WARP + """
+            uniform shader base;
+            uniform float4 baseMap;     // draw coordinates to base pixels: scale, offset
+            uniform float weight;
+
+            half4 main(float2 p) {
+                half3 t = between(p);
+                half grey = base.eval(p * baseMap.xy + baseMap.zw).r;
+                half y = dot(t, half3(0.299, 0.587, 0.114));
+                half s = half(weight);
+                return half4(clamp((1.0 - s) * grey + s * y + min(1.6 * s, 1.0) * (t - y), 0.0, 1.0), 1.0);
             }
         """
     }

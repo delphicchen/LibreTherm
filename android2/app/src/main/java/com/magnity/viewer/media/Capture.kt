@@ -36,12 +36,14 @@ import kotlin.math.roundToLong
  * Dispatchers.IO, video frames on the processing loop right after a frame is built.
  */
 object FrameComposer {
-    /** Output image is always the 4× grid (640×480 or 480×640) so files are consistent
-     *  whatever display upscale is selected. */
+    /** Output image is the 4× grid (640×480 or 480×640), or twice that when the frame has the
+     *  pixels for it ([finer]), so files are consistent whatever display upscale is selected. */
     const val SCALE = 4
     /** CTR marker colour (the live view's ACCENT). */
     private val CENTER = Color.rgb(0x58, 0xA6, 0xFF)
     private const val BAR_MIN = 72
+    /** A wide-search picture with a longer side than this is an HD one. */
+    private const val WIDE_HD_MIN = 1000
 
     /**
      * Composed size, padded so both edges are multiples of 16: hardware H.264/HEVC
@@ -56,20 +58,27 @@ object FrameComposer {
     }
 
     /** Image area: the 4× thermal grid, or in wide-search fusion the whole visible frame
-     *  (already about that size) with the thermal grid inset inside it. */
+     *  (about that size, or twice it in HD) with the thermal grid inset inside it. */
     private fun imageSize(fr: FrameResult): Pair<Int, Int> =
         if (fr.inset == null) fr.w * SCALE to fr.h * SCALE
-        else fr.bitmap.width to fr.bitmap.height
+        else fr.bitmap.width / finer(fr) to fr.bitmap.height / finer(fr)
+
+    /** How many times finer than [imageSize] the frame's own pixels are (HD: 2). */
+    fun finer(fr: FrameResult): Int =
+        if (fr.inset == null) (fr.bitmap.width / (fr.w * SCALE)).coerceIn(1, 2)
+        else if (maxOf(fr.bitmap.width, fr.bitmap.height) > WIDE_HD_MIN) 2 else 1
 
     private fun align16(v: Int) = (v + 15) / 16 * 16
 
     /** Thermal image + MAX / MIN markers + the user's points, boxes and lines (labelled as
-     *  on screen) + colour bar with range and readouts. */
+     *  on screen) + colour bar with range and readouts, [scale] times [outSize]: [finer] is as
+     *  fine as the frame's own pixels, the marks and the text along with them. */
     fun compose(
         fr: FrameResult, lut: IntArray,
         showMax: Boolean, showMin: Boolean,
         measures: List<com.magnity.viewer.pipeline.Measure>,
         centerC: Float? = null,
+        scale: Int = 1,
     ): Bitmap {
         // paints are per call: screenshot (IO) and video (processing loop) can overlap
         val filter = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -82,8 +91,9 @@ object FrameComposer {
         }
         val (ow, oh) = outSize(fr)
         val (iw, ih) = imageSize(fr)
-        val out = Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap(ow * scale, oh * scale, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
+        c.scale(scale.toFloat(), scale.toFloat())
         c.drawColor(Color.rgb(0x0D, 0x11, 0x17))
         c.drawBitmap(fr.bitmap, null, Rect(0, 0, iw, ih), filter)
 
@@ -276,7 +286,7 @@ object MediaSaver {
 /**
  * HEVC (fallback H.264) MP4 writer fed with already-composed Bitmaps. Frames go through the encoder's
  * input Surface, so their timestamps are the post time — variable frame rate follows the
- * camera exactly, no pacing needed.
+ * camera exactly, no pacing needed. The bit rate goes with the size: twice as wide, 2.8 times.
  */
 class VideoRecorder(
     private val ctx: Context, val width: Int, val height: Int, location: Location? = null,
@@ -317,9 +327,10 @@ class VideoRecorder(
         // encoder left half-configured leaks, so each failure is released before the
         // next attempt.
         val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+        val more = Math.pow(width * height / BASE_PIXELS, 0.75).coerceAtLeast(1.0)
         val candidates = listOf(
-            Triple("HEVC", MediaFormat.MIMETYPE_VIDEO_HEVC, 2_500_000),
-            Triple("H.264", MediaFormat.MIMETYPE_VIDEO_AVC, 4_000_000),
+            Triple("HEVC", MediaFormat.MIMETYPE_VIDEO_HEVC, (2_500_000 * more).toInt()),
+            Triple("H.264", MediaFormat.MIMETYPE_VIDEO_AVC, (4_000_000 * more).toInt()),
         )
         var chosen: MediaCodec? = null
         var chosenName = ""
@@ -383,6 +394,11 @@ class VideoRecorder(
                 }
             }
         }
+    }
+
+    private companion object {
+        /** The size the bit rates above are for: a MAG160's 4× picture and its colour bar. */
+        const val BASE_PIXELS = 480 * 720.0
     }
 
     /** Finalise the file; returns its Uri, or null if nothing usable was written. */

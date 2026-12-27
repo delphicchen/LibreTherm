@@ -5,6 +5,15 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## 2.25 — 2026-12-27
+- **High quality picture** (on by default): the Thermal SR pictures of the last frames are averaged, following the hand's
+  movement. On our recordings about a fifth of the noise and a quarter of the flicker are left, edges as sharp as before.
+- **Fusion**: drawn from the phone camera's 1280×960 frames, and the blend keeps the thermal colours. **Edge lines are
+  whole now**: sensor noise used to break them into dots. Too strong? Lower the edge strength.
+- 160×120 cameras: photos and videos are saved at twice the width and height (960×1280 plus the scale bar).
+- A phone that cannot keep up steps down by itself; switch it off with "High quality" in the settings.
+- Fixed: a rare crash at start-up; a small grey visible photo on slow phones.
+
 ## 2.24 — 2026-12-27
 - **Fusion: one tap saves three photos** of the same moment: visible (colour), infrared and fused. With geo-tag on, all
   three carry the GPS position. Works on a paused picture too; switch it off in settings → storage.

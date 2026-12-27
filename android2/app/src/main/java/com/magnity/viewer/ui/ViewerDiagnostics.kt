@@ -40,6 +40,10 @@ internal fun ViewerViewModel.debugText(): String {
     if (srFrame) {
         sb.append("\n").append(srLabel)
             .append("\nnet %.1f · pre %.1f · post %.1f ms".format(srMs[1], srMs[0], srMs[2]))
+        if (hdPicture) lastFrame?.let { f ->
+            sb.append("\nHD ${f.bitmap.width}×${f.bitmap.height}" + (if (hdSteps > 0) " −$hdSteps" else "") +
+                (f.fused?.visible?.let { v -> " · visible " + v.withFull { p -> if (p != null) "${p.w}×${p.h}" else "${v.width}×${v.height}" } } ?: ""))
+        }
         // engines that failed their check on this phone, and why (issue #93)
         com.magnity.viewer.pipeline.LiteRtSr.notUsed().forEach { sb.append("\n").append(it.take(90)) }
     }

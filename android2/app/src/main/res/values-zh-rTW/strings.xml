@@ -113,6 +113,8 @@
     <string name="min_span">最小溫寬（自動範圍）</string>
     <string name="min_span_hint">自動範圍會把色盤拉伸到畫面中的溫度範圍。整個畫面溫差不到一度時，這樣拉伸會把感測器本身的雜訊畫成斑塊和假紋理（超分還會把它銳化）。自動範圍不會窄於這個溫寬；更平坦的場景會落在色盤中段。想看非常細微的溫差就調低；平坦的場景看起來斑駁就調高。手動範圍不受此限制。</string>
     <string name="video_only">相機自己的畫面——目前沒有溫度</string>
+    <string name="hd_picture">高畫質</string>
+    <string name="hd_picture_hint">多幀疊加去雜訊，可見光細節與線條更精細</string>
     <string name="temporal_denoise">時域降噪</string>
     <string name="spatial_denoise">空間降噪</string>
     <string name="detail_enhance">細節增強（DDE）</string>
@@ -266,6 +268,7 @@
     <string name="n_ncnn_failed">ncnn 失敗，改用 Anime4K：%1$s</string>
     <string name="n_snapdragon_apk">這支驍龍手機的 NPU 可以加速超分：到 GitHub Releases 下載驍龍版（…-snapdragon.apk）直接覆蓋安裝。</string>
     <string name="n_sr_too_slow">Thermal SR 在這台相機太慢（每幀 %1$.0f ms，約 %2$.0f fps）—— 已改用 Anime4K。再選一次 Thermal SR 就會保留。</string>
+    <string name="n_hd_down">高畫質在這支手機太慢（每幀 %1$.0f ms）—— 已改用較輕的做法。關掉再打開就會重試。</string>
     <string name="n_sr_tier_down">Thermal SR 在這台相機太慢（每幀 %1$.0f ms，約 %2$.0f fps）—— 已改用%3$s模型。再選一次大小就會保留。</string>
     <string name="n_anime4k_failed">Anime4K GPU 失敗，改用 Bicubic：%1$s</string>
     <string name="n_sr_imported">SR 模型已匯入（%1$s）—— 選 Thermal SR 即可使用</string>

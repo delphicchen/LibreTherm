@@ -29,6 +29,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import com.magnity.viewer.pipeline.Chroma
+import com.magnity.viewer.pipeline.FusionHd
 import java.nio.ByteBuffer
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -39,8 +40,9 @@ import kotlin.math.abs
  * Phone (RGB) camera source for the thermal/visible sensor-fusion overlay.
  *
  * Streams luma (Y-plane) frames from the back camera via CameraX ImageAnalysis at
- * ~VGA resolution — enough for the MSX-style edge overlay while keeping the per-frame
- * Sobel + warp cheap. Frames are delivered in SENSOR orientation (we deliberately do
+ * ~VGA resolution — enough for the nets and the MSX-style edge overlay while keeping the
+ * per-frame Sobel + warp cheap — and in HD ([start]) at 1280×960 as well, for the picture
+ * ([Planes]). Frames are delivered in SENSOR orientation (we deliberately do
  * NOT auto-rotate: the USB thermal camera is physically fixed relative to the phone,
  * so the rotation between the two sensors is a constant the user sets once in the
  * alignment controls, independent of how the phone is held).
@@ -63,6 +65,14 @@ class RgbCamera(private val context: Context) {
         /** Frames kept for [nearest]: ~0.5 s at 30 fps. Each is its own array, so this
          *  costs no copies. */
         private const val RECENT_N = 16
+        /** Full-size frames kept: 0.4 s at 30 fps, 22 MB. The one that goes with a thermal
+         *  frame is a tenth of a second old when it is drawn. */
+        private const val FULL_N = 12
+        /** Of those, the last ones drawn stay: the picture on screen, one waiting to be shown
+         *  and one being drawn, so that a photo of the picture still finds its full-size frame. */
+        private const val DRAWN_N = 3
+        /** A frame this wide is a full-size one, and [LumaFrame.data] half of it. */
+        private const val FULL_MIN_W = 1000
 
         /** A sensor timestamp on the System.nanoTime() clock. It runs on that clock or on
          *  elapsedRealtimeNanos (SENSOR_INFO_TIMESTAMP_SOURCE); the nearer one is it. */
@@ -76,9 +86,34 @@ class RgbCamera(private val context: Context) {
 
     /** One luma frame in sensor orientation. `id` increments per frame (cache key); [tNs]
      *  is when the sensor took it, on the System.nanoTime() clock (its arrival when the
-     *  image's own timestamp is unusable); [color] is there with [keepColor]. */
+     *  image's own timestamp is unusable); [color] is there with [keepColor]; [full]: the
+     *  frame at twice the size, for as long as it lasts ([withFull]). */
     class LumaFrame(val data: ByteArray, val width: Int, val height: Int, val id: Long,
-                    val tNs: Long = System.nanoTime(), val color: Chroma? = null)
+                    val tNs: Long = System.nanoTime(), val color: Chroma? = null,
+                    @PublishedApi internal val full: Planes? = null) {
+        /** Runs [f] with the full-size frame, which stays this frame's own meanwhile; with null
+         *  when there is none or a newer frame has taken its place. */
+        inline fun <T> withFull(f: (Planes?) -> T): T {
+            val p = full?.takeIf { it.hold(id) }
+            try { return f(p) } finally { p?.release() }
+        }
+    }
+
+    /** A full-size frame's memory, used again and again: luma w × h, chroma as U V pairs
+     *  ([hasColor]). */
+    class Planes internal constructor(val w: Int, val h: Int) {
+        val y: ByteBuffer = ByteBuffer.allocateDirect(w * h)
+        val uv: ByteBuffer = ByteBuffer.allocateDirect(w * h / 2)
+        @Volatile var hasColor = false; internal set
+        private var owner = 0L                       // the frame it holds
+        private var users = 0
+
+        /** [id]'s from now on; false = in use. Camera thread. */
+        @Synchronized internal fun claim(id: Long): Boolean { if (users > 0) return false; owner = id; return true }
+        @Synchronized fun hold(id: Long): Boolean { if (owner != id) return false; users++; return true }
+        @Synchronized fun release() { users-- }
+        internal val age: Long @Synchronized get() = owner
+    }
 
     private class FusionLifecycle : LifecycleOwner {
         val registry = LifecycleRegistry(this)
@@ -94,6 +129,49 @@ class RgbCamera(private val context: Context) {
     @Volatile var running = false; private set
 
     fun latest(): LumaFrame? = latestFrame
+
+    /** The full-size frames handed out so far stay as they are (the picture is paused, and a
+     *  photo of it may still be taken); new frames come without one meanwhile. */
+    @Volatile var keepFull = false
+    /** Frame [id] goes into a picture ([DRAWN_N]). Render thread. */
+    fun drawing(id: Long) { if (id !in drawn) drawn = (drawn + id).takeLast(DRAWN_N) }
+    @Volatile private var drawn = emptyList<Long>()
+
+    // camera thread
+    private val fullPool = ArrayList<Planes>()
+    private var fullSpare: Planes? = null
+
+    /** The next frame's full-size memory: the oldest one nobody is drawing from, or the spare
+     *  that goes with no frame. */
+    private fun nextFull(w: Int, h: Int, id: Long): Pair<Planes, Boolean> {
+        if (fullPool.any { it.w != w || it.h != h }) fullPool.clear()
+        if (!keepFull) {
+            if (fullPool.size < FULL_N) return Planes(w, h).also { it.claim(id); fullPool.add(it) } to true
+            val shown = drawn
+            fullPool.sortedBy { it.age }.firstOrNull { it.age !in shown && it.claim(id) }?.let { return it to true }
+        }
+        val s = fullSpare?.takeIf { it.w == w && it.h == h } ?: Planes(w, h).also { fullSpare = it }
+        return s to false
+    }
+
+    /** A full-size camera frame as a [LumaFrame] of half its size with the full one attached;
+     *  null when its planes are not laid out as expected. */
+    private fun fullFrame(proxy: ImageProxy): LumaFrame? {
+        val p = proxy.planes
+        val w = proxy.width; val h = proxy.height
+        if (p.size < 3 || w % 2 != 0 || h % 2 != 0) return null
+        val id = frameId.incrementAndGet()
+        val (full, own) = nextFull(w, h, id)
+        val color = keepColor && p[1].rowStride == p[2].rowStride && p[1].pixelStride == p[2].pixelStride
+        val half = ByteArray(w / 2 * (h / 2))
+        // the half-size frame has its own colour, for a photo taken when the full one is gone
+        val halfColor = if (!color || w % 4 != 0 || h % 4 != 0) null
+            else (w / 4 * (h / 4)).let { Chroma(ByteArray(it), ByteArray(it), w / 4, 1) }
+        if (!FusionHd.take(p[0].buffer, p[0].rowStride, p[1].buffer, p[2].buffer, p[1].rowStride,
+                           p[1].pixelStride, w, h, full.y, if (color) full.uv else null, half, halfColor)) return null
+        full.hasColor = color
+        return LumaFrame(half, w / 2, h / 2, id, captureNs(proxy.imageInfo.timestamp), halfColor, full.takeIf { own })
+    }
 
     /** Keep each frame's colour too: only the visible photo saved with a fused one needs it. */
     @Volatile var keepColor = false
@@ -180,10 +258,15 @@ class RgbCamera(private val context: Context) {
             }
     }
 
-    /** Bind the analysis stream. Main thread only; CAMERA permission must be granted. */
-    fun start(onError: (String) -> Unit = {}) {
+    /** The stream was started for full-size frames ([start]). */
+    @Volatile var hd = false; private set
+
+    /** Bind the analysis stream, [hd]: at 1280×960 where the camera has it. Main thread only;
+     *  CAMERA permission must be granted. */
+    fun start(hd: Boolean = false, onError: (String) -> Unit = {}) {
         if (running) return
         running = true
+        this.hd = hd
         lifecycleOwner.registry.currentState = Lifecycle.State.STARTED
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
@@ -195,7 +278,7 @@ class RgbCamera(private val context: Context) {
                 val selector = ResolutionSelector.Builder()
                     .setResolutionStrategy(
                         ResolutionStrategy(
-                            Size(640, 480),
+                            if (hd) Size(1280, 960) else Size(640, 480),
                             ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
                         )
                     )
@@ -234,25 +317,30 @@ class RgbCamera(private val context: Context) {
 
                 val exec = Executors.newSingleThreadExecutor()
                 analysisExecutor = exec
+                if (!hd) exec.execute { fullPool.clear(); fullSpare = null }
+                fun plainFrame(proxy: ImageProxy): LumaFrame {
+                    val plane = proxy.planes[0]           // Y plane, pixelStride 1
+                    val w = proxy.width
+                    val h = proxy.height
+                    val rowStride = plane.rowStride
+                    val buf = plane.buffer
+                    val out = ByteArray(w * h)
+                    if (rowStride == w) {
+                        buf.get(out, 0, w * h)
+                    } else {
+                        for (y in 0 until h) {
+                            buf.position(y * rowStride)
+                            buf.get(out, y * w, w)
+                        }
+                    }
+                    return LumaFrame(out, w, h, frameId.incrementAndGet(),
+                                     captureNs(proxy.imageInfo.timestamp),
+                                     if (keepColor) chroma(proxy) else null)
+                }
                 analysis.setAnalyzer(exec) { proxy ->
                     try {
-                        val plane = proxy.planes[0]           // Y plane, pixelStride 1
-                        val w = proxy.width
-                        val h = proxy.height
-                        val rowStride = plane.rowStride
-                        val buf = plane.buffer
-                        val out = ByteArray(w * h)
-                        if (rowStride == w) {
-                            buf.get(out, 0, w * h)
-                        } else {
-                            for (y in 0 until h) {
-                                buf.position(y * rowStride)
-                                buf.get(out, y * w, w)
-                            }
-                        }
-                        val fr = LumaFrame(out, w, h, frameId.incrementAndGet(),
-                                           captureNs(proxy.imageInfo.timestamp),
-                                           if (keepColor) chroma(proxy) else null)
+                        val fr = (if (proxy.width >= FULL_MIN_W && FusionHd.available) fullFrame(proxy) else null)
+                            ?: plainFrame(proxy)
                         latestFrame = fr
                         synchronized(recent) {
                             recent.addLast(fr)

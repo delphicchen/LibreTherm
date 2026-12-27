@@ -16,6 +16,7 @@ import com.magnity.viewer.camera.RgbCamera
 import com.magnity.viewer.pipeline.ArgbImage
 import com.magnity.viewer.pipeline.Fusion
 import com.magnity.viewer.pipeline.FusionCalibration
+import com.magnity.viewer.pipeline.FusionHd
 import com.magnity.viewer.pipeline.NcnnAlignNet
 import com.magnity.viewer.usb.MagDeviceWrapper
 import kotlinx.coroutines.Dispatchers
@@ -220,15 +221,18 @@ internal fun ViewerViewModel.afHalBoxes(reg: Registration, win: FloatArray?): Li
  * draw into [img] in place; wide search returns the whole visible frame with the
  * thermal image inset, plus that inset's rect. Null = no visible frame yet, draw
  * thermal only. [gate] is the thermal-gradient gating field for EDGES
- * (see [thermalGate]).
+ * (see [com.magnity.viewer.pipeline.EdgeGate]); [t0] is when the thermal frame reached the app.
  */
-internal fun ViewerViewModel.fuse(img: ArgbImage, gate: FloatArray?, gw: Int, gh: Int, gd: Guided? = null)
+internal fun ViewerViewModel.fuse(img: ArgbImage, gate: FloatArray?, gw: Int, gh: Int, t0: Long, gd: Guided? = null)
         : Pair<ArgbImage, android.graphics.RectF?>? {
     afBoxOut = null
     afHalBoxesOut = null
     wideSrcOut = null
-    // AI colouring lined the thermal image up with one visible frame: draw that one
-    val fr = gd?.fr ?: rgbCamera.latest() ?: return null
+    // AI colouring lined the thermal image up with one visible frame: draw that one. Else the
+    // one taken when the thermal frame was, not the newest: a tenth of a second apart is what
+    // slides the two against each other while the phone moves
+    val fr = gd?.fr ?: rgbCamera.nearest(t0 - wideAiLagMs * 1_000_000L) ?: rgbCamera.latest() ?: return null
+    rgbCamera.drawing(fr.id)
     val invZ = gd?.invZ ?: currentInvZ()
     // AI 對齊: the image distance is already in invZ; add the off-line offset
     val baseReg = gd?.reg ?: registration(invZ)
@@ -248,12 +252,10 @@ internal fun ViewerViewModel.fuse(img: ArgbImage, gate: FloatArray?, gw: Int, gh
     if (wide) {
         val zmax = reg.zoom.coerceAtLeast(1f)
         if (zmax != wideViewMax) wideViewMax = zmax
-        val n = fr.width * fr.height
-        if (wideBuf.size != n) wideBuf = IntArray(n)
         val cover = gd?.res?.cover
-        val r = Fusion.composeWide(img.px, w, h, fr.data, fr.width, fr.height,
-                                   fusionStrength, reg.zoom, reg.dx, reg.dy,
-                                   fusionRotation, view, wideBuf, cover)
+        val r = composeWide(fusionHd(), img.px, w, h, fr, fusionStrength, reg.zoom, reg.dx, reg.dy,
+                            fusionRotation, view, wideBuf, cover)
+        wideBuf = r.pixels
         // the parts, for frame interpolation's in-between frames: copies, as the thermal
         // picture and AI colouring's cover live in buffers the next frame reuses
         wideSrcOut = if (!wideInterpWanted()) null else {
@@ -265,12 +267,32 @@ internal fun ViewerViewModel.fuse(img: ArgbImage, gate: FloatArray?, gw: Int, gh
         return ArgbImage(r.pixels, r.width, r.height) to
             android.graphics.RectF(r.rectL, r.rectT, r.rectL + r.rectW, r.rectT + r.rectH)
     }
+    val drawn = fusionHd()?.let { hd ->
+        fr.withFull { p ->
+            hd.overlay(p?.y, fr.data.takeIf { p == null }, p?.w ?: fr.width, p?.h ?: fr.height, fusionRotation, fr.id,
+                       img, fusionMode == Fusion.Mode.EDGES, fusionStrength, reg.zoom, reg.dx, reg.dy, gate, gw, gh)
+        }
+    }
+    if (drawn == true) return img to null
     val edge = if (fusionMode == Fusion.Mode.EDGES) edgesFor(fr, reg, w, h) else null
     Fusion.compose(img.px, w, h, fr.data, fr.width, fr.height, edge, gate, gw, gh,
                    fusionMode, fusionStrength,
                    reg.zoom, reg.dx, reg.dy, fusionRotation)
     return img to null
 }
+
+/** Wide search's picture: from the visible frame at its full size with [hd], else
+ *  [Fusion.composeWide] ([reuse]: a buffer to draw into if it has the size). */
+internal fun composeWide(hd: FusionHd?, thermal: IntArray?, tw: Int, th: Int, fr: RgbCamera.LumaFrame,
+                         strength: Float, zoom: Float, dx: Float, dy: Float, rotation: Int, view: Float,
+                         reuse: IntArray, cover: ByteArray?): Fusion.WideResult =
+    hd?.let {
+        fr.withFull { p ->
+            it.wide(thermal, tw, th, p?.y, fr.data.takeIf { p == null }, p?.w ?: fr.width, p?.h ?: fr.height, fr.id,
+                    strength, zoom, dx, dy, rotation, view, reuse, cover)
+        }
+    } ?: Fusion.composeWide(thermal ?: IntArray(tw * th), tw, th, fr.data, fr.width, fr.height,
+                            strength, zoom, dx, dy, rotation, view, reuse, cover)
 
 /**
  * The smoothed EDGES map, brought up to date for visible frame [fr] over the patch

@@ -34,6 +34,8 @@ import com.magnity.viewer.pipeline.GpuWarp
 import com.magnity.viewer.pipeline.FlatField
 import com.magnity.viewer.pipeline.FrameInterp
 import com.magnity.viewer.pipeline.Fusion
+import com.magnity.viewer.pipeline.FusionHd
+import com.magnity.viewer.pipeline.HdOut
 import com.magnity.viewer.pipeline.FusionCalibration
 import com.magnity.viewer.pipeline.TempUnit
 import com.magnity.viewer.pipeline.ImageOps
@@ -62,6 +64,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** One processed display frame + measurement results. */
 /** The gain chip's choice: a fixed gain, or [AUTO] (switches by the scene, see
@@ -201,9 +204,6 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         /** Share of the previous smoothed edge map kept per visible frame — kills
          *  frame-to-frame Sobel flicker at the cost of one frame of trail. */
         internal const val EDGE_IIR_KEEP = 0.5f
-        /** Thermal gradient, as a fraction of the display range per pixel, at which
-         *  the EDGES overlay is fully suppressed (double-edge suppression knee). */
-        private const val GATE_GRAD_REL = 0.03f
         /** Sensor pixels added around the sampled patch when computing EDGES, so a small
          *  registration drift stays inside what already has history. */
         internal const val EDGE_ROI_MARGIN = 8
@@ -284,6 +284,11 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         private const val SR_WARMUP_FRAMES = 25
         private const val SR_CHECK_FRAMES = 50
         private const val SR_MIN_RATE_SHARE = 0.65f
+        /** Steps the speed guard takes high quality back in ([hdSteps]). */
+        internal const val HD_STEPS = 2
+        /** Thermal SR's 4× picture is doubled ([HdOut]) up to this long a side: a 160×120 camera's.
+         *  A 256×192 one's has nearly a phone screen's pixels already. */
+        private const val HD_TWICE_MAX_SIDE = 720
     }
 
     enum class Upscaler { BICUBIC, ANIME4K, NCNN }
@@ -321,7 +326,14 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
 
     var status by mutableStateOf(str(R.string.st_disconnected)); internal set
     var connected by mutableStateOf(false); internal set
-    var paused by mutableStateOf(false)
+    /** The picture holds still; the visible frames behind it are kept, for a photo of it. */
+    var paused: Boolean
+        get() = pausedState
+        set(v) {
+            pausedState = v
+            if (rgbCameraLazy.isInitialized()) rgbCamera.keepFull = v
+        }
+    private var pausedState by mutableStateOf(false)
 
     // User settings persist across runs (SharedPreferences); runtime state below does not.
     internal val prefs = app.getSharedPreferences("viewer_settings", Context.MODE_PRIVATE)
@@ -380,6 +392,28 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         { k, d -> runCatching { SrTier.valueOf(getString(k, d.name)!!) }.getOrDefault(d) },
         { k, v -> putString(k, v.name) },
         onSet = { ncnnReload = true }); internal set
+
+    /** High quality: Thermal SR's pictures averaged over time and, on a small sensor, twice the
+     *  pixels ([HdOut]); fusion from the visible camera's 1280×960 frames ([FusionHd]). Off =
+     *  the picture up to 2.24. */
+    var hdPicture: Boolean by pref("hd_picture", true) {
+        hdSteps = 0
+        if (rgbCameraLazy.isInitialized() && rgbCamera.running) { rgbCamera.stop(); updateFusionCamera() }
+    }
+    /** What the speed guard took back of it: 1 = the doubled pixels, 2 = all of it. */
+    internal var hdSteps by pref("hd_steps", 0)
+
+    /** How Thermal SR finishes a w×h picture now (render thread); null = plain 4×. Twice the
+     *  pixels only while they show: not inside wide search's smaller inset, and not when the CPU
+     *  makes the in-between frames (its warp's time goes with the pixels). */
+    internal fun hdOut(w: Int, h: Int, stream: Int, fresh: Boolean): HdOut? {
+        if (!hdPicture || hdSteps >= HD_STEPS) return null
+        val cpuWarp = frameInterp && (android.os.Build.VERSION.SDK_INT < 33 || !interpGpu ||
+            gpuWarpOk == false || accel == "GPU")
+        val twice = hdSteps == 0 && 4 * maxOf(w, h) <= HD_TWICE_MAX_SIDE &&
+            (stream != HdOut.LIVE || !(cpuWarp || fusionOn && fusionMode == Fusion.Mode.SEARCH))
+        return HdOut(if (twice) 2 else 1, stream, fresh)
+    }
 
     /** The full size at 160×120 as the lighter network the bigger cameras run: less work for
      *  about the same picture (sr_train/PLAN_V8.md, v8h). Other frame sizes have only that one. */
@@ -850,8 +884,9 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         ThermalSources.learned = parseUsbIds(tiny2cIds)
 
         // Poll-based auto-connect — USB attach broadcasts are unreliable on newer
-        // Androids; scanning UsbManager every 2 s always works.
-        viewModelScope.launch(Dispatchers.IO) {
+        // Androids; scanning UsbManager every 2 s always works. By way of the main thread's
+        // queue: a camera must not start streaming before the rest of this class exists.
+        viewModelScope.launch(Dispatchers.Main) { withContext(Dispatchers.IO) {
             val ctx = getApplication<Application>()
             val usb = ctx.getSystemService(Context.USB_SERVICE) as UsbManager
             while (isActive) {
@@ -863,7 +898,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
                 autoConnectOnce(usb, all)
                 delay(2000)
             }
-        }
+        } }
 
         // Mirror the RGB focus diagnostics into Compose state (~2 Hz) so the drawer
         // line updates without the camera executor touching UI state itself. Only while
@@ -925,7 +960,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         if (want == (rgbCameraLazy.isInitialized() && rgbCamera.running)) return
         if (want) {
             rgbCamera.keepColor = fusionPhotos
-            rgbCamera.start { msg -> fusionOn = false; notice = str(R.string.n_visible_failed, msg) }
+            rgbCamera.keepFull = paused
+            rgbCamera.start(hdPicture) { msg -> fusionOn = false; notice = str(R.string.n_visible_failed, msg) }
         } else {
             rgbCamera.stop()
             edgeSmooth = null
@@ -1016,6 +1052,16 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     internal var edgeRoi: IntArray? = null
     /** Wide-search output, reused per frame (the Bitmap copies it). */
     internal var wideBuf = IntArray(0)
+    /** The fused picture in HD, for the render and the present thread; null = [hdPicture] is off
+     *  (or the guard took it back) or the native side is missing. */
+    private val fusionHdRender = lazy { FusionHd() }
+    private val fusionHdPresent = lazy { FusionHd() }
+    internal fun fusionHd(present: Boolean = false): FusionHd? =
+        if (!hdPicture || hdSteps >= HD_STEPS || !FusionHd.available) null
+        else (if (present) fusionHdPresent else fusionHdRender).value
+    /** The frames' Bitmaps, of the render and (in-between ones) the present thread. */
+    internal val frameBitmaps = BitmapRing(8)
+    private val midBitmaps = BitmapRing(5)
     /** [fuse]'s wide-search parts of the frame it just built, when [wideInterpWanted]
      *  (render thread). */
     internal var wideSrcOut: WideSrc? = null
@@ -1240,7 +1286,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     private val interp by lazy { FrameInterp() }               // present thread
 
     /** The last real frame, its field (what it was upscaled from) and its pixels (none when
-     *  the GPU warps: it reads the frame's own bitmap, made per frame and never reused). */
+     *  the GPU warps: it reads the frame's own bitmap, which [frameBitmaps] leaves alone long enough). */
     internal class Shown(val fr: FrameResult, val field: FloatArray, val px: IntArray, val gen: Int)
 
     /** The GPU warp, made with frame interpolation's first frame on Android 13+; null before,
@@ -1496,19 +1542,16 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             val zoom = (pws.zoom + ws.zoom) / 2f
             val dx = (pws.dx + ws.dx) / 2f
             val dy = (pws.dy + ws.dy) / 2f
-            val n = luma.width * luma.height
-            if (wideMidBuf.size != n) wideMidBuf = IntArray(n)
-            val r = Fusion.composeWide(ws.px, ws.w, ws.h, luma.data, luma.width, luma.height,
-                                       0f, zoom, dx, dy, ws.rotation, ws.view, wideMidBuf, null)
-            val base = android.graphics.Bitmap.createBitmap(
-                r.pixels, r.width, r.height, android.graphics.Bitmap.Config.ARGB_8888)
+            val r = wideMidPicture(luma, null, ws, 0f, zoom, dx, dy, null)
+            val base = midBitmaps.next(r.pixels, r.width, r.height)
             fun bmp(s: WideSrc) = s.bitmap ?: android.graphics.Bitmap.createBitmap(
                 s.px, s.w, s.h, android.graphics.Bitmap.Config.ARGB_8888).also { s.bitmap = it }
             val f = gw.frame(bmp(pws), bmp(ws), res.w, res.h)
             val inset = android.graphics.RectF(r.rectL, r.rectT, r.rectL + r.rectW, r.rectT + r.rectH)
             val win = Fusion.wideWindow(zoom, dx, dy, ws.view)
             prev.fr.copy(
-                warp = GpuWarp.Frame(f.prev, f.cur, f.flow, base, inset, ws.strength.coerceIn(0f, 1f)),
+                warp = GpuWarp.Frame(f.prev, f.cur, f.flow, base, inset, ws.strength.coerceIn(0f, 1f),
+                                     vivid = fusionHd(present = true) != null),
                 inset = inset, wide = floatArrayOf(zoom, dx, dy, win[0], win[1], win[2]),
                 interpolated = true, wideSrc = null)
         }
@@ -1519,6 +1562,13 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Present thread's wide-search output buffer for in-between frames (the Bitmap copies it). */
     private var wideMidBuf = IntArray(0)
+
+    /** An in-between frame of wide search: [thermal] ([ws]'s size; null = left out) at [strength]
+     *  in visible frame [luma]. */
+    private fun wideMidPicture(luma: RgbCamera.LumaFrame, thermal: IntArray?, ws: WideSrc, strength: Float,
+                               zoom: Float, dx: Float, dy: Float, cover: ByteArray?): Fusion.WideResult =
+        composeWide(fusionHd(present = true), thermal, ws.w, ws.h, luma, strength, zoom, dx, dy,
+                    ws.rotation, ws.view, wideMidBuf, cover).also { wideMidBuf = it.pixels }
 
     /**
      * Wide search's in-between frame: the thermal picture moved half way from [prev]'s to
@@ -1534,15 +1584,10 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             val zoom = (pws.zoom + ws.zoom) / 2f
             val dx = (pws.dx + ws.dx) / 2f
             val dy = (pws.dy + ws.dy) / 2f
-            val n = luma.width * luma.height
-            if (wideMidBuf.size != n) wideMidBuf = IntArray(n)
-            val r = Fusion.composeWide(out, ws.w, ws.h, luma.data, luma.width, luma.height,
-                                       ws.strength, zoom, dx, dy, ws.rotation, ws.view,
-                                       wideMidBuf, ws.cover)
+            val r = wideMidPicture(luma, out, ws, ws.strength, zoom, dx, dy, ws.cover)
             val win = Fusion.wideWindow(zoom, dx, dy, ws.view)
             prev.fr.copy(
-                bitmap = android.graphics.Bitmap.createBitmap(
-                    r.pixels, r.width, r.height, android.graphics.Bitmap.Config.ARGB_8888),
+                bitmap = midBitmaps.next(r.pixels, r.width, r.height),
                 inset = android.graphics.RectF(r.rectL, r.rectT, r.rectL + r.rectW, r.rectT + r.rectH),
                 wide = floatArrayOf(zoom, dx, dy, win[0], win[1], win[2]),
                 interpolated = true, wideSrc = null)
@@ -1736,8 +1781,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             // only fills flat thermal areas (fusion is display-only; the readouts
             // came from the raw field above)
             val gate = if (fusionMode == Fusion.Mode.EDGES)
-                thermalGate(p.dn, ow, oh, shi - slo) else null
-            fuse(img, gate, ow, oh, gd)?.let { (i, r) ->
+                edgeGate.of(p.dn, ow, oh, shi - slo) else null
+            fuse(img, gate, ow, oh, p.t0, gd)?.let { (i, r) ->
                 img = i; inset = r
                 fused = lastFuse?.let { FusedShot(it.first, fusionRotation, p) }
             }
@@ -1747,8 +1792,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         }
         t = lap(ST_FUSE, t)
         // the one copy of the frame: every stage above worked on reused pixel buffers
-        val bitmap = android.graphics.Bitmap.createBitmap(img.px, img.w, img.h,
-                                                          android.graphics.Bitmap.Config.ARGB_8888)
+        val bitmap = frameBitmaps.next(img.px, img.w, img.h)
         lap(ST_BMP, t)
 
         return FrameResult(
@@ -1769,15 +1813,16 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The frame's thermal picture, upscaled and coloured (render thread; a reused buffer). */
-    internal fun thermalPicture(p: Prepared): ArgbImage {
+    internal fun thermalPicture(p: Prepared, stream: Int = HdOut.LIVE): ArgbImage {
+        val hd = hdOut(p.ow, p.oh, stream, fresh = p.rawHistory.isEmpty())
         // v8 takes the raw frames (it denoises across them itself), v8c also the denoised one
         // in front; with DDE on either gets the DDE picture alone, as a single-frame model
         // (the history planes = the current one, and for v8c the IIR frame too)
         val v8 = srAligned
         return when {
-            v8 && !detailEnhance -> render(p.raw, p.ow, p.oh, p.lo, p.hi, p.rawHistory, lead = p.dn)
-            v8 -> render(p.shown, p.ow, p.oh, p.lo, p.hi)
-            else -> render(p.shown, p.ow, p.oh, p.lo, p.hi, p.history)
+            v8 && !detailEnhance -> render(p.raw, p.ow, p.oh, p.lo, p.hi, p.rawHistory, lead = p.dn, hd = hd)
+            v8 -> render(p.shown, p.ow, p.oh, p.lo, p.hi, hd = hd)
+            else -> render(p.shown, p.ow, p.oh, p.lo, p.hi, p.history, hd = hd)
         }
     }
 
@@ -1802,11 +1847,12 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
      * edges clean instead of blending palette colours. The pixels live in a reused
      * buffer (the upscaler's, or [pixBuf]); [finish] turns them into the frame's Bitmap.
      * [history]: the fields before this one, newest first, for a multi-frame model.
-     * [lut]: the palette (playback passes its own; the live γ may be AUTO's).
+     * [lut]: the palette (playback passes its own; the live γ may be AUTO's). [hd]: Thermal SR's
+     * finish ([hdOut]).
      */
     internal fun render(field: FloatArray, w: Int, h: Int, lo: Float, hi: Float,
                        history: List<FloatArray> = emptyList(),
-                       lut: IntArray = displayLut(), lead: FloatArray? = null): ArgbImage {
+                       lut: IntArray = displayLut(), lead: FloatArray? = null, hd: HdOut? = null): ArgbImage {
         if (ncnnReload) {                  // a model was imported/removed: reopen it
             ncnnReload = false
             runCatching { ncnn?.close() }
@@ -1826,7 +1872,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
                                          else srTierLabel(it.tier)))
                     }
                 if (u != null) {
-                    val img = u.render(field, w, h, lo, hi, lut, history, lead)
+                    val img = u.render(field, w, h, lo, hi, lut, history, lead, hd)
                     noteSrTimings(u)
                     srRendered = true
                     showAccel(if (u.npu) "NPU" else if (u.gpu) "GPU" else "CPU")
@@ -1971,13 +2017,26 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
      * from then on.
      */
     private fun checkSrSpeed(frameMs: Float) {
-        if (!srRendered || srKeepSlow || srSwitchedForSpeed) { srCheckFrames = 0; return }
+        // Thermal SR itself is kept slow or already given up: only HD is left to take back
+        val srSettled = srKeepSlow || srSwitchedForSpeed
+        val hdLeft = hdPicture && hdSteps < HD_STEPS
+        if (!srRendered || (srSettled && !hdLeft)) { srCheckFrames = 0; return }
         val camFps = sdk.fps.takeIf { it > 0 } ?: return
         srCheckFrames++
         if (srCheckFrames <= SR_WARMUP_FRAMES) { srFrameMs = frameMs; return }
         srFrameMs += STAGE_EMA * (frameMs - srFrameMs)
         if (srCheckFrames < SR_WARMUP_FRAMES + SR_CHECK_FRAMES) return
         if (srFrameMs > 1000f / (camFps * SR_MIN_RATE_SHARE)) {
+            // the extras of high quality go first
+            if (hdLeft) {
+                Log.w(TAG, "High quality %.0f ms/frame vs %d fps camera — step %d"
+                    .format(srFrameMs, camFps, hdSteps + 1))
+                hdSteps++
+                srCheckFrames = 0
+                notice = str(R.string.n_hd_down, srFrameMs)
+                return
+            }
+            if (srSettled) { srCheckFrames = 0; return }
             // v7 too slow: v6 first, the full model 2.17.9 ran (about 40 % of v7's work),
             // before giving up a size
             val u = ncnn
@@ -2271,36 +2330,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         return (t[y0 * fr.w + x0] + t[y0 * fr.w + x1] + t[y1 * fr.w + x0] + t[y1 * fr.w + x1]) / 4f
     }
 
-    private var gateBuf: FloatArray? = null
-
-    /**
-     * Per-frame gating field for the EDGES overlay (w×h, 1 = thermally flat, the
-     * visible edge shows fully; →0 where the thermal gradient already carries
-     * structure, suppressing double edges). Gradients are measured against the
-     * display range so the gate is independent of the palette scale.
-     */
-    private fun thermalGate(field: FloatArray, w: Int, h: Int, range: Float): FloatArray {
-        val g = gateBuf?.takeIf { it.size == field.size }
-            ?: FloatArray(field.size).also { gateBuf = it }
-        val inv = 1f / (range.coerceAtLeast(0.1f) * GATE_GRAD_REL)
-        for (y in 0 until h) {
-            val ym = (if (y > 0) y - 1 else 0) * w
-            val yp = (if (y < h - 1) y + 1 else h - 1) * w
-            val row = y * w
-            for (x in 0 until w) {
-                val xm = if (x > 0) x - 1 else 0
-                val xp = if (x < w - 1) x + 1 else w - 1
-                val i = row + x
-                // horizontal taps use the ROW base + neighbour column — i already
-                // contains x, so field[i + xp] would run past the row end
-                val mag = abs(field[row + xp] - field[row + xm]) +
-                          abs(field[yp + x] - field[ym + x])
-                val t = mag * inv
-                g[i] = if (t >= 1f) 0f else 1f - t
-            }
-        }
-        return g
-    }
+    /** Where fusion's EDGES draws its lines (render thread). */
+    private val edgeGate = com.magnity.viewer.pipeline.EdgeGate()
 
     /** rotate then mirror, applied at input so markers/stats stay consistent. */
     private fun orient(src: FloatArray, w: Int, h: Int): FloatArray = ImageOps.orient(src, w, h, rotation, mirror)
