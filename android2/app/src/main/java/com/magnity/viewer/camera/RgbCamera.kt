@@ -68,6 +68,9 @@ class RgbCamera(private val context: Context) {
         /** Full-size frames kept: 0.4 s at 30 fps, 22 MB. The one that goes with a thermal
          *  frame is a tenth of a second old when it is drawn. */
         private const val FULL_N = 12
+        /** Of those, the last ones drawn stay: the picture on screen, one waiting to be shown
+         *  and one being drawn, so that a photo of the picture still finds its full-size frame. */
+        private const val DRAWN_N = 3
         /** A frame this wide is a full-size one, and [LumaFrame.data] half of it. */
         private const val FULL_MIN_W = 1000
 
@@ -83,8 +86,8 @@ class RgbCamera(private val context: Context) {
 
     /** One luma frame in sensor orientation. `id` increments per frame (cache key); [tNs]
      *  is when the sensor took it, on the System.nanoTime() clock (its arrival when the
-     *  image's own timestamp is unusable); [color] is there with [keepColor], or in [full]:
-     *  the frame at twice the size, for as long as it lasts ([withFull]). */
+     *  image's own timestamp is unusable); [color] is there with [keepColor]; [full]: the
+     *  frame at twice the size, for as long as it lasts ([withFull]). */
     class LumaFrame(val data: ByteArray, val width: Int, val height: Int, val id: Long,
                     val tNs: Long = System.nanoTime(), val color: Chroma? = null,
                     @PublishedApi internal val full: Planes? = null) {
@@ -130,6 +133,10 @@ class RgbCamera(private val context: Context) {
     /** The full-size frames handed out so far stay as they are (the picture is paused, and a
      *  photo of it may still be taken); new frames come without one meanwhile. */
     @Volatile var keepFull = false
+    /** Frame [id] goes into a picture ([DRAWN_N]). Render thread. */
+    fun drawing(id: Long) { if (id !in drawn) drawn = (drawn + id).takeLast(DRAWN_N) }
+    @Volatile private var drawn = emptyList<Long>()
+
     // camera thread
     private val fullPool = ArrayList<Planes>()
     private var fullSpare: Planes? = null
@@ -140,7 +147,8 @@ class RgbCamera(private val context: Context) {
         if (fullPool.any { it.w != w || it.h != h }) fullPool.clear()
         if (!keepFull) {
             if (fullPool.size < FULL_N) return Planes(w, h).also { it.claim(id); fullPool.add(it) } to true
-            fullPool.sortedBy { it.age }.firstOrNull { it.claim(id) }?.let { return it to true }
+            val shown = drawn
+            fullPool.sortedBy { it.age }.firstOrNull { it.age !in shown && it.claim(id) }?.let { return it to true }
         }
         val s = fullSpare?.takeIf { it.w == w && it.h == h } ?: Planes(w, h).also { fullSpare = it }
         return s to false
@@ -156,10 +164,13 @@ class RgbCamera(private val context: Context) {
         val (full, own) = nextFull(w, h, id)
         val color = keepColor && p[1].rowStride == p[2].rowStride && p[1].pixelStride == p[2].pixelStride
         val half = ByteArray(w / 2 * (h / 2))
+        // the half-size frame has its own colour, for a photo taken when the full one is gone
+        val halfColor = if (!color || w % 4 != 0 || h % 4 != 0) null
+            else (w / 4 * (h / 4)).let { Chroma(ByteArray(it), ByteArray(it), w / 4, 1) }
         if (!FusionHd.take(p[0].buffer, p[0].rowStride, p[1].buffer, p[2].buffer, p[1].rowStride,
-                           p[1].pixelStride, w, h, full.y, if (color) full.uv else null, half)) return null
+                           p[1].pixelStride, w, h, full.y, if (color) full.uv else null, half, halfColor)) return null
         full.hasColor = color
-        return LumaFrame(half, w / 2, h / 2, id, captureNs(proxy.imageInfo.timestamp), null, full.takeIf { own })
+        return LumaFrame(half, w / 2, h / 2, id, captureNs(proxy.imageInfo.timestamp), halfColor, full.takeIf { own })
     }
 
     /** Keep each frame's colour too: only the visible photo saved with a fused one needs it. */

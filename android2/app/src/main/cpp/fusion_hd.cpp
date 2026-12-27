@@ -88,20 +88,23 @@ Java_com_magnity_viewer_pipeline_FusionHd_nativeWide(
 }
 
 /** fusionhd::take: a camera frame's planes (direct buffers) → [jy], [juv] (direct, juv may be
- *  null) and the half-size [jhalf]. */
+ *  null) and the half-size [jhalf], its colour [jhu], [jhv] (null = without). */
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_magnity_viewer_pipeline_FusionHd_nativeTake(
         JNIEnv* env, jclass, jobject sy, jint ys, jobject su, jobject sv, jint cs, jint cp, jint w, jint h,
-        jobject jy, jobject juv, jbyteArray jhalf) {
+        jobject jy, jobject juv, jbyteArray jhalf, jbyteArray jhu, jbyteArray jhv) {
     auto at = [&](jobject b) { return b ? static_cast<uint8_t*>(env->GetDirectBufferAddress(b)) : nullptr; };
     auto cap = [&](jobject b) { return b ? env->GetDirectBufferCapacity(b) : 0; };
     const jlong n = (jlong)w * h, chroma = (jlong)(h / 2 - 1) * cs + (jlong)(w / 2 - 1) * cp + 1;
     if (!at(sy) || !at(jy) || cap(sy) < (jlong)(h - 1) * ys + w || cap(jy) < n ||
         env->GetArrayLength(jhalf) < (w / 2) * (h / 2)) return JNI_FALSE;
     if (juv && (!at(su) || !at(sv) || cap(su) < chroma || cap(sv) < chroma || cap(juv) < n / 2)) return JNI_FALSE;
+    if (jhu && (!juv || !jhv || env->GetArrayLength(jhu) < (w / 4) * (h / 4) ||
+                env->GetArrayLength(jhv) < (w / 4) * (h / 4))) return JNI_FALSE;
     Pins pins(env);
     auto* half = pins.get<uint8_t>(jhalf, true);
-    if (!half) return JNI_FALSE;
-    fusionhd::take(at(sy), ys, at(su), at(sv), cs, cp, w, h, at(jy), at(juv), half);
+    auto* hu = pins.get<uint8_t>(jhu, true); auto* hv = pins.get<uint8_t>(jhv, true);
+    if (!half || (jhu && (!hu || !hv))) return JNI_FALSE;
+    fusionhd::take(at(sy), ys, at(su), at(sv), cs, cp, w, h, at(jy), at(juv), half, hu, hv);
     return JNI_TRUE;
 }

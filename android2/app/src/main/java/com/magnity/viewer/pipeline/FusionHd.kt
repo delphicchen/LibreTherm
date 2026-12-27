@@ -46,11 +46,12 @@ internal class FusionHd : AutoCloseable {
         /**
          * A camera frame's planes (YUV_420_888, direct buffers: luma rows of [ys] bytes, chroma
          * strides [cs] / [cp]) tightly packed into [y] and, unless null, [uv] (U V pairs), and
-         * its luma at half the size into [half]. False = not laid out as expected.
+         * its luma at half the size into [half], with that one's colour in [halfColor] ([w] / 4 ×
+         * [h] / 4, needs [uv]). False = not laid out as expected.
          */
         fun take(sy: ByteBuffer, ys: Int, su: ByteBuffer, sv: ByteBuffer, cs: Int, cp: Int, w: Int, h: Int,
-                 y: ByteBuffer, uv: ByteBuffer?, half: ByteArray): Boolean =
-            nativeTake(sy, ys, su, sv, cs, cp, w, h, y, uv, half)
+                 y: ByteBuffer, uv: ByteBuffer?, half: ByteArray, halfColor: Chroma?): Boolean =
+            nativeTake(sy, ys, su, sv, cs, cp, w, h, y, uv, half, halfColor?.u, halfColor?.v)
 
         @JvmStatic private external fun nativeNew(): Long
         @JvmStatic private external fun nativeFree(handle: Long)
@@ -64,6 +65,6 @@ internal class FusionHd : AutoCloseable {
             dy: Float, left: Float, top: Float, side: Float, out: IntArray): Boolean
         @JvmStatic private external fun nativeTake(
             sy: ByteBuffer, ys: Int, su: ByteBuffer, sv: ByteBuffer, cs: Int, cp: Int, w: Int, h: Int,
-            y: ByteBuffer, uv: ByteBuffer?, half: ByteArray): Boolean
+            y: ByteBuffer, uv: ByteBuffer?, half: ByteArray, hu: ByteArray?, hv: ByteArray?): Boolean
     }
 }

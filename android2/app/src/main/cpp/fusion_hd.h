@@ -366,9 +366,10 @@ void wide(Session& s, const Luma& l, const Px* th, int tw, int tH, const uint8_t
 
 /** The visible frame as the camera hands it over (YUV_420_888: rows of [ys] bytes, chroma with
  *  strides [cs] / [cp]) → [y] w×h and, unless null, [uv] w×(h/2) as U V pairs, tightly packed;
- *  [half]: (w/2)×(h/2) means of [y], what everything but the display works on. */
+ *  [half]: (w/2)×(h/2) means of [y], what everything but the display works on, and unless
+ *  null its colour ([hu], [hv]: (w/4)×(h/4) means of [uv]). */
 inline void take(const uint8_t* sy, int ys, const uint8_t* su, const uint8_t* sv, int cs, int cp, int w, int h,
-                 uint8_t* y, uint8_t* uv, uint8_t* half) {
+                 uint8_t* y, uint8_t* uv, uint8_t* half, uint8_t* hu = nullptr, uint8_t* hv = nullptr) {
     const int hw = w / 2, hh = h / 2;
     for (int r = 0; r < hh; r++) {
         uint8_t* __restrict a = y + (size_t)2 * r * w;
@@ -382,6 +383,15 @@ inline void take(const uint8_t* sy, int ys, const uint8_t* su, const uint8_t* sv
         const uint8_t* u = su + (size_t)r * cs; const uint8_t* v = sv + (size_t)r * cs;
         if (cp == 2 && v == u + 1) std::memcpy(c, u, (size_t)2 * hw - 1), c[2 * hw - 1] = v[2 * (hw - 1)];
         else for (int x = 0; x < hw; x++) { c[2 * x] = u[(size_t)x * cp]; c[2 * x + 1] = v[(size_t)x * cp]; }
+        if (!hu || !(r & 1)) continue;
+        const int qw = w / 4;
+        const uint8_t* __restrict e = c - w;                // the chroma row above
+        uint8_t* __restrict pu = hu + (size_t)(r / 2) * qw;
+        uint8_t* __restrict pv = hv + (size_t)(r / 2) * qw;
+        for (int x = 0; x < qw; x++) {
+            pu[x] = (uint8_t)((e[4 * x] + e[4 * x + 2] + c[4 * x] + c[4 * x + 2] + 2) >> 2);
+            pv[x] = (uint8_t)((e[4 * x + 1] + e[4 * x + 3] + c[4 * x + 1] + c[4 * x + 3] + 2) >> 2);
+        }
     }
 }
 

@@ -244,13 +244,13 @@ static void fusion() {
 
 static void cameraFrame() {
     const int fw = 32, fh = 16, stride = 40;
-    std::vector<uint8_t> y(stride * fh), y2(fw * fh), uv2(fw * fh / 2), half(fw / 2 * (fh / 2));
+    std::vector<uint8_t> y(stride * fh), y2(fw * fh), uv2(fw * fh / 2), half(fw / 2 * (fh / 2)), hu(fw / 4 * (fh / 4)), hv(hu);
     for (int r = 0; r < fh; r++) for (int x = 0; x < fw; x++) y[r * stride + x] = (uint8_t)(r * 7 + x);
     for (int cp : {1, 2}) {                     // planar, and the U V pairs most phones give
         const int cs = 40; std::vector<uint8_t> c(cs * fh + 1);
         uint8_t* u = c.data(); uint8_t* v = cp == 2 ? c.data() + 1 : c.data() + cs * fh / 2;
         for (int r = 0; r < fh / 2; r++) for (int x = 0; x < fw / 2; x++) { u[r * cs + x * cp] = (uint8_t)(100 + r + x); v[r * cs + x * cp] = (uint8_t)(200 - r - x); }
-        fusionhd::take(y.data(), stride, u, v, cs, cp, fw, fh, y2.data(), uv2.data(), half.data());
+        fusionhd::take(y.data(), stride, u, v, cs, cp, fw, fh, y2.data(), uv2.data(), half.data(), hu.data(), hv.data());
         int bad = 0;
         for (int r = 0; r < fh; r++) for (int x = 0; x < fw; x++) bad += y2[r * fw + x] != (uint8_t)(r * 7 + x);
         for (int r = 0; r < fh / 2; r++) for (int x = 0; x < fw / 2; x++) {
@@ -258,6 +258,9 @@ static void cameraFrame() {
             const int m = y[2 * r * stride + 2 * x] + y[2 * r * stride + 2 * x + 1] + y[(2 * r + 1) * stride + 2 * x] + y[(2 * r + 1) * stride + 2 * x + 1];
             bad += half[r * fw / 2 + x] != (m + 2) / 4;
         }
+        // the half-size frame's colour: the mean of 2×2, here the corner's value + 1 and − 1
+        for (int r = 0; r < fh / 4; r++) for (int x = 0; x < fw / 4; x++)
+            bad += hu[r * fw / 4 + x] != 100 + 2 * r + 2 * x + 1 || hv[r * fw / 4 + x] != 200 - 2 * r - 2 * x - 1;
         CHECK(bad == 0, "camera frame, chroma step %d: %d bytes wrong", cp, bad);
     }
 }

@@ -232,6 +232,7 @@ internal fun ViewerViewModel.fuse(img: ArgbImage, gate: FloatArray?, gw: Int, gh
     // one taken when the thermal frame was, not the newest: a tenth of a second apart is what
     // slides the two against each other while the phone moves
     val fr = gd?.fr ?: rgbCamera.nearest(t0 - wideAiLagMs * 1_000_000L) ?: rgbCamera.latest() ?: return null
+    rgbCamera.drawing(fr.id)
     val invZ = gd?.invZ ?: currentInvZ()
     // AI 對齊: the image distance is already in invZ; add the off-line offset
     val baseReg = gd?.reg ?: registration(invZ)
