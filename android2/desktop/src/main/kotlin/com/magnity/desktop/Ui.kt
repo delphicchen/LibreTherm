@@ -131,6 +131,12 @@ fun App(p: Player, onOpen: () -> Unit, onRecordDir: () -> Unit) {
                     val showing = p.file != null || p.live != null
                     Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
                         if (showing) Picture(p) else Start(p, onOpen)
+                        // a camera that shows nothing (yet), or nothing useful, says so on its black picture
+                        (p.liveWarning ?: S.waitingPicture.takeIf { p.live != null && p.shown == null })?.let {
+                            Text(it, Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 520.dp)
+                                .background(Color(0xCC1C1C22), RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
+                                 fontSize = 14.sp, color = if (p.liveWarning != null) HOT else FG)
+                        }
                     }
                     if (p.shown != null && showing) ReadoutBar(p)
                     if (p.charts && p.shown != null && !p.fullscreen) Charts(p)

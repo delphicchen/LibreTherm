@@ -23,7 +23,7 @@ object RawFrames {
     fun modes(all: List<UvcRaw.Format>): List<UvcRaw.Format> = all.filter { it.fourcc !in COMPRESSED }.distinct()
         .sortedWith(compareBy({ CameraKind.of(it) == CameraKind.GENERIC }, { it.w * it.h })).take(MODES)
 
-    private class Mode(val format: UvcRaw.Format, val frames: List<ByteArray>, val fps: Float, val note: String?)
+    private class Mode(val format: UvcRaw.Format, val frames: List<ByteArray>, val read: Int, val fps: Float, val note: String?)
 
     fun save(dev: UvcRaw.Device, dir: File): File {
         dir.mkdirs()
@@ -43,8 +43,8 @@ object RawFrames {
         }
     }
 
-    /** One format on a thread of its own: on Windows a read has no timeout, so a camera that
-     *  sends nothing is left waiting there and the next format is tried. */
+    /** One format on a thread of its own, so that a camera whose driver hangs is left there and
+     *  the next format is tried. */
     private fun read(f: UvcRaw.Format, open: (UvcRaw.Format) -> UvcRaw.Reader, warmMs: Long, gapMs: Long, limitMs: Long): Mode {
         val kept = ArrayList<ByteArray>()
         var n = 0; var t0 = 0L; var t1 = 0L; var note: String? = null
@@ -69,9 +69,13 @@ object RawFrames {
             } catch (e: Throwable) { synchronized(kept) { note = e.message ?: e.javaClass.simpleName } }
         }
         t.join(limitMs)
+        if (t.isAlive) {
+            late.set(true)
+            t.join(1500)                                    // its last read ends and the camera is closed, for the next format
+            synchronized(kept) { if (note == null) note = "stopped after $limitMs ms" }
+        }
         return synchronized(kept) {
-            if (t.isAlive) { late.set(true); note = "stopped after $limitMs ms" }
-            Mode(f, kept.toList(), if (n > 1) (n - 1) * 1e9f / (t1 - t0) else 0f, note)
+            Mode(f, kept.toList(), n, if (n > 1) (n - 1) * 1e9f / (t1 - t0) else 0f, note)
         }
     }
 
@@ -81,10 +85,10 @@ object RawFrames {
     private fun info(dev: UvcRaw.Device, got: List<Mode>) = buildString {
         appendLine("LibreTherm Desktop ${System.getProperty("jpackage.app-version") ?: "?"}, ${System.getProperty("os.name")} ${System.getProperty("os.version")}")
         appendLine("Camera: ${dev.name}, USB ${dev.usbId ?: "?"}")
-        appendLine("Formats: ${dev.formats.joinToString()}")
+        appendLine("Formats: ${dev.formats.joinToString()}${dev.problem?.let { " ($it)" } ?: ""}")
         for (m in got) {
             appendLine()
-            appendLine("${m.format}: ${m.frames.size} frames kept, %.1f fps, ${m.frames.firstOrNull()?.size ?: 0} bytes each${m.note?.let { " ($it)" } ?: ""}".format(m.fps))
+            appendLine("${m.format}: ${m.frames.size} frames kept of ${m.read} read, %.1f fps, ${m.frames.firstOrNull()?.size ?: 0} bytes each${m.note?.let { " ($it)" } ?: ""}".format(m.fps))
             val b = m.frames.lastOrNull() ?: continue
             appendLine("rows        u16 min    mean     max   low byte  high byte (means)")
             val stride = m.format.w * 2

@@ -11,6 +11,8 @@ interface LiveSource : AutoCloseable {
     /** The next frame's temperatures, °C, row-major; null on a timeout. Throws when gone. */
     fun next(timeoutMs: Int): FloatArray?
     fun diag(): String = ""
+    /** Something about its frames the user should know, shown over the picture; null: nothing. */
+    val warning: String? get() = null
     /** The emissivity its temperatures assume (Emissivity converts them to the user's): the
      *  module's or SDK's own setting; the factory reading, 1.0, where nothing else is known. */
     val baseEmissivity: Float get() = 1f
@@ -42,11 +44,14 @@ enum class CameraKind(val title: String, val fmt: UvcRaw.Format?, val w: Int, va
     X3("Thermal Master X3", UvcRaw.Format("YUYV", 384, 578), 384, 288),
     GENERIC("", null, 0, 0);
 
+    /** Where the temperature rows begin, bytes: after the picture and, on AC020, 2 info rows. */
+    val tempsAt: Int get() = if (this == TINY1) w * h * 2 else w * (h + 2) * 2
+
     /** Temperatures from one frame's bytes into [out] (w × h). */
     fun decode(b: ByteArray, n: Int, w: Int, h: Int, out: FloatArray): Boolean = when (this) {
-        TINY1 -> u16Kelvin(b, n, 256 * 192 * 2, out, auto = true)
-        TINY2C -> u16Kelvin(b, n, 256 * 192 * 2 + 256 * 2 * 2, out, auto = false)
-        X3 -> u16Kelvin(b, n, 384 * 288 * 2 + 384 * 2 * 2, out, auto = true)
+        TINY1 -> u16Kelvin(b, n, tempsAt, out, auto = true)
+        TINY2C -> u16Kelvin(b, n, tempsAt, out, auto = false)
+        X3 -> u16Kelvin(b, n, tempsAt, out, auto = true)
         GENERIC -> {
             if (n < w * h * 2) false
             else { for (i in 0 until w * h) out[i] = (b[i * 2].toInt() and 0xff) / 8f + 10f; true }
@@ -76,44 +81,79 @@ enum class CameraKind(val title: String, val fmt: UvcRaw.Format?, val w: Int, va
 }
 
 /** A thermal camera on UVC (or any camera, for [CameraKind.GENERIC]). */
-class UvcSource(val dev: UvcRaw.Device, private val fmt: UvcRaw.Format) : LiveSource {
+class UvcSource(val dev: UvcRaw.Device, private val fmt: UvcRaw.Format,
+                open: () -> UvcRaw.Reader = { UvcRaw.open(dev.id, fmt) }, private val startMs: Long = 8000) : LiveSource {
     val kind = CameraKind.of(fmt)
     override val width = if (kind == CameraKind.GENERIC) fmt.w else kind.w
     override val height = if (kind == CameraKind.GENERIC) fmt.h else kind.h
     override val label = (kind.title.ifEmpty { null } ?: dev.name) + " · $fmt"
-    private val stream = UvcRaw.open(dev.id, fmt)
+    private val stream = open()
+    private val opened = System.nanoTime()
     private val buf = ByteArray(fmt.w * fmt.h * 2 + 4096)
     private var frames = 0L
     private var short = 0L
     private var lastLen = 0
+    private var raws = ""
+    /** Frames in a row whose temperatures are all one value: the camera leaves those rows empty. */
+    private var flat = 0
+    @Volatile override var warning: String? = null; private set
 
     override fun next(timeoutMs: Int): FloatArray? {
-        val n = stream.read(buf, timeoutMs)
-        if (n == 0) return null
-        lastLen = n
-        val out = FloatArray(width * height)
-        if (!kind.decode(buf, n, width, height, out)) { short++; return null }
-        frames++
-        return out
+        val n = try { stream.read(buf, timeoutMs) }
+                catch (e: java.io.IOException) { throw java.io.IOException("${e.message} · ${S.afterFrames(frames)}") }
+        if (n > 0) {
+            lastLen = n
+            val out = FloatArray(width * height)
+            if (kind.decode(buf, n, width, height, out)) {
+                frames++
+                if (kind != CameraKind.GENERIC) look(out)
+                return out
+            }
+            short++
+        }
+        // nothing to show since it was opened: say so, instead of a black picture for ever
+        if (frames == 0L && System.nanoTime() - opened > startMs * 1_000_000)
+            throw java.io.IOException(if (short > 0) S.wrongFrames(lastLen, fmt.w * fmt.h * 2) else S.noFrames(startMs / 1000))
+        return null
     }
 
-    override fun diag() = "${dev.name} · $fmt · $frames frames · $short short · last $lastLen B"
+    /** The raw values now and then, for the info card, and whether the temperature rows are empty. */
+    private fun look(t: FloatArray) {
+        if (t.all { it == t[0] }) flat++ else { flat = 0; warning = null }
+        if (flat < 25 && frames % 25 != 1L) return
+        fun raw(from: Int): Pair<Int, Int> {
+            var lo = 65535; var hi = 0
+            for (i in from until from + width * height * 2 step 2) {
+                val v = (buf[i].toInt() and 0xff) or ((buf[i + 1].toInt() and 0xff) shl 8)
+                if (v < lo) lo = v; if (v > hi) hi = v
+            }
+            return lo to hi
+        }
+        val temps = raw(kind.tempsAt); val pic = raw(0)
+        raws = " · u16 ${temps.first}…${temps.second}, picture ${pic.first}…${pic.second}"
+        if (flat >= 25) warning = S.flatFrames(temps.first)
+    }
+
+    override fun diag() = "${dev.name} · $fmt · $frames frames · $short short · last $lastLen B$raws"
     override fun close() = stream.close()
 
     companion object {
         /** Every camera with the format to open it in ([CameraKind.pick]), the thermal ones first. */
-        fun candidates(): List<Pair<UvcRaw.Device, UvcRaw.Format>> = UvcRaw.list().mapNotNull { d ->
+        fun candidates(all: List<UvcRaw.Device> = UvcRaw.list()): List<Pair<UvcRaw.Device, UvcRaw.Format>> = all.mapNotNull { d ->
             CameraKind.pick(d.formats)?.let { d to it }
         }.sortedBy { (_, f) -> if (CameraKind.of(f) == CameraKind.GENERIC) 1 else 0 }
 
-        fun choices(): List<CameraChoice> = candidates().map { (d, f) ->
+        /** The camera list's entries; a camera that would not say its formats is there too, with why. */
+        fun choices(all: List<UvcRaw.Device> = UvcRaw.list()): List<CameraChoice> = candidates(all).map { (d, f) ->
             val kind = CameraKind.of(f)
             CameraChoice(kind.title.ifEmpty { d.name },
                          when (kind) {
                              CameraKind.GENERIC -> "$f — ${S.otherCamera}"
                              CameraKind.X3 -> "${d.name} · $f — ${S.cameraInTesting}"
                              else -> "${d.name} · $f"
-                         }, uvc = d) { UvcSource(d, f) }
+                         } + (d.problem?.let { " · " + S.cameraNoAnswer(it) } ?: ""), uvc = d) { UvcSource(d, f) }
+        } + all.filter { it.formats.isEmpty() && it.problem != null }.map { d ->
+            CameraChoice(d.name, S.cameraNoAnswer(d.problem!!)) { throw java.io.IOException(S.cameraNoAnswer(d.problem)) }
         }
     }
 }

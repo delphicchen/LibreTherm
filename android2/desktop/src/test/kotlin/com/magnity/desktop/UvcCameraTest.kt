@@ -50,6 +50,54 @@ class UvcCameraTest {
         override fun close() { closed = true }
     }
 
+    private val x3Dev = UvcRaw.Device("x", "Camera", x3)
+    private fun source(r: UvcRaw.Reader, startMs: Long = 8000) = UvcSource(x3Dev, Format("YUYV", 384, 578), { r }, startMs)
+    private fun failure(s: UvcSource): String { while (true) try { s.next(50) } catch (e: java.io.IOException) { return e.message!! } }
+
+    /** Issue #99: a black picture must come with its reason. */
+    @Test fun saysWhyThereIsNoPicture() {
+        val silent = object : UvcRaw.Reader {
+            override fun read(buf: ByteArray, timeoutMs: Int): Int { Thread.sleep(timeoutMs.toLong()); return 0 }
+            override fun close() {}
+        }
+        assertEquals(S.noFrames(1), failure(source(silent, 1000)))
+        assertEquals(S.wrongFrames(384 * 290 * 2, 384 * 578 * 2), failure(source(Fake(384 * 290 * 2, 100), 300)))
+        // unplugged after 3 frames
+        val gone = object : UvcRaw.Reader {
+            val f = Fake(384 * 578 * 2, 200); var k = 0
+            override fun read(buf: ByteArray, timeoutMs: Int) = if (k++ < 3) f.read(buf, timeoutMs) else throw java.io.IOException("ReadSample 0xC00D3EA2")
+            override fun close() {}
+        }
+        assertEquals("ReadSample 0xC00D3EA2 · " + S.afterFrames(3), failure(source(gone)))
+    }
+
+    @Test fun saysWhenTheTemperatureRowsAreEmpty() {
+        val empty = frame(384, 288, 64) { -273.15f }
+        val real = frame(384, 288, 64) { i -> 20f + i % 384 * 0.05f }
+        var now = empty
+        val s = source(object : UvcRaw.Reader {
+            override fun read(buf: ByteArray, timeoutMs: Int): Int { now.copyInto(buf); return now.size }
+            override fun close() {}
+        })
+        repeat(24) { s.next(50) }
+        assertEquals(null, s.warning)
+        s.next(50)
+        assertEquals(S.flatFrames(0), s.warning)
+        assertTrue("u16 0…0, picture 32639…32639" in s.diag(), s.diag())
+        now = real; s.next(50)
+        assertEquals(null, s.warning)
+    }
+
+    @Test fun listsACameraThatDoesNotAnswer() {
+        val dead = UvcRaw.Device("y", "Camera", emptyList(), "opening it 0x8007001F")
+        val stale = UvcRaw.Device("z", "Camera", x3, "opening it 0x8007001F")
+        val l = UvcSource.choices(listOf(dead, x3Dev, stale))
+        assertEquals(listOf("Thermal Master X3", "Thermal Master X3", "Camera"), l.map { it.title })
+        assertFalse("0x8007001F" in l[0].detail); assertTrue("0x8007001F" in l[1].detail); assertTrue("0x8007001F" in l[2].detail)
+        assertEquals(null, l[2].uvc)
+        assertEquals(S.cameraNoAnswer(dead.problem!!), runCatching { l[2].open() }.exceptionOrNull()?.message)
+    }
+
     @Test fun savesRawFramesOfEveryFormat() {
         val f = File.createTempFile("raw", ".zip").apply { deleteOnExit() }
         val dev = UvcRaw.Device("\\\\?\\usb#vid_3474&pid_0020&mi_00#7&SERIAL#{x}", "Camera",
@@ -67,7 +115,7 @@ class UvcCameraTest {
             assertEquals(384L * 578 * 2, z.getEntry("384x578_YUYV_0.raw").size)
             val info = z.getInputStream(z.getEntry("info.txt")).reader().readText()
             println(info)
-            assertTrue("USB 3474:0020" in info && "YUYV 384x290: 0 frames kept" in info && "stopped after" in info && "(busy)" in info)
+            assertTrue("USB 3474:0020" in info && "YUYV 384x290: 0 frames kept of 0 read" in info && "stopped after" in info && "(busy)" in info)
             assertFalse("SERIAL" in info, "the device path must stay out")
         }
     }

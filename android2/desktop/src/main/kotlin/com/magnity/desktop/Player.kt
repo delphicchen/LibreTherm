@@ -98,6 +98,8 @@ class Player(private val scope: CoroutineScope) {
     var live by mutableStateOf<LiveSource?>(null); private set
     var liveFps by mutableFloatStateOf(0f); private set
     var liveInfo by mutableStateOf(""); private set
+    /** [LiveSource.warning] of the camera shown. */
+    var liveWarning by mutableStateOf<String?>(null); private set
     /** The recording being written, and its frames so far. */
     var recFile by mutableStateOf<File?>(null); private set
     var recFrames by mutableIntStateOf(0); private set
@@ -572,8 +574,8 @@ class Player(private val scope: CoroutineScope) {
                 }
                 val now = System.nanoTime()
                 if (now - t0 >= 1_000_000_000L) {
-                    val fps = count * 1e9f / (now - t0); val d = src.diag()
-                    scope.launch { liveFps = fps; liveInfo = d }
+                    val fps = count * 1e9f / (now - t0); val d = src.diag(); val w = src.warning
+                    scope.launch { if (live === src) { liveFps = fps; liveInfo = d; liveWarning = w } }
                     count = 0; t0 = now
                 }
             }
@@ -589,7 +591,7 @@ class Player(private val scope: CoroutineScope) {
         val src = live ?: return
         live = null                                  // the camera thread sees it and closes the camera
         liveThread = null
-        liveFps = 0f; liveInfo = ""
+        liveFps = 0f; liveInfo = ""; liveWarning = null
         flatCapture = null; flatCapturing = false; flatField = null; flatNow = null; flatNote = null
         if (file == null) { shown = null; image = null }
         liveFrames.value = null; history = null

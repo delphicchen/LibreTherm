@@ -16,13 +16,14 @@ struct UvcDevice {
     std::string id;           // /dev/videoN, or the Windows symbolic link
     std::string name;
     std::vector<UvcFormat> formats;
+    std::string problem;      // why it could not be asked for its formats; empty: it could
 };
 
 std::vector<UvcDevice> uvc_list();
 /** Null on failure, the reason in err. */
 void* uvc_open(const std::string& id, int w, int h, uint32_t fourcc, std::string& err);
-/** Bytes of one frame copied into dst (at most cap), 0 on timeout, −1 on error. */
-int uvc_read(void* h, uint8_t* dst, int cap, int timeout_ms);
+/** Bytes of one frame copied into dst (at most cap), 0 on timeout, −1 on error (why: err). */
+int uvc_read(void* h, uint8_t* dst, int cap, int timeout_ms, std::string& err);
 void uvc_close(void* h);
 
 inline uint32_t uvc_fourcc(const char* s) {
