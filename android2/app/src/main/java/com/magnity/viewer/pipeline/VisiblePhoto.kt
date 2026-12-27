@@ -18,9 +18,9 @@ object VisiblePhoto {
         val uh = if (turned) w else h
         val out = IntArray(uw * uh)
         for (uy in 0 until uh) {
-            val row = Fusion.rowPart(uy, rotation, w, h)
+            val row = FusionTurn.rowPart(uy, rotation, w, h)
             for (ux in 0 until uw) {
-                val i = row + Fusion.colPart(ux, rotation, w, h)
+                val i = row + FusionTurn.colPart(ux, rotation, w, h)
                 val l = y[i].toInt() and 0xFF
                 out[uy * uw + ux] = if (c == null) argb(l, l, l) else {
                     val k = i / w / 2 * c.rowStride + i % w / 2 * c.pixelStride

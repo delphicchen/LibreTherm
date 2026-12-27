@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
 import com.magnity.viewer.R
 import com.magnity.viewer.pipeline.Fusion
+import com.magnity.viewer.pipeline.FusionTurn
 import com.magnity.viewer.pipeline.NcnnAlignNet
 import com.magnity.viewer.pipeline.LiteRtAlign
 import com.magnity.viewer.pipeline.NpuIo
@@ -166,8 +167,8 @@ internal fun ViewerViewModel.alignRender(p: Prepared) {
     val tYs = axisParts(NcnnAlignNet.T_H) { if (tr) tCol(it) else tRow(it) }
     NpuIo.boxField(p.shown, p.lo, range, tXs, tYs, NcnnAlignNet.T_W, NcnnAlignNet.T_H, j.t)
     // upright (ux, uy) → sensor index: rowPart(uy) + colPart(ux), as uprightLuma
-    fun vCol(f: Float) = Fusion.colPart((cropL + f * cropW).toInt().coerceIn(0, uw - 1), rot, lw, lh)
-    fun vRow(f: Float) = Fusion.rowPart((cropT + f * cropH).toInt().coerceIn(0, uh - 1), rot, lw, lh)
+    fun vCol(f: Float) = FusionTurn.colPart((cropL + f * cropW).toInt().coerceIn(0, uw - 1), rot, lw, lh)
+    fun vRow(f: Float) = FusionTurn.rowPart((cropT + f * cropH).toInt().coerceIn(0, uh - 1), rot, lw, lh)
     val vXs = axisParts(vw) { if (tr) vRow(it) else vCol(it) }
     val vYs = axisParts(vh) { if (tr) vCol(it) else vRow(it) }
     NpuIo.boxLuma(fr.data, vXs, vYs, vw, vh, j.visible)

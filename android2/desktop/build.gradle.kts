@@ -52,6 +52,8 @@ kotlin {
             "com/magnity/viewer/pipeline/Measure.kt",
             "com/magnity/viewer/pipeline/ModelPack.kt",      // the Snapdragon model packs
             "com/magnity/viewer/pipeline/NpuCanvas.kt",      // which NPU model a frame shape runs on
+            "com/magnity/viewer/pipeline/VisiblePhoto.kt",   // the photo saved with a fused one
+            "com/magnity/viewer/pipeline/FusionTurn.kt",
         )
     }
 }
