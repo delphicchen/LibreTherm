@@ -56,6 +56,8 @@
     <string name="waiting_location">等待定位…</string>
     <string name="save_thermal">拍照／录像时一并保存温度数据</string>
     <string name="save_thermal_hint">拍照与录影另存 *.mgt（每帧约 %1$.0f kB）</string>
+    <string name="fusion_photos">融合时一次存三张照片</string>
+    <string name="fusion_photos_hint">开启可见光融合时，拍照会同时保存可见光、红外、融合各一张</string>
     <string name="open_capture">打开温度文件…</string>
     <string name="fusion_needs_camera">可见光融合需要相机权限</string>
     <string name="fusion">可见光融合（beta）</string>
@@ -272,6 +274,12 @@
     <string name="n_sr_import_failed">超分模型导入失败：%1$s</string>
     <string name="n_using_builtin">已改用内置超分模型</string>
     <string name="n_snapshot_saved">照片已保存到 Pictures/LibreTherm</string>
+    <string name="n_photos_saved">已保存到 Pictures/LibreTherm：%1$s</string>
+    <string name="n_photos_failed">（未保存：%1$s）</string>
+    <string name="photo_visible">可见光</string>
+    <string name="photo_ir">红外</string>
+    <string name="photo_fusion">融合</string>
+    <string name="list_separator">、</string>
     <string name="n_snapshot_failed">拍照失败</string>
     <string name="n_snapshot_failed_msg">拍照失败：%1$s</string>
     <string name="n_temp_file_failed">（温度文件保存失败）</string>

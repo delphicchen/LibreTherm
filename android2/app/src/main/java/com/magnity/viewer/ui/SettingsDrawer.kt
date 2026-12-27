@@ -305,6 +305,8 @@ private fun StorageSettings(vm: ViewerViewModel, onCloseDrawer: () -> Unit) {
     SettingsSwitch(stringResource(R.string.save_thermal), vm.saveThermalData, { vm.saveThermalData = it },
                    hint = stringResource(R.string.save_thermal_hint,
                                          frameGrid?.let { it.first * it.second * 2 / 1024f } ?: 38f))
+    SettingsSwitch(stringResource(R.string.fusion_photos), vm.fusionPhotos, { vm.fusionPhotos = it },
+                   hint = stringResource(R.string.fusion_photos_hint))
     val locationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted ->

@@ -20,6 +20,7 @@ import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -27,6 +28,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import com.magnity.viewer.pipeline.Chroma
+import java.nio.ByteBuffer
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
@@ -73,9 +76,9 @@ class RgbCamera(private val context: Context) {
 
     /** One luma frame in sensor orientation. `id` increments per frame (cache key); [tNs]
      *  is when the sensor took it, on the System.nanoTime() clock (its arrival when the
-     *  image's own timestamp is unusable). */
+     *  image's own timestamp is unusable); [color] is there with [keepColor]. */
     class LumaFrame(val data: ByteArray, val width: Int, val height: Int, val id: Long,
-                    val tNs: Long = System.nanoTime())
+                    val tNs: Long = System.nanoTime(), val color: Chroma? = null)
 
     private class FusionLifecycle : LifecycleOwner {
         val registry = LifecycleRegistry(this)
@@ -91,6 +94,20 @@ class RgbCamera(private val context: Context) {
     @Volatile var running = false; private set
 
     fun latest(): LumaFrame? = latestFrame
+
+    /** Keep each frame's colour too: only the visible photo saved with a fused one needs it. */
+    @Volatile var keepColor = false
+
+    /** The frame's colour planes, or null when they are not laid out as YUV_420_888's. */
+    private fun chroma(proxy: ImageProxy): Chroma? {
+        val u = proxy.planes.getOrNull(1) ?: return null
+        val v = proxy.planes.getOrNull(2) ?: return null
+        val last = (proxy.height / 2 - 1) * u.rowStride + (proxy.width / 2 - 1) * u.pixelStride
+        if (u.rowStride != v.rowStride || u.pixelStride != v.pixelStride ||
+            u.buffer.remaining() <= last || v.buffer.remaining() <= last) return null
+        fun bytes(b: ByteBuffer) = ByteArray(last + 1).also { b.get(it) }
+        return Chroma(bytes(u.buffer), bytes(v.buffer), u.rowStride, u.pixelStride)
+    }
 
     private val recent = ArrayDeque<LumaFrame>()
 
@@ -234,7 +251,8 @@ class RgbCamera(private val context: Context) {
                             }
                         }
                         val fr = LumaFrame(out, w, h, frameId.incrementAndGet(),
-                                           captureNs(proxy.imageInfo.timestamp))
+                                           captureNs(proxy.imageInfo.timestamp),
+                                           if (keepColor) chroma(proxy) else null)
                         latestFrame = fr
                         synchronized(recent) {
                             recent.addLast(fr)

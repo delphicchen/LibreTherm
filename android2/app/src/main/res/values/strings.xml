@@ -55,6 +55,8 @@
     <string name="waiting_location">waiting for location fix…</string>
     <string name="save_thermal">Save temperature data with captures</string>
     <string name="save_thermal_hint">Snap/Rec also save *.mgt with per-pixel °C (~%1$.0f kB/frame).</string>
+    <string name="fusion_photos">Fusion: save three photos</string>
+    <string name="fusion_photos_hint">With visible-light fusion on, Snap saves the visible, the infrared and the fused picture.</string>
     <string name="open_capture">Open temperature capture…</string>
     <string name="fusion_needs_camera">Visible fusion needs camera permission</string>
     <string name="fusion">Visible fusion (beta)</string>
@@ -271,6 +273,12 @@
     <string name="n_sr_import_failed">SR model import failed: %1$s</string>
     <string name="n_using_builtin">Using the built-in SR model</string>
     <string name="n_snapshot_saved">Snapshot saved to Pictures/LibreTherm</string>
+    <string name="n_photos_saved">Saved to Pictures/LibreTherm: %1$s</string>
+    <string name="n_photos_failed">— not saved: %1$s</string>
+    <string name="photo_visible">visible</string>
+    <string name="photo_ir">infrared</string>
+    <string name="photo_fusion">fused</string>
+    <string name="list_separator">", "</string>
     <string name="n_snapshot_failed">Snapshot failed</string>
     <string name="n_snapshot_failed_msg">Snapshot failed: %1$s</string>
     <string name="n_temp_file_failed">(temperature file failed)</string>

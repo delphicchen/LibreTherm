@@ -54,6 +54,8 @@
     <string name="waiting_location">等待定位…</string>
     <string name="save_thermal">拍照／錄影時一併儲存溫度資料</string>
     <string name="save_thermal_hint">拍照與錄影另存 *.mgt（每幀約 %1$.0f kB）</string>
+    <string name="fusion_photos">融合時一次存三張照片</string>
+    <string name="fusion_photos_hint">開啟可見光融合時，拍照會同時存下可見光、紅外、融合各一張</string>
     <string name="open_capture">開啟溫度檔…</string>
     <string name="fusion_needs_camera">可見光融合需要相機權限</string>
     <string name="fusion">可見光融合（beta）</string>
@@ -270,6 +272,12 @@
     <string name="n_sr_import_failed">SR 模型匯入失敗：%1$s</string>
     <string name="n_using_builtin">已改用內建 SR 模型</string>
     <string name="n_snapshot_saved">照片已存到 Pictures/LibreTherm</string>
+    <string name="n_photos_saved">已存到 Pictures/LibreTherm：%1$s</string>
+    <string name="n_photos_failed">（未存成：%1$s）</string>
+    <string name="photo_visible">可見光</string>
+    <string name="photo_ir">紅外</string>
+    <string name="photo_fusion">融合</string>
+    <string name="list_separator">、</string>
     <string name="n_snapshot_failed">拍照失敗</string>
     <string name="n_snapshot_failed_msg">拍照失敗：%1$s</string>
     <string name="n_temp_file_failed">（溫度檔儲存失敗）</string>

@@ -199,13 +199,15 @@ object FrameComposer {
 }
 
 object MediaSaver {
-    private fun stamp() = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+    internal fun stamp(): String = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
 
     /**
      * Save [bmp] as PNG. With a [location] the PNG gets EXIF GPS tags; the image is still
-     * saved untagged if tagging fails. Returns the Uri and whether the tag made it in.
+     * saved untagged if tagging fails. [name] follows "LibreTherm_" in the file's name.
+     * Returns the Uri and whether the tag made it in.
      */
-    fun savePng(ctx: Context, bmp: Bitmap, location: Location? = null): Pair<Uri, Boolean>? {
+    fun savePng(ctx: Context, bmp: Bitmap, location: Location? = null,
+                name: String = stamp()): Pair<Uri, Boolean>? {
         // Tag a temp file first: EXIF rewriting needs a seekable file, which a MediaStore
         // output stream is not.
         val tmp = File.createTempFile("snap", ".png", ctx.cacheDir)
@@ -217,7 +219,7 @@ object MediaSaver {
 
             val cr = ctx.contentResolver
             val v = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, "LibreTherm_${stamp()}.png")
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "LibreTherm_$name.png")
                 put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
                 put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/LibreTherm")
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
