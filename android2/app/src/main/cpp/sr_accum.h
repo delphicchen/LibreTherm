@@ -13,7 +13,7 @@
 //   3. Where the sensor-size difference between the two is more than noise — something moved by
 //      itself, warmed up, or the shutter closed — the model is dropped and starts again there.
 //
-// No estimate (a flat scene, a shift over 16 px), or the two differ everywhere: the picture
+// No estimate (a flat scene, a jump of over 16 px that no steady pan announced), or the two differ everywhere: the picture
 // passes as it is and the model starts again. Rows can be spread over threads ([Par], as v8align::alignBurst).
 // Measured with sr_train/scripts/hd_eval.py, on bursts with truth and on recordings.
 #pragma once
@@ -44,6 +44,7 @@ struct Params {
     float detail = 1.0f;       // share of it added back, 0 = off
     float still = 0.1f;        // none of it while the camera wandered less than this many sensor
     float moved = 0.4f;        // pixels, all of it from here on: see [detail]
+    bool fast = true;          // a pan's last step tells where to look for the next one
     bool map = true;           // registered with turn, zoom and tilt (sr_motion.h), not the shift alone
 };
 constexpr float SIGMA_MIN = 0.0015f;
@@ -61,6 +62,7 @@ struct State {
     float noise = 0;                       // usual spread of the difference, field units; 0 = not known
     srmotion::Motion m;                    // how the last frame had moved
     float kept = 0;                        // … and its share kept (diagnostics)
+    float pan[2] = {};                     // the last shift found, also of a frame that started again
     float at[2] = {}, var[2] = {};         // where the camera points, from its mean over [keepRes]'s frames; the spread
     float wander = 0;                      // 0 = held dead still … 1 = the fixed pattern averages away
     void reset() { have = false; }
@@ -232,7 +234,11 @@ bool accumulate(State& s, float* pic, const float* field, const float* calm, int
     for (float& v : s.small) v = std::min(std::max((v - lo) * inv, 0.f), 1.f);
     s.m = {};
     if (!v8align::setCurrent(field, w, h, s.v8) ||
-        !v8align::estimateAgainst(s.small.data(), s.v8, s.hb, s.m.dx, s.m.dy)) return start();
+        !v8align::estimateAgainst(s.small.data(), s.v8, s.hb, s.m.dx, s.m.dy, P.fast ? s.pan : nullptr)) {
+        s.pan[0] = s.pan[1] = 0;
+        return start();
+    }
+    s.pan[0] = s.m.dx; s.pan[1] = s.m.dy;
     if (P.map) srmotion::refine(s.v8, s.small.data(), s.hb, s.m, parts, par);
 
     // the model on the new frame's place, and its sensor-size mean against the new field

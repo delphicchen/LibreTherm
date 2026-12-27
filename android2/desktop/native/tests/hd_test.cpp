@@ -29,16 +29,32 @@ static float scene(float x, float y) {
     const float blocks = ((int)std::floor(x / 17.f) + (int)std::floor(y / 13.f)) & 1 ? 0.10f : 0.f;
     return 0.42f + 0.12f * std::sin(0.21f * x + 0.4f) * std::cos(0.17f * y - 0.3f) + blocks + 0.03f * std::sin(1.3f * x + 0.9f * y);
 }
+/** One that never repeats (the first one does, every 30 pixels or so): smooth random patches. */
+static float patches(float x, float y) {
+    auto at = [](int i, int j) {
+        uint32_t q = (uint32_t)i * 374761393u + (uint32_t)j * 668265263u;
+        q = (q ^ (q >> 13)) * 1274126177u;
+        return (float)((q ^ (q >> 16)) & 0xFFFF) / 65535.f;
+    };
+    float v = 0.2f;
+    for (float size : {23.f, 7.f}) {
+        const float u = x / size, t = y / size, i = std::floor(u), j = std::floor(t);
+        const float a = (u - i) * (u - i) * (3 - 2 * (u - i)), b = (t - j) * (t - j) * (3 - 2 * (t - j));
+        v += (size > 10 ? 0.45f : 0.15f) * ((at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b);
+    }
+    return v;
+}
 struct Frame { Vec truth, net, field; };
 /** The scene moved by (sx, sy), as the network's picture (its own noise) and the sensor's field;
  *  [hot]: something warm at that sensor place; [turn] (radians), [zoom]: about the picture's middle. */
-static Frame shoot(float sx, float sy, std::mt19937& rng, int hot = -1, float turn = 0, float zoom = 1) {
+static Frame shoot(float sx, float sy, std::mt19937& rng, int hot = -1, float turn = 0, float zoom = 1,
+                   float (*what)(float, float) = scene) {
     const float ca = std::cos(turn) / zoom, sa = std::sin(turn) / zoom, mx = 0.5f * w - 0.5f, my = 0.5f * h - 0.5f;
     std::normal_distribution<float> netN(0.f, 0.02f), senN(0.f, 0.012f);
     Frame f{Vec(16 * w * h), Vec(16 * w * h), Vec(w * h, 0.f)};
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
         const float u = (x + 0.5f) / 4 - 0.5f, v = (y + 0.5f) / 4 - 0.5f;
-        float t = scene(mx + ca * (u - mx) - sa * (v - my) + sx, my + sa * (u - mx) + ca * (v - my) + sy);
+        float t = what(mx + ca * (u - mx) - sa * (v - my) + sx, my + sa * (u - mx) + ca * (v - my) + sy);
         if (hot >= 0 && (u - hot) * (u - hot) + (v - 80) * (v - 80) < 64) t = 0.9f;
         f.truth[y * W + x] = t; f.net[y * W + x] = t; f.field[(y / 4) * w + x / 4] += t / 16;
     }
@@ -140,6 +156,28 @@ static void turning() {
         CHECK(wrong == 0 && worst < 1.5e-3, "moved by %.1f %.1f %.3f %.3f %.3f %.3f: %d places wrong, off by %.5f",
               m.dx, m.dy, m.xx, m.xy, m.yx, m.yy, wrong, worst);
     }
+}
+
+/** A pan that gathers speed to more than the plain search reaches (±16 px a frame): the average goes along. */
+static void fastPan() {
+    std::mt19937 rng(17);
+    sraccum::State s, still;
+    sraccum::Params plain; plain.fast = false;
+    const float step[] = {0, 7, 14, 20, 26, 30, 30, 28, 22, -18, -4};
+    float at = 0; double one = 0, avg = 0; int n = 0, lost = 0;
+    for (int k = 0; k < 11; k++) {
+        at += step[k];
+        const Frame f = shoot(at, 0.3f * k, rng, -1, 0, 1, patches);
+        Vec pic = f.net, p2 = f.net;
+        const bool ok = sraccum::accumulate(s, pic.data(), f.field.data(), f.field.data(), w, h, 0.f, 1.f, sraccum::Params(), 4, par);
+        if (!sraccum::accumulate(still, p2.data(), f.field.data(), f.field.data(), w, h, 0.f, 1.f, plain, 4, par) && k > 0) lost++;
+        if (k == 0) continue;
+        CHECK(ok || k >= 9, "pan of %.0f px a frame: started again", step[k]);       // 40 px back in one frame: may start again
+        if (ok) CHECK(std::fabs(s.m.dx - step[k]) < 0.3f && std::fabs(s.m.dy - 0.3f) < 0.3f, "pan of %.0f: %.2f %.2f", step[k], s.m.dx, s.m.dy);
+        if (k >= 4 && k < 9) { one += rms(f.net, f.truth); avg += rms(pic, f.truth); n++; }
+    }
+    CHECK(avg < 0.8 * one, "a fast pan: error %.4f, one frame's %.4f", avg / n, one / n);
+    CHECK(lost >= 3, "without the guess %d frames start again: the test shows nothing", lost);
 }
 
 static void movingObject() {
@@ -266,7 +304,7 @@ static void cameraFrame() {
 }
 
 int main(int argc, char** argv) {
-    averaging(); turning(); movingObject(); finish(); fusion(); cameraFrame();
+    averaging(); turning(); fastPan(); movingObject(); finish(); fusion(); cameraFrame();
     if (argc > 1 && std::string(argv[1]) == "bench") {
         std::mt19937 rng(1); sraccum::State s; double t = 0;
         for (int k = 0; k < 20; k++) {

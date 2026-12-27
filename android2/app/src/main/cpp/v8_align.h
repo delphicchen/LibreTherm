@@ -83,17 +83,19 @@ inline void down2(const float* s, int w, int h, std::vector<float>& d, int& dw, 
     }
 }
 
-/** Whole-pixel shift at the coarsest level: zero-mean SAD over the overlap. [satB]: [b]'s
- *  summed-area table (the vector build takes the overlap's means from them). */
-inline void intSearch(const Level& L, const float* b, const std::vector<double>& satB, float& dx, float& dy) {
+/** Whole-pixel shift at the coarsest level, ±R about ([cx], [cy]): zero-mean SAD over the overlap.
+ *  [satB]: [b]'s summed-area table (the vector build takes the overlap's means from them).
+ *  Returns what is left per pixel there. */
+inline float intSearch(const Level& L, const float* b, const std::vector<double>& satB, float& dx, float& dy,
+                       int cx = 0, int cy = 0) {
     const int w = L.w, h = L.h;
 #ifdef V8_ALIGN_VEC
     // The plain loop's choice, faster: the means from the summed-area tables (the same sums),
     // the SAD 4 pixels at a time into double row sums (exact, as the means), and a shift given
     // up once its partial SAD can no longer beat the best (its terms are never negative).
-    float best = INFINITY; int bx = 0, by = 0;
-    for (int sy = -R; sy <= R; sy++) {
-        for (int sx = -R; sx <= R; sx++) {
+    float best = INFINITY; int bx = cx, by = cy;
+    for (int sy = cy - R; sy <= cy + R; sy++) {
+        for (int sx = cx - R; sx <= cx + R; sx++) {
             const int hh = h - std::abs(sy), ww = w - std::abs(sx);
             if (hh < h / 2 || ww < w / 2) continue;
             const int ya = std::max(0, -sy), yb = std::max(0, sy);
@@ -122,10 +124,11 @@ inline void intSearch(const Level& L, const float* b, const std::vector<double>&
         }
     }
     dx = (float)bx; dy = (float)by;
+    return best;
 #else
-    float best = INFINITY; int bx = 0, by = 0;
-    for (int sy = -R; sy <= R; sy++) {
-        for (int sx = -R; sx <= R; sx++) {
+    float best = INFINITY; int bx = cx, by = cy;
+    for (int sy = cy - R; sy <= cy + R; sy++) {
+        for (int sx = cx - R; sx <= cx + R; sx++) {
             const int hh = h - std::abs(sy), ww = w - std::abs(sx);
             if (hh < h / 2 || ww < w / 2) continue;
             const int ya = std::max(0, -sy), yb = std::max(0, sy);
@@ -147,6 +150,7 @@ inline void intSearch(const Level& L, const float* b, const std::vector<double>&
         }
     }
     dx = (float)bx; dy = (float)by;
+    return best;
 #endif
 }
 
@@ -257,14 +261,23 @@ inline bool setCurrent(const float* cur, int w, int h, Scratch& s) {
 }
 
 /** d with hist(p + d) ≈ cur(p) for the frame [setCurrent] took, both on the display scale (0..1);
- *  false = not trustworthy. [s] is only read (frames may run at once), [hb] the frame's own. */
-inline bool estimateAgainst(const float* hist, const Scratch& s, Hist& hb, float& dx, float& dy) {
+ *  false = not trustworthy. [s] is only read (frames may run at once), [hb] the frame's own.
+ *  [guess]: the last d of a steady pan; the search then looks around it too, and further. */
+inline bool estimateAgainst(const float* hist, const Scratch& s, Hist& hb, float& dx, float& dy,
+                            const float* guess = nullptr) {
     int dw, dh;
     down2(hist, s.lv[0].w, s.lv[0].h, hb.b1, dw, dh);
     down2(hb.b1.data(), s.lv[1].w, s.lv[1].h, hb.b2, dw, dh);
     const float* bl[3] = {hist, hb.b1.data(), hb.b2.data()};
     summedArea(bl[2], s.lv[2].w, s.lv[2].h, hb.sat);
-    intSearch(s.lv[2], bl[2], hb.sat, dx, dy);
+    float lim = 4.0f * (R + 1);
+    const float near = intSearch(s.lv[2], bl[2], hb.sat, dx, dy);
+    if (guess && std::max(std::fabs(guess[0]), std::fabs(guess[1])) > 2.0f * R) {
+        const int cx = (int)std::lround(guess[0] / 4), cy = (int)std::lround(guess[1] / 4);
+        float gx, gy;
+        if (intSearch(s.lv[2], bl[2], hb.sat, gx, gy, cx, cy) < near) { dx = gx; dy = gy; }
+        lim = 4.0f * (std::max(std::abs(cx), std::abs(cy)) + R + 1);
+    }
     const Level& c2 = s.lv[2];
     hb.diff.resize(c2.a.size());
     for (size_t i = 0; i < c2.a.size(); i++) hb.diff[i] = bl[2][i] - c2.a[i];
@@ -275,7 +288,6 @@ inline bool estimateAgainst(const float* hist, const Scratch& s, Hist& hb, float
         lam = lk(s.lv[l], bl[l], dx, dy, c, ITERS[l]);
         if (l > 0) { dx *= 2; dy *= 2; }
     }
-    const float lim = 4.0f * (R + 1);
     return lam > MIN_LAM && std::fabs(dx) < lim && std::fabs(dy) < lim && std::isfinite(dx) && std::isfinite(dy);
 }
 
