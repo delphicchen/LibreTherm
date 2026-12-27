@@ -52,6 +52,9 @@ paste -d' ' "$out/fi_vector.txt" "$out/fi_flowplain.txt" | awk '
                    if (d > worst) worst = d; if (d > 0.01) over++; if (d > ($2 == "c6" ? 0.1 : 0.01)) bad++ }
     END { printf "frame_interp: vector patch fits = plain within %.1e px (%d of %d flow samples over 0.01)\n", worst, over, n
           if (bad) { print "FAIL frame_interp: the vector patch fits stray from the plain ones"; exit 1 } }'
+# the phone's high-quality picture: averaging over time, its finish, fusion from large frames
+g++ -std=c++17 -O2 -Wall -pthread -o "$out/hd_test" hd_test.cpp
+"$out/hd_test" ${BENCH:+bench}
 # the MP4 writer: read back with its own reader; where ffmpeg is, also decoded and compared
 ../video/fetch_minih264.sh
 gcc -O3 -w -c -o "$out/h264.o" ../video/h264.c

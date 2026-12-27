@@ -40,6 +40,7 @@
 #include "net.h"
 #include "row_pool.h"
 #include "sr_core.h"
+#include "sr_finish.h"
 #include "v8_align.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "MagViewerNcnn", __VA_ARGS__)
@@ -60,6 +61,14 @@ struct Session {
     std::vector<float> c0;          // NPU path: the normalised current field, for the guard
     v8align::Scratch v8;            // v8: the shift estimate's pyramid (sr_train/PLAN_V8.md)
     std::vector<float> planar, frac;  // v8: the aligned frames, their sub-pixel remainders
+    // HD (sr_finish.h), set per frame by nativeHd: the picture averaged over time, hdScale × 4
+    int hdScale = 0;                // 0 = off: the plain range guard + palette
+    int hdStream = 0;               // whose average: 0 none, 1 live, 2 playback, 3 live's, left as it is
+    bool hdFresh = false;           // the average starts again with this frame
+    float lo = 0.f, hi = 1.f;       // NPU path: the display range of the last prep
+    const float* raw = nullptr;     // the current field as raw as the model gets it, 0..1
+    srfinish::Buffers hd;
+    sraccum::State live, play;
 };
 
 using namespace srcore;
@@ -84,6 +93,20 @@ void postBands(Session* s, const float* o0, const float* o1, const float* o2, in
     srPool().run(POST_BANDS, [&](int i) {
         guardPaletteRows(s, o0, o1, o2, w, h, lut, argb, oh * i / POST_BANDS, oh * (i + 1) / POST_BANDS);
     });
+}
+
+/** [postBands] for HD: [argb] is (w·4·hdScale) × (h·4·hdScale). [s]->raw and [s]->c0 are the
+ *  frame's field, unfiltered and as it leads the model's input. */
+void postHd(Session* s, const float* o0, const float* o1, const float* o2, int w, int h, float lo, float hi,
+            const jint* lut, jint* argb) {
+    auto par = [](int parts, const std::function<void(int)>& fn) { srPool().run(parts, fn); };
+    std::lock_guard<std::mutex> lk(g_pool_mu);
+    sraccum::State look;
+    sraccum::State* acc = s->hdStream == 1 ? &s->live : s->hdStream == 2 ? &s->play : nullptr;
+    if (s->hdStream == 3) { look = s->live; acc = &look; }
+    if (acc && s->hdFresh) acc->reset();
+    srfinish::picture(s, s->hd, acc, o0, o1, o2, s->raw, s->c0.data(), w, h, lo, hi, POST_BANDS, par);
+    srfinish::colour(s->hd, w, h, s->hdScale, lut, argb, POST_BANDS, par);
 }
 
 using v8align::alignedFrames;
@@ -201,8 +224,8 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativeRun(
     auto* s = reinterpret_cast<Session*>(handle);
     if (s == nullptr) return JNI_FALSE;
 
-    const int ow = w * 4, oh = h * 4;
-    if (env->GetArrayLength(jout) < (jsize)(ow * oh)) {
+    const int ow = w * 4, oh = h * 4, hd = s->hdScale;
+    if (env->GetArrayLength(jout) < (jsize)(ow * oh * std::max(1, hd * hd))) {
         LOGE("output array too small");
         return JNI_FALSE;
     }
@@ -242,6 +265,10 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativeRun(
     const float* c0 = in.channel(0);
     env->ReleaseFloatArrayElements(jfield, field, JNI_ABORT);
     neighbourRange(c0, w, h, s->gmin, s->gmax);   // before the net: it may reuse [in]
+    if (hd) {
+        s->c0.assign(c0, c0 + n);
+        s->raw = aligned ? s->planar.data() : s->c0.data();
+    }
 
     const auto t1 = clock::now();
     ncnn::Mat out;
@@ -264,16 +291,21 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativeRun(
     }
 
     jint* lut = env->GetIntArrayElements(jlut, nullptr);
-    std::vector<jint>& argb = s->argb;
-    argb.resize((size_t)ow * oh);
     // back to one channel: 1-channel models as-is, RGB ones averaged
     const int oc = out.c;
     const float* o0 = out.channel(0);
     const float* o1 = oc >= 3 ? static_cast<const float*>(out.channel(1)) : nullptr;
     const float* o2 = oc >= 3 ? static_cast<const float*>(out.channel(2)) : nullptr;
-    postBands(s, o0, o1, o2, w, h, lut, argb.data());
+    if (hd) {
+        jint* px = env->GetIntArrayElements(jout, nullptr);
+        postHd(s, o0, o1, o2, w, h, lo, hi, lut, px);
+        env->ReleaseIntArrayElements(jout, px, 0);
+    } else {
+        s->argb.resize((size_t)ow * oh);
+        postBands(s, o0, o1, o2, w, h, lut, s->argb.data());
+        env->SetIntArrayRegion(jout, 0, ow * oh, s->argb.data());
+    }
     env->ReleaseIntArrayElements(jlut, lut, JNI_ABORT);
-    env->SetIntArrayRegion(jout, 0, ow * oh, argb.data());
     const auto t3 = clock::now();
     s->prepMs = ms(t0, t1);
     s->netMs = ms(t1, t2);
@@ -325,6 +357,8 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativePrepNhwc(
     env->ReleaseFloatArrayElements(jfield, field, JNI_ABORT);
     env->ReleaseFloatArrayElements(jdst, dst, 0);
     neighbourRange(s->c0.data(), w, h, s->gmin, s->gmax);
+    s->raw = aligned ? s->planar.data() : s->c0.data();
+    s->lo = lo; s->hi = hi;
     s->prepMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
     return JNI_TRUE;
 }
@@ -341,21 +375,41 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativePost(
     auto* s = reinterpret_cast<Session*>(handle);
     if (s == nullptr) return JNI_FALSE;
     const auto t0 = std::chrono::steady_clock::now();
-    const int ow = w * 4, oh = h * 4;
-    if (env->GetArrayLength(jnet) < (jsize)(ow * oh) || env->GetArrayLength(jout) < (jsize)(ow * oh) ||
+    const int ow = w * 4, oh = h * 4, hd = s->hdScale;
+    if (env->GetArrayLength(jnet) < (jsize)(ow * oh) ||
+        env->GetArrayLength(jout) < (jsize)(ow * oh * std::max(1, hd * hd)) ||
         s->gmin.size() != (size_t)w * h) {
         LOGE("NPU post: %dx%d does not match the arrays or the last prep", w, h);
         return JNI_FALSE;
     }
     jfloat* net = env->GetFloatArrayElements(jnet, nullptr);
     jint* lut = env->GetIntArrayElements(jlut, nullptr);
-    s->argb.resize((size_t)ow * oh);
-    postBands(s, net, nullptr, nullptr, w, h, lut, s->argb.data());
+    if (hd) {
+        jint* px = env->GetIntArrayElements(jout, nullptr);
+        postHd(s, net, nullptr, nullptr, w, h, s->lo, s->hi, lut, px);
+        env->ReleaseIntArrayElements(jout, px, 0);
+    } else {
+        s->argb.resize((size_t)ow * oh);
+        postBands(s, net, nullptr, nullptr, w, h, lut, s->argb.data());
+        env->SetIntArrayRegion(jout, 0, ow * oh, s->argb.data());
+    }
     env->ReleaseIntArrayElements(jlut, lut, JNI_ABORT);
     env->ReleaseFloatArrayElements(jnet, net, JNI_ABORT);
-    env->SetIntArrayRegion(jout, 0, ow * oh, s->argb.data());
     s->postMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
     return JNI_TRUE;
+}
+
+/**
+ * How the next nativeRun / nativePost finishes its picture: [scale] 0 = the range guard and the
+ * palette, 4w × 4h; 1 or 2 = averaged over time as well (sr_finish.h), 4w·scale × 4h·scale.
+ * [stream] and [fresh]: Session::hdStream, hdFresh.
+ */
+extern "C" JNIEXPORT void JNICALL
+Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativeHd(
+        JNIEnv*, jobject, jlong handle, jint scale, jint stream, jboolean fresh) {
+    auto* s = reinterpret_cast<Session*>(handle);
+    if (s == nullptr) return;
+    s->hdScale = scale; s->hdStream = stream; s->hdFresh = fresh == JNI_TRUE;
 }
 
 /** The last nativeRun's split in ms: {input fill, network, palette + copy-out}. */

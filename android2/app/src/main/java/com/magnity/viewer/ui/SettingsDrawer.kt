@@ -152,6 +152,8 @@ private fun ReadoutRate(vm: ViewerViewModel) {
 
 @Composable
 private fun PictureSettings(vm: ViewerViewModel) {
+    SettingsSwitch(stringResource(R.string.hd_picture), vm.hdPicture, { vm.hdPicture = it },
+                   hint = stringResource(R.string.hd_picture_hint))
     SettingsSwitch(stringResource(R.string.temporal_denoise), vm.temporalDenoise, { vm.temporalDenoise = it })
     if (vm.temporalDenoise) {
         SettingsItem(stringResource(R.string.denoise_strength), "%.2f".format(vm.temporalStrength)) {
@@ -192,14 +194,13 @@ private fun FusionSettings(vm: ViewerViewModel, onAlign: () -> Unit, onWizard: (
         SettingsSwitch(stringResource(R.string.wide_ai), vm.wideAi,
                        { vm.wideAi = it; if (it) vm.wideAiAlign = false },
                        hint = stringResource(R.string.wide_ai_hint))
-        if (vm.wideAi) {
-            SettingsItem(stringResource(R.string.wide_ai_lag), "${vm.wideAiLagMs} ms",
-                         stringResource(R.string.wide_ai_lag_hint)) {
-                ThinSlider(vm.wideAiLagMs.toFloat(), 0f..300f) { vm.wideAiLagMs = (it / 10f).roundToInt() * 10 }
-            }
+        if (vm.wideAi)
             SettingsSwitch(stringResource(R.string.wide_ai_gpu), vm.wideAiGpu, { vm.wideAiGpu = it },
                            hint = stringResource(R.string.wide_ai_gpu_hint))
-        }
+    }
+    SettingsItem(stringResource(R.string.wide_ai_lag), "${vm.wideAiLagMs} ms",
+                 stringResource(R.string.wide_ai_lag_hint)) {
+        ThinSlider(vm.wideAiLagMs.toFloat(), 0f..300f) { vm.wideAiLagMs = (it / 10f).roundToInt() * 10 }
     }
     SettingsFold(stringResource(R.string.fusion_dist_calib)) { FusionCalibSettings(vm, onAlign, onWizard) }
 }
