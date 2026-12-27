@@ -123,6 +123,17 @@ object S {
     val rawReading get() = t("Reading raw frames from the camera… (up to half a minute)", "正在讀取相機的原始畫面…（最多半分鐘）", "正在读取相机的原始画面…（最多半分钟）")
     fun rawSaved(path: String) = t("Saved $path — it holds pictures from the camera; attach it to your GitHub issue",
                                    "已存 $path — 內含相機拍到的畫面，可以附在 GitHub issue", "已保存 $path — 内含相机拍到的画面，可以附在 GitHub issue")
+    fun cameraNoAnswer(why: String) = t("does not answer: $why. Unplugging it and plugging it in again may help.",
+                                        "沒有回應：$why。可以試試拔掉再重新插上。", "没有响应：$why。可以试试拔掉再重新插上。")
+    val waitingPicture get() = t("Waiting for the first picture…", "等待第一張畫面…", "等待第一张画面…")
+    fun afterFrames(n: Long) = t("after $n frames", "已收到 $n 格", "已收到 $n 帧")
+    fun noFrames(s: Long) = t("it sent no picture for $s seconds. Unplug it, plug it in again and close other programs that use it.",
+                              "$s 秒內沒有送出任何畫面。請拔掉重新插上，並關閉其他使用相機的程式。",
+                              "$s 秒内没有送出任何画面。请拔掉重新插上，并关闭其他使用相机的程序。")
+    fun wrongFrames(got: Int, want: Int) = t("its frames hold $got bytes instead of $want", "畫面資料是 $got 位元組，應該是 $want", "画面数据是 $got 字节，应该是 $want")
+    fun flatFrames(raw: Int) = t("Pictures arrive, but without temperatures: every value is $raw. Please save raw frames (camera menu) and send them to us.",
+                                 "有收到畫面，但裡面沒有溫度：每個值都是 $raw。請用相機選單的「儲存原始畫面」存檔傳給我們。",
+                                 "有收到画面，但里面没有温度：每个值都是 $raw。请用相机菜单的「保存原始画面」保存后发给我们。")
     val disconnect get() = t("Disconnect", "中斷連線", "断开连接")
     val ffc get() = t("FFC (shutter)", "FFC 校正", "FFC 校正")
     val mag160Detail get() = t("vendor SDK, run in an emulator", "原廠 SDK（模擬器執行）", "原厂 SDK（模拟器运行）")

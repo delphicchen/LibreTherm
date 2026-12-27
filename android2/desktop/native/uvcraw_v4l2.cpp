@@ -47,7 +47,7 @@ std::vector<UvcDevice> uvc_list() {
         if (xioctl(fd, VIDIOC_QUERYCAP, &cap) == 0) {
             uint32_t caps = (cap.capabilities & V4L2_CAP_DEVICE_CAPS) ? cap.device_caps : cap.capabilities;
             if ((caps & V4L2_CAP_VIDEO_CAPTURE) && (caps & V4L2_CAP_STREAMING)) {
-                UvcDevice d{path, reinterpret_cast<const char*>(cap.card), {}};
+                UvcDevice d{path, reinterpret_cast<const char*>(cap.card), {}, {}};
                 for (uint32_t k = 0;; k++) {
                     v4l2_fmtdesc f{};
                     f.index = k; f.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
@@ -99,15 +99,15 @@ void* uvc_open(const std::string& id, int w, int h, uint32_t fourcc, std::string
     return c;
 }
 
-int uvc_read(void* h, uint8_t* dst, int cap, int timeout_ms) {
+int uvc_read(void* h, uint8_t* dst, int cap, int timeout_ms, std::string& err) {
     auto* c = static_cast<Cam*>(h);
     pollfd p{c->fd, POLLIN, 0};
     int r = poll(&p, 1, timeout_ms);
     if (r == 0) return 0;
-    if (r < 0) return errno == EINTR ? 0 : -1;
+    if (r < 0) { if (errno == EINTR) return 0; err = std::string("poll: ") + strerror(errno); return -1; }
     v4l2_buffer b{};
     b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE; b.memory = V4L2_MEMORY_MMAP;
-    if (xioctl(c->fd, VIDIOC_DQBUF, &b) != 0) return errno == EAGAIN ? 0 : -1;
+    if (xioctl(c->fd, VIDIOC_DQBUF, &b) != 0) { if (errno == EAGAIN) return 0; err = std::string("DQBUF: ") + strerror(errno); return -1; }
     int n = int(b.bytesused) < cap ? int(b.bytesused) : cap;
     memcpy(dst, c->bufs[b.index].p, n);
     xioctl(c->fd, VIDIOC_QBUF, &b);

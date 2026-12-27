@@ -77,7 +77,13 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   time can use the camera. Linux: the .deb's udev rule gives the user the camera.
 - **Thermal Master X3** (`3474:0020`, in testing, issue #99): an ordinary UVC camera, so no
   driver to install. Read at 384×578, 30 fps — by its size the Tiny2C's layout (picture, 2 info
-  rows, temperatures); not yet tried on a unit. Its 384×290 at 60 fps is not used.
+  rows, temperatures). The first unit tried, on Windows, sent no picture and stopped; whether it
+  needs a vendor command to start is open. Its 384×290 at 60 fps is not used.
+- **A UVC camera that shows nothing says why**: no picture for 8 s, frames of the wrong size,
+  temperature rows that are all one value, or the system's error with its code (`0x…` on
+  Windows) and the frames received before it. The camera list keeps a camera that does not
+  answer, with the reason, and does not reopen the one in use. The Windows reader is tested
+  against a stand-in camera under Wine: `sh native/tests/uvc_mf_test.sh`.
 - **Save raw frames** (the camera menu, under each camera on the system's driver; or
   `--raw-frames <#> <folder>`): a few undecoded frames of each uncompressed format and an
   `info.txt`, in one .zip in the snapshot folder — to add a camera or check a layout. The frames

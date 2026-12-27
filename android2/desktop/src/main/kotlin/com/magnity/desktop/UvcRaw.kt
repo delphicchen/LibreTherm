@@ -12,7 +12,9 @@ object UvcRaw {
         override fun toString() = "$fourcc ${w}x$h"
     }
 
-    class Device(val id: String, val name: String, val formats: List<Format>) {
+    /** [problem]: why the system could not ask it for its formats; [formats] are then those it
+     *  gave earlier, or none. */
+    class Device(val id: String, val name: String, val formats: List<Format>, val problem: String? = null) {
         /** Its USB ids, "vvvv:pppp"; null where the OS does not say. */
         val usbId: String? by lazy {
             Regex("vid_([0-9a-f]{4})&pid_([0-9a-f]{4})").find(id.lowercase())?.let { "${it.groupValues[1]}:${it.groupValues[2]}" }
@@ -43,7 +45,7 @@ object UvcRaw {
                 val (w, h) = size.split('x').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 } ?: return@mapNotNull null
                 Format(fc, w, h)
             }
-            Device(p[0], p[1], formats)
+            Device(p[0], p[1], formats, p.getOrNull(3)?.ifEmpty { null })
         }
     }
 
@@ -52,7 +54,7 @@ object UvcRaw {
         /** Bytes of the next frame in [buf], 0 on timeout; throws when the camera is gone. */
         override fun read(buf: ByteArray, timeoutMs: Int): Int {
             val n = nativeRead(h, buf, timeoutMs)
-            if (n < 0) throw java.io.IOException("the camera stopped")
+            if (n < 0) throw java.io.IOException(nativeLastError())
             return n
         }
 

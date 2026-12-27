@@ -7,7 +7,7 @@ namespace { std::mutex errLock; std::string lastErr; }
 
 extern "C" {
 
-// each device: "id\tname\tFOURCC:WxH,FOURCC:WxH,…"
+// each device: "id\tname\tFOURCC:WxH,FOURCC:WxH,…\tproblem"
 JNIEXPORT jobjectArray JNICALL Java_com_magnity_desktop_UvcRaw_nativeList(JNIEnv* env, jobject) {
     auto devs = uvc_list();
     jobjectArray arr = env->NewObjectArray(jsize(devs.size()), env->FindClass("java/lang/String"), nullptr);
@@ -19,6 +19,7 @@ JNIEXPORT jobjectArray JNICALL Java_com_magnity_desktop_UvcRaw_nativeList(JNIEnv
             if (k) s += ",";
             s += std::string(fc) + ":" + std::to_string(f.w) + "x" + std::to_string(f.h);
         }
+        s += "\t" + devs[i].problem;
         env->SetObjectArrayElement(arr, jsize(i), env->NewStringUTF(s.c_str()));
     }
     return arr;
@@ -42,7 +43,9 @@ JNIEXPORT jint JNICALL Java_com_magnity_desktop_UvcRaw_nativeRead(JNIEnv* env, j
     if (!h) return -1;
     jsize cap = env->GetArrayLength(buf);
     jbyte* p = env->GetByteArrayElements(buf, nullptr);
-    int n = uvc_read(reinterpret_cast<void*>(h), reinterpret_cast<uint8_t*>(p), int(cap), int(timeoutMs));
+    std::string err;
+    int n = uvc_read(reinterpret_cast<void*>(h), reinterpret_cast<uint8_t*>(p), int(cap), int(timeoutMs), err);
+    if (n < 0) { std::lock_guard<std::mutex> g(errLock); lastErr = err; }
     env->ReleaseByteArrayElements(buf, p, n > 0 ? 0 : JNI_ABORT);
     return n;
 }
