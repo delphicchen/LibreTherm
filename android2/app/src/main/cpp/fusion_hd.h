@@ -1,9 +1,10 @@
 // The fused picture from the visible camera's larger frames (1280×960) — "HD" fusion:
 //   overlay()  EDGES / BLEND, into the thermal display pixels
 //   wide()     wide search, the whole visible frame with the thermal picture set into it
-// Same registration, modes and mixes as pipeline/Fusion.kt; different in how they sample:
-// everything is interpolated between pixels (Fusion.kt takes the nearest one), and the edge
-// lines are thinned to their crests, so they stay fine on a sharper screen.
+// Same registration and modes as pipeline/Fusion.kt; different in how they sample: everything is
+// interpolated between pixels (Fusion.kt takes the nearest one), and the edge lines are thinned
+// to their crests, so they stay fine on a sharper screen. And in how they mix: only the brightness
+// is shared out between the two pictures, the thermal one's colours stay ([CHROMA]).
 //
 // Sensor-orientation frames are first turned upright, only the part in use, so the rest
 // works along rows. Rows are spread over threads ([Par]: par(parts, fn) runs fn(0..parts−1)).
@@ -32,6 +33,11 @@ constexpr float EDGE_T0 = 44.f, EDGE_T1 = 230.f;
 /** Share of the last edge map kept where the picture stands still, and the change (0..255)
  *  that ends it: lines do not flicker, and nothing trails behind what moves. */
 constexpr float EDGE_KEEP = 0.5f, EDGE_MOVED = 10.f;
+
+/** How much of the thermal colours a mix keeps at thermal weight s: min(1, CHROMA · s) — a plain
+ *  mix keeps s and turns them pale, though they are what the temperatures are read by. In step
+ *  with GpuWarp.kt's shader, which draws wide search's in-between frames. */
+constexpr float CHROMA = 1.6f;
 
 struct Session {
     int uw = 0, uh = 0, rot = -1;
@@ -210,6 +216,12 @@ void edges(Session& s, const Luma& l, Rect r, int parts, Par&& par) {
     s.edgeId = l.id; s.edged = Rect{cx0, cy0, cx1, cy1};
 }
 
+/** 0..255 of a value with its half already added. */
+inline uint32_t byteOf(float v) {
+    v = v < 0.f ? 0.f : v;
+    return (uint32_t)(int)(v < 255.f ? v : 255.f);
+}
+
 /** The registration's sampling axis: Fusion.kt's display → visible mapping, along one axis. */
 inline void overlayAxis(Axis& a, int n, float zoom, float d, int un) {
     const float iz = 1.f / std::max(zoom, 0.05f);
@@ -249,14 +261,12 @@ void overlay(Session& s, const Luma& l, Px* px, int W, int H, bool lines, float 
             for (int x = xa; x < xb; x++) t[x] = v[i0[x]] + f[x] * (v[i1[x]] - v[i0[x]]);
             Px* o = px + (size_t)y * W;
             if (!lines) {
-                const float iv = 1.f - st;
+                const float iv = 1.f - st, ck = std::min(CHROMA * st, 1.f), yk = st - ck;
                 for (int x = xa; x < xb; x++) {
                     const uint32_t c = (uint32_t)o[x];
-                    const float w = iv * t[x] + 0.5f;
-                    const uint32_t R = (uint32_t)(int)(w + st * (float)((c >> 16) & 0xFF));
-                    const uint32_t G = (uint32_t)(int)(w + st * (float)((c >> 8) & 0xFF));
-                    const uint32_t B = (uint32_t)(int)(w + st * (float)(c & 0xFF));
-                    o[x] = (Px)(0xFF000000u | R << 16 | G << 8 | B);
+                    const float R = (float)((c >> 16) & 0xFF), G = (float)((c >> 8) & 0xFF), B = (float)(c & 0xFF);
+                    const float w = iv * t[x] + yk * (0.299f * R + 0.587f * G + 0.114f * B) + 0.5f;
+                    o[x] = (Px)(0xFF000000u | byteOf(w + ck * R) << 16 | byteOf(w + ck * G) << 8 | byteOf(w + ck * B));
                 }
                 continue;
             }
@@ -333,10 +343,10 @@ void wide(Session& s, const Luma& l, const Px* th, int tw, int tH, const uint8_t
             for (int x = xa; x < xb; x++) {
                 const int i = tx.i0[x], j = tx.i1[x]; const float f = tx.f[x];
                 const float sa = cover ? st * (1.f / 255.f) * (row[3][i] + f * (row[3][j] - row[3][i])) : st;
-                const float w = (1.f - sa) * gr[x] + 0.5f;
-                uint32_t rgb = 0;
-                for (int c = 0; c < 3; c++) rgb = rgb << 8 | (uint32_t)(int)(w + sa * (row[c][i] + f * (row[c][j] - row[c][i])));
-                o[x] = (Px)(0xFF000000u | rgb);
+                const float R = row[0][i] + f * (row[0][j] - row[0][i]), G = row[1][i] + f * (row[1][j] - row[1][i]);
+                const float B = row[2][i] + f * (row[2][j] - row[2][i]), ck = std::min(CHROMA * sa, 1.f);
+                const float w = (1.f - sa) * gr[x] + (sa - ck) * (0.299f * R + 0.587f * G + 0.114f * B) + 0.5f;
+                o[x] = (Px)(0xFF000000u | byteOf(w + ck * R) << 16 | byteOf(w + ck * G) << 8 | byteOf(w + ck * B));
             }
         }
     });

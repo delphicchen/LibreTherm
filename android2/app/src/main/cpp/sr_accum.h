@@ -5,8 +5,9 @@
 //
 //   1. The average ("model") is kept scene-locked in the field's own units, so a gliding display
 //      range does not matter. Shrunk back to the sensor's grid it is what the new frame is
-//      registered against (v8_align.h): errors do not add up from frame to frame, and the
-//      sensor's fixed pattern, averaged away in it, cannot hold the estimate back.
+//      registered against (v8_align.h for the shift, sr_motion.h for a hand's turn and tilt):
+//      errors do not add up from frame to frame, and the sensor's fixed pattern, averaged away in
+//      it, cannot hold the estimate back.
 //   2. The model is moved there (bicubic) and each pixel is limited to what the new picture has
 //      around it (mean ± G·σ of 5×5).
 //   3. Where the sensor-size difference between the two is more than noise — something moved by
@@ -22,12 +23,16 @@
 #include <cstring>
 #include <vector>
 
+#include "sr_motion.h"
 #include "v8_align.h"
 
 namespace sraccum {
 
+using srmotion::NONE;
+using srmotion::movedRow;
+
 struct Params {
-    float keep = 0.86f;        // the model's largest share: about the last 13 frames count
+    float keep = 0.90f;        // the model's largest share: about the last 19 frames count
     float g = 1.6f;            // clip to mean ± g·σ of the new picture's 5×5 …
     float eps = 0.015f;        // … and this much of the display range more
     float kMove = 2.5f;        // a 3×3 mean this many σ apart starts to count as a change;
@@ -37,10 +42,10 @@ struct Params {
     float keepRes = 0.93f;     // its average's largest share: about the last 27 frames count
     float core = 2.0f;         // Wiener: this much noise variance expected in the average
     float detail = 1.0f;       // share of it added back, 0 = off
+    bool map = true;           // registered with turn, zoom and tilt (sr_motion.h), not the shift alone
 };
 constexpr float SIGMA_MIN = 0.0015f;
 constexpr int BOX = 2;              // the 5×5's radius
-constexpr float NONE = -1e30f;      // no model there (moved in from outside)
 
 struct State {
     int w = 0, h = 0;
@@ -52,7 +57,8 @@ struct State {
     std::vector<float> small, diff, box, conf, wl, sorted;
     std::vector<float> res, resMoved, now, wres, e2, e2b;  // 2w × 2h, field units; w × h
     float noise = 0;                       // usual spread of the difference, field units; 0 = not known
-    float dx = 0, dy = 0, kept = 0;        // the last frame's shift and share kept (diagnostics)
+    srmotion::Motion m;                    // how the last frame had moved
+    float kept = 0;                        // … and its share kept (diagnostics)
     void reset() { have = false; }
 };
 
@@ -84,39 +90,6 @@ inline void box3(const float* s, int w, int h, float* dst) {
             dst[(size_t)y * w + x] = ((a[l] + a[x] + a[r]) + (b[l] + b[x] + b[r]) + (c[l] + c[x] + c[r])) * (1.f / 9.f);
         }
     }
-}
-
-/** Catmull-Rom weights for the position [f] (0..1) between the middle two of four samples. */
-inline void cubic(float f, float* c) {
-    c[0] = ((-0.5f * f + 1.0f) * f - 0.5f) * f;
-    c[1] = (1.5f * f - 2.5f) * f * f + 1.0f;
-    c[2] = ((-1.5f * f + 2.0f) * f + 0.5f) * f;
-    c[3] = (0.5f * f - 0.5f) * f * f;
-}
-
-/** Row [y] of the model moved: out(x) = model(x + ix + fx, y + iy + fy), [NONE] outside it. */
-inline void movedRow(const float* m, int W, int H, int ix, int iy, const float* cx, const float* cy,
-                     int y, float* tmp, float* out) {
-    const int ys = y + iy;
-    if (ys < 0 || ys >= H) { std::fill(out, out + W, NONE); return; }
-    const float* r0 = m + (size_t)std::max(ys - 1, 0) * W;
-    const float* r1 = m + (size_t)ys * W;
-    const float* r2 = m + (size_t)std::min(ys + 1, H - 1) * W;
-    const float* r3 = m + (size_t)std::min(ys + 2, H - 1) * W;
-    const float a0 = cy[0], a1 = cy[1], a2 = cy[2], a3 = cy[3];
-    for (int x = 0; x < W; x++) tmp[x] = a0 * r0[x] + a1 * r1[x] + a2 * r2[x] + a3 * r3[x];
-    const int a = std::min(W, std::max(0, 1 - ix)), b = std::max(a, std::min(W, W - 2 - ix));   // all four taps inside
-    auto edge = [&](int x) {
-        const int xs = x + ix;
-        auto at = [&](int i) { return tmp[std::min(std::max(i, 0), W - 1)]; };
-        out[x] = xs < 0 || xs >= W ? NONE
-               : cx[0] * at(xs - 1) + cx[1] * at(xs) + cx[2] * at(xs + 1) + cx[3] * at(xs + 2);
-    };
-    for (int x = 0; x < a; x++) edge(x);
-    const float b0 = cx[0], b1 = cx[1], b2 = cx[2], b3 = cx[3];
-    const float* t = tmp + ix;
-    for (int x = a; x < b; x++) out[x] = b0 * t[x - 1] + b1 * t[x] + b2 * t[x + 1] + b3 * t[x + 2];
-    for (int x = b; x < W; x++) edge(x);
 }
 
 /** Between rows [a] and [b] (n long) at [fy], doubled sideways into the 2n of [out], bilinear
@@ -153,10 +126,6 @@ void detail(State& s, float* pic, const float* field, int w, int h, float lo, fl
     const int W2 = 2 * w, H2 = 2 * h, W = 4 * w;
     const float span = std::max(hi - lo, 1e-6f), inv = 1.f / span;
     s.now.resize(n); s.resMoved.resize(4 * n); s.e2.resize(n); s.e2b.resize(n);
-    const float px = 2 * s.dx, py = 2 * s.dy;
-    const int ix = (int)std::floor(px), iy = (int)std::floor(py);
-    float cx[4], cy[4];
-    cubic(px - ix, cx); cubic(py - iy, cy);
     par(parts, [&](int k) {
         const int y0 = h * k / parts, y1 = h * (k + 1) / parts;
         down4(s.pic.data(), w, s.now.data(), y0, y1);
@@ -164,9 +133,9 @@ void detail(State& s, float* pic, const float* field, int w, int h, float lo, fl
             const float f = field[i], d = f * span + lo - s.now[i];
             s.now[i] = f > 0.001f && f < 0.999f ? d : 0.f;          // at an end of the range: not known
         }
-        std::vector<float> tmp(W2);
+        std::vector<float> tmp(W2 + 4);
         for (int y = 2 * y0; y < 2 * y1; y++)
-            movedRow(s.res.data(), W2, H2, ix, iy, cx, cy, y, tmp.data(), s.resMoved.data() + (size_t)y * W2);
+            movedRow(s.res.data(), W2, H2, 2, s.m, y, tmp.data(), s.resMoved.data() + (size_t)y * W2);
     });
     // the noise of one frame's share (every third pixel says it as well as all)
     s.sorted.resize(n / 3);
@@ -254,21 +223,19 @@ bool accumulate(State& s, float* pic, const float* field, const float* calm, int
     s.small.resize(n);
     par(parts, [&](int k) { down4(s.model.data(), w, s.small.data(), h * k / parts, h * (k + 1) / parts); });
     for (float& v : s.small) v = std::min(std::max((v - lo) * inv, 0.f), 1.f);
+    s.m = {};
     if (!v8align::setCurrent(field, w, h, s.v8) ||
-        !v8align::estimateAgainst(s.small.data(), s.v8, s.hb, s.dx, s.dy)) return start();
+        !v8align::estimateAgainst(s.small.data(), s.v8, s.hb, s.m.dx, s.m.dy)) return start();
+    if (P.map) srmotion::refine(s.v8, s.small.data(), s.hb, s.m, parts, par);
 
-    const float px = 4 * s.dx, py = 4 * s.dy;
-    const int ix = (int)std::floor(px), iy = (int)std::floor(py);
-    float cx[4], cy[4];
-    cubic(px - ix, cx); cubic(py - iy, cy);
     // the model on the new frame's place, and its sensor-size mean against the new field
     s.moved.resize(16 * n); s.pic.resize(16 * n);
     s.diff.resize(n); s.box.resize(n);
     par(parts, [&](int k) {
         const int y0 = h * k / parts, y1 = h * (k + 1) / parts;
-        std::vector<float> tmp(W);
+        std::vector<float> tmp(W + 4);
         for (int y = 4 * y0; y < 4 * y1; y++) {
-            movedRow(s.model.data(), W, H, ix, iy, cx, cy, y, tmp.data(), s.moved.data() + (size_t)y * W);
+            movedRow(s.model.data(), W, H, 4, s.m, y, tmp.data(), s.moved.data() + (size_t)y * W);
             const float* p = pic + (size_t)y * W;
             float* q = s.pic.data() + (size_t)y * W;
             for (int x = 0; x < W; x++) q[x] = p[x] * span + lo;
@@ -302,13 +269,14 @@ bool accumulate(State& s, float* pic, const float* field, const float* calm, int
     for (size_t i = 0; i < n; i++)
         s.conf[i] = std::min(std::max((1.f + P.soft - std::fabs(s.box[i]) * q) / P.soft, 0.f), 1.f);
     // the least trust around each pixel; how many frames the model has there, moved along
-    const int mx = (int)std::lround(s.dx), my = (int)std::lround(s.dy);
     double kept = 0;
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        const float ox = x + 0.5f - 0.5f * w, oy = y + 0.5f - 0.5f * h;        // from the middle
         float c = 1;
         for (int j = std::max(0, y - 1); j <= std::min(h - 1, y + 1); j++)
             for (int i = std::max(0, x - 1); i <= std::min(w - 1, x + 1); i++) c = std::min(c, s.conf[(size_t)j * w + i]);
-        const int xs = x + mx, ys = y + my;
+        const int xs = (int)std::floor(x + 0.5f + s.m.dx + s.m.xx * ox + s.m.xy * oy);
+        const int ys = (int)std::floor(y + 0.5f + s.m.dy + s.m.yx * ox + s.m.yy * oy);
         const float had = xs >= 0 && xs < w && ys >= 0 && ys < h ? s.n[(size_t)ys * w + xs] : 0.f;
         const float now = std::min(had * c, 64.f) + 1.f;
         s.nn[(size_t)y * w + x] = now;

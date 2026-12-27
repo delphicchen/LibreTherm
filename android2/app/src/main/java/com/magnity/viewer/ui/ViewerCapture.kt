@@ -91,10 +91,10 @@ private fun ViewerViewModel.captureLocation(): Location? =
 
 // ---- screenshot / video ---------------------------------------------------
 
-/** [photo]: at the picture's own size, for a Snap; else the video's. */
-private fun ViewerViewModel.composite(fr: FrameResult, photo: Boolean = false) = FrameComposer.compose(
+/** [scale]: as fine as the frame's own pixels unless a running video has its size already. */
+private fun ViewerViewModel.composite(fr: FrameResult, scale: Int = FrameComposer.finer(fr)) = FrameComposer.compose(
     fr, displayLut(), showMaxRoi, showMinRoi, measures,
-    if (showCenter) centerCelsius(fr) else null, photo)
+    if (showCenter) centerCelsius(fr) else null, scale)
 
 /** [work] on the IO threads, with [fr]'s Bitmap kept from being drawn over meanwhile. */
 private fun ViewerViewModel.withFrame(fr: FrameResult, work: () -> Unit) {
@@ -110,7 +110,7 @@ fun ViewerViewModel.takeScreenshot() {
     withFrame(fr) {
         val loc = captureLocation()
         notice = try {
-            MediaSaver.savePng(ctx, composite(fr, photo = true), loc)
+            MediaSaver.savePng(ctx, composite(fr), loc)
                 ?.let { (_, tagged) ->
                     str(R.string.n_snapshot_saved) + geoSuffix(loc, tagged) +
                         thermalSuffix(fr)
@@ -155,9 +155,9 @@ private fun ViewerViewModel.saveFusionPhotos(fr: FrameResult, shot: FusedShot) {
         save("_ir", R.string.photo_ir) {
             // drawn again from this frame's field, so nothing extra is kept for every frame
             val bmp = renderExec.submit(Callable { thermalPicture(shot.p, HdOut.LOOK).toBitmap() }).get(15, TimeUnit.SECONDS)
-            composite(fr.copy(bitmap = bmp, inset = null, wide = null, wideSrc = null, fused = null), photo = true)
+            composite(fr.copy(bitmap = bmp, inset = null, wide = null, wideSrc = null, fused = null))
         }
-        save("_fusion", R.string.photo_fusion) { composite(fr, photo = true) }
+        save("_fusion", R.string.photo_fusion) { composite(fr) }
         val sep = str(R.string.list_separator)
         notice = if (saved.isEmpty()) str(R.string.n_snapshot_failed)
             else str(R.string.n_photos_saved, saved.joinToString(sep)) + geoSuffix(loc, tagged) +
@@ -184,9 +184,10 @@ fun ViewerViewModel.toggleRecording() {
     val ctx = getApplication<Application>()
     viewModelScope.launch(Dispatchers.IO) {
         val (w, h) = FrameComposer.outSize(fr)
+        val fine = FrameComposer.finer(fr)
         try {
             val loc = captureLocation()
-            val r = VideoRecorder(ctx, w, h, loc)
+            val r = VideoRecorder(ctx, w * fine, h * fine, loc)
             // a failed temperature file must not cost the video
             thermalWriter = if (saveThermalData)
                 runCatching { ThermalStream.Writer(ctx, fr.w, fr.h, emissivity) }
@@ -243,7 +244,8 @@ fun ViewerViewModel.stopRecording() {
 internal fun ViewerViewModel.feedRecorder(fr: FrameResult) {
     val r = recorder ?: return
     val (w, h) = FrameComposer.outSize(fr)
-    if (w != r.width || h != r.height) return     // rotated mid-recording: skip
+    val fine = r.width / w                        // the video's, whatever this frame's
+    if (fine < 1 || w * fine != r.width || h * fine != r.height) return     // rotated mid-recording: skip
     // fr.temps is this frame's own array and never written again
     val t = thermalWriter?.takeIf { !fr.videoOnly && it.width == fr.w && it.height == fr.h }
     if (t != null && thermalBacklog.get() < THERMAL_BACKLOG_MAX) {
@@ -262,7 +264,7 @@ internal fun ViewerViewModel.feedRecorder(fr: FrameResult) {
     recExec.execute {
         var broke = false
         try {
-            val bmp = composite(fr)
+            val bmp = composite(fr, fine)
             val cur = recorder
             if (cur === r && bmp.width == r.width && bmp.height == r.height) r.addFrame(bmp)
         } catch (e: Throwable) {

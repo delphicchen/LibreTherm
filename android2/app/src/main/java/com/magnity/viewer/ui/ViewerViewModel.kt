@@ -1287,7 +1287,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     private val interp by lazy { FrameInterp() }               // present thread
 
     /** The last real frame, its field (what it was upscaled from) and its pixels (none when
-     *  the GPU warps: it reads the frame's own bitmap, made per frame and never reused). */
+     *  the GPU warps: it reads the frame's own bitmap, which [frameBitmaps] leaves alone long enough). */
     internal class Shown(val fr: FrameResult, val field: FloatArray, val px: IntArray, val gen: Int)
 
     /** The GPU warp, made with frame interpolation's first frame on Android 13+; null before,
@@ -1551,7 +1551,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             val inset = android.graphics.RectF(r.rectL, r.rectT, r.rectL + r.rectW, r.rectT + r.rectH)
             val win = Fusion.wideWindow(zoom, dx, dy, ws.view)
             prev.fr.copy(
-                warp = GpuWarp.Frame(f.prev, f.cur, f.flow, base, inset, ws.strength.coerceIn(0f, 1f)),
+                warp = GpuWarp.Frame(f.prev, f.cur, f.flow, base, inset, ws.strength.coerceIn(0f, 1f),
+                                     vivid = fusionHd(present = true) != null),
                 inset = inset, wide = floatArrayOf(zoom, dx, dy, win[0], win[1], win[2]),
                 interpolated = true, wideSrc = null)
         }

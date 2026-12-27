@@ -103,7 +103,7 @@ void paletteRows(const float* p, int W, const uint32_t* lut, Px* out, int y0, in
 template <class Px>
 void up2Rows(const float* p, int W, int H, const uint32_t* lut, Px* out, int y0, int y1) {
     float A[4], B[4];
-    sraccum::cubic(0.25f, A); sraccum::cubic(0.75f, B);
+    srmotion::cubic(0.25f, A); srmotion::cubic(0.75f, B);
     std::vector<float> vb(W + 4), lb(W + 4), hb(W + 4), eb(W), ob(W);
     float* v = vb.data() + 2; float* lo = lb.data() + 2; float* hi = hb.data() + 2;
     float* ev = eb.data(); float* od = ob.data();

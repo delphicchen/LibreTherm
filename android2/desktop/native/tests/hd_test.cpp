@@ -31,13 +31,14 @@ static float scene(float x, float y) {
 }
 struct Frame { Vec truth, net, field; };
 /** The scene moved by (sx, sy), as the network's picture (its own noise) and the sensor's field;
- *  [hot]: something warm at that sensor place. */
-static Frame shoot(float sx, float sy, std::mt19937& rng, int hot = -1) {
+ *  [hot]: something warm at that sensor place; [turn] (radians), [zoom]: about the picture's middle. */
+static Frame shoot(float sx, float sy, std::mt19937& rng, int hot = -1, float turn = 0, float zoom = 1) {
+    const float ca = std::cos(turn) / zoom, sa = std::sin(turn) / zoom, mx = 0.5f * w - 0.5f, my = 0.5f * h - 0.5f;
     std::normal_distribution<float> netN(0.f, 0.02f), senN(0.f, 0.012f);
     Frame f{Vec(16 * w * h), Vec(16 * w * h), Vec(w * h, 0.f)};
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
         const float u = (x + 0.5f) / 4 - 0.5f, v = (y + 0.5f) / 4 - 0.5f;
-        float t = scene(u + sx, v + sy);
+        float t = scene(mx + ca * (u - mx) - sa * (v - my) + sx, my + sa * (u - mx) + ca * (v - my) + sy);
         if (hot >= 0 && (u - hot) * (u - hot) + (v - 80) * (v - 80) < 64) t = 0.9f;
         f.truth[y * W + x] = t; f.net[y * W + x] = t; f.field[(y / 4) * w + x / 4] += t / 16;
     }
@@ -64,7 +65,7 @@ static void averaging() {
         Vec pic = f.net;
         const bool ok = sraccum::accumulate(s, pic.data(), f.field.data(), f.field.data(), w, h, 0, 1, sraccum::Params(), 4, par);
         CHECK(ok == (k > 0), "frame %d averaged: %d", k, ok);
-        if (k > 0) CHECK(std::fabs(s.dx - 0.37f) < 0.25f && std::fabs(s.dy - 0.21f) < 0.25f, "frame %d shift %.2f %.2f", k, s.dx, s.dy);
+        if (k > 0) CHECK(std::fabs(s.m.dx - 0.37f) < 0.25f && std::fabs(s.m.dy - 0.21f) < 0.25f, "frame %d shift %.2f %.2f", k, s.m.dx, s.m.dy);
         if (k > 11) { one += rms(f.net, f.truth); avg += rms(pic, f.truth); n++; }
     }
     CHECK(avg < 0.6 * one, "averaging: error %.4f, one frame's %.4f", avg / n, one / n);
@@ -94,6 +95,51 @@ static void averaging() {
     Frame c = shoot(400.f, 300.f, rng); Vec pic = c.net;
     const bool ok = sraccum::accumulate(s, pic.data(), c.field.data(), c.field.data(), w, h, 0, 1, sraccum::Params(), 4, par);
     CHECK(rms(pic, c.truth) < 1.1 * rms(c.net, c.truth), "a new scene keeps %s of the old one: %.4f", ok ? "some" : "none", rms(pic, c.truth));
+}
+
+/** A hand that turns the phone and steps closer while it drifts: the corners as good as the middle. */
+static void turning() {
+    std::mt19937 rng(11);
+    sraccum::State s; double one = 0, avg = 0, mid = 0; int n = 0;
+    const float turn = 0.4f * 3.14159265f / 180, zoom = 1.003f;
+    for (int k = 0; k < 24; k++) {
+        const Frame f = shoot(0.3f * k, -0.2f * k, rng, -1, turn * k, std::pow(zoom, (float)k));
+        Vec pic = f.net;
+        sraccum::accumulate(s, pic.data(), f.field.data(), f.field.data(), w, h, 0, 1, sraccum::Params(), 4, par);
+        if (k < 12) continue;
+        // hist = the frame before: a place there is the present one turned back and drawn together
+        CHECK(std::fabs(std::fabs(s.m.yx) - turn) < 0.0015f && std::fabs(s.m.yx + s.m.xy) < 0.0015f, "frame %d turn %.4f, true %.4f", k, s.m.yx, turn);
+        CHECK(std::fabs(std::fabs(s.m.xx) - 0.003f) < 0.0015f && std::fabs(s.m.xx - s.m.yy) < 0.0015f, "frame %d zoom %.4f %.4f", k, s.m.xx, s.m.yy);
+        for (int c = 0; c < 4; c++) {
+            const int x = c & 1 ? W - 110 : 14, y = c & 2 ? H - 110 : 14;
+            one += rms(f.net, f.truth, x, x + 96, y, y + 96) / 4; avg += rms(pic, f.truth, x, x + 96, y, y + 96) / 4;
+        }
+        mid += rms(pic, f.truth, W / 2 - 60, W / 2 + 60, H / 2 - 60, H / 2 + 60); n++;
+    }
+    CHECK(avg < 0.65 * one && avg < 1.35 * mid, "turning: corners %.4f, the middle %.4f, one frame %.4f", avg / n, mid / n, one / n);
+    std::printf("hd: a turning hand: corners %.4f from the truth, the middle %.4f, one frame %.4f\n", avg / n, mid / n, one / n);
+
+    // movedRow against a smooth function anywhere, and nothing where it would come from outside
+    Vec in(W * H), out(W), tmp(W + 4);
+    auto fn = [](float x, float y) { return std::sin(0.05f * x) * std::cos(0.04f * y) + 0.002f * x; };
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) in[y * W + x] = fn(x, y);
+    const srmotion::Motion maps[] = {{0, 0, 0, 0, 0, 0}, {1.3f, -2.6f, 0, 0, 0, 0}, {-3.4f, 0.7f, 0.012f, -0.03f, 0.03f, 0.008f},
+                                     {9.f, 11.f, -0.05f, 0.06f, -0.04f, 0.07f}, {0, 0, 0, 0.02f, 0, 0}, {0, 0, 0, 0, -0.02f, 0}, {200.f, 0, 0, 0, 0, 0}};
+    for (const auto& m : maps) {
+        double worst = 0; int wrong = 0;
+        for (int y = 0; y < H; y++) {
+            srmotion::movedRow(in.data(), W, H, 4, m, y, tmp.data(), out.data());
+            for (int x = 0; x < W; x++) {
+                const float u = x + 0.5f - 0.5f * W, v = y + 0.5f - 0.5f * H;
+                const float X = x + 4 * m.dx + m.xx * u + m.xy * v, Y = y + 4 * m.dy + m.yx * u + m.yy * v;
+                const float edge = std::min(std::min(X, W - X), std::min(Y, H - Y));       // < 0: outside
+                if (std::fabs(edge) > 0.01f) wrong += (out[x] > srmotion::NONE * 0.5f) != (edge > 0);
+                if (edge > 2 && X < W - 3 && Y < H - 3) worst = std::max(worst, (double)std::fabs(out[x] - fn(X, Y)));
+            }
+        }
+        CHECK(wrong == 0 && worst < 1.5e-3, "moved by %.1f %.1f %.3f %.3f %.3f %.3f: %d places wrong, off by %.5f",
+              m.dx, m.dy, m.xx, m.xy, m.yx, m.yy, wrong, worst);
+    }
 }
 
 static void movingObject() {
@@ -167,6 +213,14 @@ static void fusion() {
             else CHECK(px == ref[m], "rotation %d, picture %d differs from 0", rot, m);
         }
     }
+    // the mix: brightness shared out by the weight, the thermal colours nearly all kept
+    {
+        std::vector<uint8_t> grey(uw * uh, 120); fusionhd::Session s; std::vector<int32_t> px(tw * th, (int32_t)0xFFC86428u);
+        fusionhd::overlay(s, fusionhd::Luma{grey.data(), uw, uh, 0, 1}, px.data(), tw, th, false, 0.6f, 1.6f, 0, 0, nullptr, 0, 0, 4, par);
+        const uint32_t c = (uint32_t)px[160 * tw + 120]; const int R = c >> 16 & 255, G = c >> 8 & 255, B = c & 255;
+        const float y0 = 0.299f * 200 + 0.587f * 100 + 0.114f * 40, y = 0.299f * R + 0.587f * G + 0.114f * B;
+        CHECK(std::fabs(y - (0.6f * y0 + 0.4f * 120)) < 1.5f && R - B > 0.9f * 160, "blend %d %d %d", R, G, B);
+    }
     // the square's left side as a line: bright on the dark thermal colour, thin, and nothing between
     int run = 0, worst = 0, lines = 0;
     for (int x = 0; x < tw; x++) {
@@ -209,7 +263,7 @@ static void cameraFrame() {
 }
 
 int main(int argc, char** argv) {
-    averaging(); movingObject(); finish(); fusion(); cameraFrame();
+    averaging(); turning(); movingObject(); finish(); fusion(); cameraFrame();
     if (argc > 1 && std::string(argv[1]) == "bench") {
         std::mt19937 rng(1); sraccum::State s; double t = 0;
         for (int k = 0; k < 20; k++) {
