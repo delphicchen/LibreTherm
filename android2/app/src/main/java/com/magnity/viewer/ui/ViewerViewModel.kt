@@ -64,6 +64,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** One processed display frame + measurement results. */
 /** The gain chip's choice: a fixed gain, or [AUTO] (switches by the scene, see
@@ -886,8 +887,9 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         ThermalSources.learned = parseUsbIds(tiny2cIds)
 
         // Poll-based auto-connect — USB attach broadcasts are unreliable on newer
-        // Androids; scanning UsbManager every 2 s always works.
-        viewModelScope.launch(Dispatchers.IO) {
+        // Androids; scanning UsbManager every 2 s always works. By way of the main thread's
+        // queue: a camera must not start streaming before the rest of this class exists.
+        viewModelScope.launch(Dispatchers.Main) { withContext(Dispatchers.IO) {
             val ctx = getApplication<Application>()
             val usb = ctx.getSystemService(Context.USB_SERVICE) as UsbManager
             while (isActive) {
@@ -899,7 +901,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
                 autoConnectOnce(usb, all)
                 delay(2000)
             }
-        }
+        } }
 
         // Mirror the RGB focus diagnostics into Compose state (~2 Hz) so the drawer
         // line updates without the camera executor touching UI state itself. Only while
