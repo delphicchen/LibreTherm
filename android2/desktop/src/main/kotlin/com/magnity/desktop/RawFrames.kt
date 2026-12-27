@@ -83,7 +83,7 @@ object RawFrames {
 
     /** No serial number or path: the USB ids only ([UvcRaw.Device.usbId]). */
     private fun info(dev: UvcRaw.Device, got: List<Mode>) = buildString {
-        appendLine("LibreTherm Desktop ${System.getProperty("jpackage.app-version") ?: "?"}, ${System.getProperty("os.name")} ${System.getProperty("os.version")}")
+        appendLine("LibreTherm Desktop ${AppInfo.version}, ${System.getProperty("os.name")} ${System.getProperty("os.version")}")
         appendLine("Camera: ${dev.name}, USB ${dev.usbId ?: "?"}")
         appendLine("Formats: ${dev.formats.joinToString()}${dev.problem?.let { " ($it)" } ?: ""}")
         for (m in got) {

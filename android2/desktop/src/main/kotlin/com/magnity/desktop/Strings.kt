@@ -113,8 +113,25 @@ object S {
     val loop get() = t("Loop", "循環", "循环")
     val camera get() = t("Camera", "熱像儀", "热像仪")
     val findCameras get() = t("Find cameras", "尋找熱像儀", "寻找热像仪")
-    val noCamera get() = t("No camera found. Plug the camera in and try again.", "找不到熱像儀，接上後再按一次。",
-                     "找不到热像仪，接上后再按一次。")
+    // no thermal camera in the list: what is on USB (UsbSeen)
+    val noThermal get() = t("No thermal camera found: this computer does not see one it knows on USB.",
+                            "找不到熱像儀：這台電腦的 USB 上沒有認得的熱像儀。", "找不到热像仪：这台电脑的 USB 上没有认得的热像仪。")
+    val checkCable get() = t("Try another cable (many USB-C cables only charge), turn the plug over, or use another port. Then press Find cameras.",
+                             "請換一條能傳資料的線（很多 USB-C 線只能充電）、把接頭翻面，或換一個 USB 孔，再按「尋找熱像儀」。",
+                             "请换一条能传数据的线（很多 USB-C 线只能充电）、把接头翻面，或换一个 USB 口，再按「寻找热像仪」。")
+    fun thermalNotReady(which: String) = t("On USB, but it can't be opened here: $which. Unplug it and plug it in again, and close other camera apps. If that does not help, this version may not support it yet.",
+                                           "USB 上有 $which，但這裡無法開啟。請重新插拔，並關閉其他相機程式；還是不行的話，可能是這個版本尚未支援。",
+                                           "USB 上有 $which，但这里无法打开。请重新插拔，并关闭其他相机程序；还是不行的话，可能是这个版本尚未支持。")
+    fun usbSeen(list: String) = t("On USB now (send us this list if your camera is in it):\n$list", "目前 USB 上的裝置（如果你的熱像儀在裡面，請把這份清單傳給我們）：\n$list",
+                                  "目前 USB 上的设备（如果你的热像仪在里面，请把这份清单发给我们）：\n$list")
+    val usbNothing get() = t("Nothing is on USB.", "USB 上沒有任何裝置。", "USB 上没有任何设备。")
+    fun usbUnreadable(why: String) = t("USB can't be read: $why", "無法讀取 USB：$why", "无法读取 USB：$why")
+    val usbCamera get() = t("camera", "攝影機", "摄像头")
+    val usbAudio get() = t("audio", "音訊裝置", "音频设备")
+    val usbStorage get() = t("storage", "儲存裝置", "存储设备")
+    val usbWireless get() = t("Bluetooth / wireless", "藍牙／無線", "蓝牙／无线")
+    val usbPrinter get() = t("printer", "印表機", "打印机")
+    val usbInput get() = t("keyboard / mouse or similar", "鍵盤、滑鼠之類", "键盘、鼠标之类")
     val otherCamera get() = t("not a thermal camera — brightness shown as °C, to test the path only",
                         "不是熱像儀 — 亮度當溫度顯示，只用來測試", "不是热像仪 — 亮度当温度显示，仅用于测试")
     val cameraInTesting get() = t("in testing: check its temperatures against something you know",
@@ -281,7 +298,8 @@ object S {
     val panelHide get() = t("Hide the side panel", "收起側欄", "收起侧栏")
     val languageTitle get() = t("Language", "語言", "语言")
     val tempUnitTitle get() = t("Temperature unit", "溫度單位", "温度单位")
-    val folders get() = t("Folders", "資料夾", "文件夹")
+    val folders get() = t("Where files are saved", "檔案存放位置", "文件保存位置")
+    val change get() = t("Change…", "變更…", "更改…")
     val info get() = t("About what is shown", "目前內容", "当前内容")
     val keepAspect get() = t("Keep the picture's proportions", "保持畫面比例", "保持画面比例")
     val keepAspectHint get() = t("off: stretched to fill the window", "關閉時拉伸填滿視窗", "关闭时拉伸填满窗口")

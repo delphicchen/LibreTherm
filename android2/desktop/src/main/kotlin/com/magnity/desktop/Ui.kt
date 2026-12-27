@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -109,7 +110,7 @@ private val BAR_ON = Color(0xFF1F6FEB)
 
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
-fun App(p: Player, onOpen: () -> Unit, onRecordDir: () -> Unit) {
+fun App(p: Player, onOpen: () -> Unit) {
     // a recording dropped on the window opens
     val drop = remember(p) {
         object : DragAndDropTarget {
@@ -145,7 +146,7 @@ fun App(p: Player, onOpen: () -> Unit, onRecordDir: () -> Unit) {
                 }
                 if (p.panel && !p.fullscreen) {
                     VerticalDivider(color = BAR_BG)
-                    SidePanel(p, onOpen, onRecordDir)
+                    SidePanel(p, onOpen)
                 }
             }
         }
@@ -221,10 +222,31 @@ private fun TopBar(p: Player, onOpen: () -> Unit) {
             if (p.recFile != null) BarButton(S.stopRecord, AppIcons.Stop, if (level == 2) null else S.stopRecord, "Ctrl+R", tint = HOT) { p.toggleRecording() }
             else BarButton(S.record, AppIcons.Record, if (level == 2) null else S.record, "Ctrl+R", tint = HOT) { p.toggleRecording() }
         }
+        FoldersMenu(p)
         BarButton(S.fullscreen, AppIcons.Fullscreen, key = "F11") { p.fullscreen = true }
         BarButton(if (p.panel) S.panelHide else S.panelShow, AppIcons.Panel, on = p.panel) { p.panel = !p.panel }
     })
 }
+
+/** Where snapshots and recordings go, beside the buttons that make them. */
+@Composable
+private fun FoldersMenu(p: Player) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        BarButton(S.folders, AppIcons.Folder) { open = true }
+        DropdownMenu(open, { open = false }) {
+            FolderItem(S.snapshotFolderTitle, p.snapshotDir) { open = false; p.pickSnapshotDir() }
+            FolderItem(S.recordFolderTitle, p.recordDir) { open = false; p.pickRecordDir() }
+        }
+    }
+}
+
+@Composable
+private fun FolderItem(title: String, path: String, onClick: () -> Unit) =
+    DropdownMenuItem(text = { Column(Modifier.widthIn(max = 420.dp)) {
+        Text(title, fontSize = 13.sp, color = FG)
+        Text(path, fontSize = 11.sp, color = DIM, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    } }, trailingIcon = { Text(S.change, fontSize = 12.sp, color = ACCENT) }, onClick = onClick)
 
 @Composable
 private fun BarGap() = Box(Modifier.padding(horizontal = 3.dp).width(1.dp).height(24.dp).background(BAR_BG))
@@ -266,7 +288,8 @@ private fun Start(p: Player, onOpen: () -> Unit) {
             for (c in p.cameras) StartRow({ pickCamera(p, c) }) {
                 Text(c.title, fontSize = 13.sp, color = FG); Text(c.detail, fontSize = 11.sp, color = DIM)
             }
-            if (p.cameras.isEmpty()) Text(p.cameraNote ?: S.scanning, fontSize = 12.sp, color = DIM, modifier = Modifier.padding(10.dp))
+            val note = p.cameraNote ?: S.scanning.takeIf { p.cameras.isEmpty() }
+            note?.let { SelectionContainer { Text(it, fontSize = 12.sp, color = DIM, modifier = Modifier.padding(10.dp)) } }
         }
         if (p.recent.isNotEmpty()) StartList(S.recent) { for (f in p.recent.take(5)) StartRow({ p.open(f) }) { RecentName(f) } }
     }
@@ -323,9 +346,11 @@ private fun CameraMenu(p: Player, few: Boolean) {
                                      onClick = { open = false; if (pickSdk(p)) p.scanCameras() })
                 c.uvc?.takeIf { it.id != shown?.id }?.let { rawFrames(it) }
             }
-            if (p.cameras.isEmpty())
-                Text(p.cameraNote ?: S.noCameras, fontSize = 12.sp, color = DIM,
-                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 380.dp))
+            // with a camera running, "none found" would only confuse: its own entry may be missing here
+            (if (p.live == null) p.cameraNote ?: S.noCameras.takeIf { p.cameras.isEmpty() } else null)?.let {
+                SelectionContainer { Text(it, fontSize = 12.sp, color = DIM,
+                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 380.dp)) }
+            }
             HorizontalDivider()
             DropdownMenuItem(text = { Text(S.findCameras) }, onClick = { p.scanCameras() })
         }

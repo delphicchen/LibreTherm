@@ -25,7 +25,9 @@ interface LiveSource : AutoCloseable {
  *  whose vendor SDK the user points to once (Mag160). */
 class CameraChoice(val title: String, val detail: String, val needsSdk: Boolean = false,
                    /** Set for a UVC camera: its raw frames can be saved ([RawFrames]). */
-                   val uvc: UvcRaw.Device? = null, val open: () -> LiveSource)
+                   val uvc: UvcRaw.Device? = null,
+                   /** False for an ordinary camera, and one that would not say what it is. */
+                   val thermal: Boolean = true, val open: () -> LiveSource)
 
 /**
  * Thermal modules that stream temperatures inside an ordinary UVC YUYV frame — the layouts
@@ -151,9 +153,9 @@ class UvcSource(val dev: UvcRaw.Device, private val fmt: UvcRaw.Format,
                              CameraKind.GENERIC -> "$f — ${S.otherCamera}"
                              CameraKind.X3 -> "${d.name} · $f — ${S.cameraInTesting}"
                              else -> "${d.name} · $f"
-                         } + (d.problem?.let { " · " + S.cameraNoAnswer(it) } ?: ""), uvc = d) { UvcSource(d, f) }
+                         } + (d.problem?.let { " · " + S.cameraNoAnswer(it) } ?: ""), uvc = d, thermal = kind != CameraKind.GENERIC) { UvcSource(d, f) }
         } + all.filter { it.formats.isEmpty() && it.problem != null }.map { d ->
-            CameraChoice(d.name, S.cameraNoAnswer(d.problem!!)) { throw java.io.IOException(S.cameraNoAnswer(d.problem)) }
+            CameraChoice(d.name, S.cameraNoAnswer(d.problem!!), thermal = false) { throw java.io.IOException(S.cameraNoAnswer(d.problem)) }
         }
     }
 }
