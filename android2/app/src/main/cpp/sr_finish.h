@@ -156,12 +156,14 @@ void picture(const S* s, Buffers& b, sraccum::State* acc, const float* o0, const
             const float* l = vlo.data(); const float* u = vhi.data();
             const float* p0 = o0 + r;
             float* d = b.pic.data() + r;
+            // max(limit, value) in this order: it turns a NaN from a faulty GPU into the limit, or the
+            // average would keep it for good
             if (o1) {
                 const float* p1 = o1 + r; const float* p2 = o2 + r;
                 for (int x = 0; x < W; x++)
-                    d[x] = std::min(std::max(std::min(std::max((p0[x] + p1[x] + p2[x]) * (1.f / 3.f), l[x]), u[x]), 0.f), 1.f);
+                    d[x] = std::min(std::max(std::min(std::max(l[x], (p0[x] + p1[x] + p2[x]) * (1.f / 3.f)), u[x]), 0.f), 1.f);
             } else {
-                for (int x = 0; x < W; x++) d[x] = std::min(std::max(std::min(std::max(p0[x], l[x]), u[x]), 0.f), 1.f);
+                for (int x = 0; x < W; x++) d[x] = std::min(std::max(std::min(std::max(l[x], p0[x]), u[x]), 0.f), 1.f);
             }
         }
     });

@@ -216,6 +216,28 @@ static void finish() {
     CHECK(far < W * H / 200, "doubled: %d pixels away from the 4× picture", far);
 }
 
+/** A faulty GPU's NaN and infinities in one frame: gone with the next ones, not kept by the average. */
+static void badNumbers() {
+    std::mt19937 rng(5);
+    struct S { std::vector<float> gmin, gmax; } g;
+    srfinish::Buffers b, clean; sraccum::State s, c;
+    int bad = 0; double worst = 0;
+    for (int k = 0; k < 12; k++) {
+        Frame f = shoot(0.3f * k, 0.2f * k, rng);
+        srcore::neighbourRange(f.field.data(), w, h, g.gmin, g.gmax);
+        srfinish::picture(&g, clean, &c, f.net.data(), nullptr, nullptr, f.field.data(), f.field.data(), w, h, 0, 1, 4, par);
+        if (k == 3) for (int y = 200; y < 240; y++) for (int x = 200; x < 240; x++)
+            f.net[y * W + x] = x < 215 ? NAN : x < 230 ? INFINITY : -INFINITY;
+        srfinish::picture(&g, b, &s, f.net.data(), nullptr, nullptr, f.field.data(), f.field.data(), w, h, 0, 1, 4, par);
+        for (int i = 0; i < W * H; i++) {
+            if (!(b.sharp[i] >= 0.f && b.sharp[i] <= 1.f) || !std::isfinite(s.model[i])) bad++;
+            else if (k == 11) worst = std::max(worst, (double)std::fabs(b.sharp[i] - clean.sharp[i]));
+        }
+    }
+    CHECK(bad == 0, "bad numbers: %d pixels of them in the picture or the average", bad);
+    CHECK(worst < 0.05, "bad numbers: 8 frames later still %.3f off", worst);
+}
+
 // ---- fusion
 
 static uint8_t visible(int x, int y) {          // upright 480×640: a bright square and a slope
@@ -304,7 +326,7 @@ static void cameraFrame() {
 }
 
 int main(int argc, char** argv) {
-    averaging(); turning(); fastPan(); movingObject(); finish(); fusion(); cameraFrame();
+    averaging(); turning(); fastPan(); movingObject(); finish(); badNumbers(); fusion(); cameraFrame();
     if (argc > 1 && std::string(argv[1]) == "bench") {
         std::mt19937 rng(1); sraccum::State s; double t = 0;
         for (int k = 0; k < 20; k++) {
