@@ -15,7 +15,7 @@
 //
 // No estimate (a flat scene, a shift over 16 px), or the two differ everywhere: the picture
 // passes as it is and the model starts again. Rows can be spread over threads ([Par], as v8align::alignBurst).
-// Reference: sr_train/scripts/accum_ref.py (numpy), measured there on bursts with truth.
+// Measured with sr_train/scripts/hd_eval.py, on bursts with truth and on recordings.
 #pragma once
 
 #include <algorithm>
@@ -42,6 +42,8 @@ struct Params {
     float keepRes = 0.93f;     // its average's largest share: about the last 27 frames count
     float core = 2.0f;         // Wiener: this much noise variance expected in the average
     float detail = 1.0f;       // share of it added back, 0 = off
+    float still = 0.1f;        // none of it while the camera wandered less than this many sensor
+    float moved = 0.4f;        // pixels, all of it from here on: see [detail]
     bool map = true;           // registered with turn, zoom and tilt (sr_motion.h), not the shift alone
 };
 constexpr float SIGMA_MIN = 0.0015f;
@@ -59,6 +61,8 @@ struct State {
     float noise = 0;                       // usual spread of the difference, field units; 0 = not known
     srmotion::Motion m;                    // how the last frame had moved
     float kept = 0;                        // … and its share kept (diagnostics)
+    float at[2] = {}, var[2] = {};         // where the camera points, from its mean over [keepRes]'s frames; the spread
+    float wander = 0;                      // 0 = held dead still … 1 = the fixed pattern averages away
     void reset() { have = false; }
 };
 
@@ -116,12 +120,14 @@ inline void upRow(const std::vector<float>& v, int n, int rows, int y, float* t,
  * the sensor's grid: mostly noise, but averaged along with the scene's movement (at twice the
  * sensor's grid) the noise and the sensor's fixed pattern go and what belongs to the scene stays.
  * Added to [pic] by a Wiener share: all of it where the average holds clearly more than the noise
- * left in it, nothing on a plain surface. [s].pic is the frame's own picture, [s].wres the
- * average's share per pixel.
+ * left in it, nothing on a plain surface. A camera held dead still sees its own fixed pattern at
+ * the same places of the scene all the time, and nothing tells the two apart: no detail then
+ * (synthetic scenes: up to −0.8 dB still, +0.3 to +0.8 dB once it wanders by half a pixel).
+ * [s].pic is the frame's own picture, [s].wres the average's share per pixel, [share] of it all.
  */
 template <class Par>
 void detail(State& s, float* pic, const float* field, int w, int h, float lo, float hi, const Params& P,
-            int parts, Par&& par) {
+            float share, int parts, Par&& par) {
     const size_t n = (size_t)w * h;
     const int W2 = 2 * w, H2 = 2 * h, W = 4 * w;
     const float span = std::max(hi - lo, 1e-6f), inv = 1.f / span;
@@ -170,7 +176,7 @@ void detail(State& s, float* pic, const float* field, int w, int h, float lo, fl
     box3(s.e2.data(), w, h, s.e2b.data()); box3(s.e2b.data(), w, h, s.e2.data());
     for (size_t i = 0; i < n; i++) {
         const float k = s.wres[i], left = var * (1 - k) / (1 + k) * 0.5f;      // ×½: interpolated
-        s.e2b[i] = P.detail * inv * std::max(0.f, 1.f - P.core * left / std::max(s.e2[i], 1e-12f));
+        s.e2b[i] = share * inv * std::max(0.f, 1.f - P.core * left / std::max(s.e2[i], 1e-12f));
     }
     // its share of the average, in the picture's units ([s].resMoved has served), then doubled on to it
     par(parts, [&](int k) {
@@ -216,6 +222,7 @@ bool accumulate(State& s, float* pic, const float* field, const float* calm, int
         for (size_t i = 0; i < 16 * n; i++) s.model[i] = pic[i] * span + lo;
         s.n.assign(n, 1.f);
         s.res.assign(4 * n, 0.f);
+        s.at[0] = s.at[1] = s.var[0] = s.var[1] = s.wander = 0;
         return false;
     };
     if (!s.have || s.w != w || s.h != h) return start();
@@ -349,7 +356,14 @@ bool accumulate(State& s, float* pic, const float* field, const float* calm, int
             }
         }
     });
-    if (P.detail > 0) detail(s, pic, field, w, h, lo, hi, P, parts, par);
+    const float step[2] = {s.m.dx, s.m.dy}, now = 1 - P.keepRes;
+    for (int i = 0; i < 2; i++) {
+        const float d = s.at[i] + step[i];
+        s.var[i] = P.keepRes * (s.var[i] + now * d * d);
+        s.at[i] = P.keepRes * d;
+    }
+    s.wander = std::min(std::max((std::sqrt(s.var[0] + s.var[1]) - P.still) / (P.moved - P.still), 0.f), 1.f);
+    if (P.detail > 0) detail(s, pic, field, w, h, lo, hi, P, P.detail * s.wander, parts, par);
     return true;
 }
 

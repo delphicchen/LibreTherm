@@ -14,8 +14,9 @@
 namespace srfinish {
 
 /** Unsharp mask on the averaged picture: amount, and a Gaussian of σ 1.6 of its pixels
- *  (sr_train/scripts/accum_eval.py: +0.5 dB and 4 % steeper edges than the single picture). */
+ *  (sr_train/scripts/hd_eval.py measures the whole: +0.8 dB on the single picture). */
 constexpr float SHARP = 0.6f;
+constexpr float SHARP_STILL = 0.2f;     // … while the sensor's fixed pattern is still in it (sraccum::State::wander)
 constexpr float BLUR[4] = {0.25605f, 0.21061f, 0.11722f, 0.04414f};
 constexpr int LUT_N = 1024;
 
@@ -46,9 +47,9 @@ void guardRow(const S* s, int w, int h, int oy, float* tmp, float* vlo, float* v
     vlo[4 * w - 2] = vlo[4 * w - 1] = rmn[w - 1]; vhi[4 * w - 2] = vhi[4 * w - 1] = rmx[w - 1];
 }
 
-/** Rows [y0, y1) of [p] (W×H) sharpened into [out], inside the range guard and 0..1. */
+/** Rows [y0, y1) of [p] (W×H) sharpened by [amount] into [out], inside the range guard and 0..1. */
 template <class S>
-void sharpRows(const S* s, const float* p, int w, int h, float* out, int y0, int y1) {
+void sharpRows(const S* s, const float* p, int w, int h, float amount, float* out, int y0, int y1) {
     const int W = 4 * w, H = 4 * h;
     std::vector<float> v(W + 6), g(2 * w), lo(W), hi(W);
     auto row = [&](int y) { return p + (size_t)std::min(std::max(y, 0), H - 1) * W; };
@@ -67,7 +68,7 @@ void sharpRows(const S* s, const float* p, int w, int h, float* out, int y0, int
         for (int x = 0; x < W; x++) {
             const float b = BLUR[0] * t[x] + BLUR[1] * (t[x - 1] + t[x + 1]) + BLUR[2] * (t[x - 2] + t[x + 2]) +
                             BLUR[3] * (t[x - 3] + t[x + 3]);
-            float q = r0[x] + SHARP * (r0[x] - b);
+            float q = r0[x] + amount * (r0[x] - b);
             q = std::min(std::max(q, l[x]), u[x]);
             o[x] = std::min(std::max(q, 0.f), 1.f);
         }
@@ -165,7 +166,8 @@ void picture(const S* s, Buffers& b, sraccum::State* acc, const float* o0, const
         }
     });
     if (acc) sraccum::accumulate(*acc, b.pic.data(), field, calm, w, h, lo, hi, P, parts, par);
-    par(parts, [&](int k) { sharpRows(s, b.pic.data(), w, h, b.sharp.data(), H * k / parts, H * (k + 1) / parts); });
+    const float amount = SHARP_STILL + (acc ? acc->wander : 0.f) * (SHARP - SHARP_STILL);
+    par(parts, [&](int k) { sharpRows(s, b.pic.data(), w, h, amount, b.sharp.data(), H * k / parts, H * (k + 1) / parts); });
 }
 
 /** [b].sharp as ARGB: [scale] 1 = 4w × 4h, 2 = 8w × 8h. */
