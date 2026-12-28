@@ -3,7 +3,7 @@
 # second round, resume state included. One colab call at a time. $OUT/status.log — watch_v9.sh. Stop: touch $OUT/stop;
 # when every run is done it pulls the last files, ends the VM and stops by itself.
 S=${S:-v9sr}; OUT=${OUT:-$HOME/v9}; C=${C:-$HOME/.local/bin/colabpt}; HERE=$(dirname "$(readlink -f "$0")")
-TAGS=${TAGS:-"c3_k80 t64_k80 c3_k60"}; q() { grep -v "update\|new version\|silence"; }
+TAGS=${TAGS:-"c3_d30 t64_d30 c3_d15"}; q() { grep -v "update\|new version\|silence"; }
 mkdir -p "$OUT/ckpt"; rm -f "$OUT/stop"; n=0; fails=0
 pull() { for t in $TAGS; do mkdir -p "$OUT/ckpt/$t"
   for f in $(timeout 120 "$C" ls -s "$S" "/content/v9/runs/$t" 2>&1 | grep -o "net_[0-9]*\.pth" | sort -u); do
