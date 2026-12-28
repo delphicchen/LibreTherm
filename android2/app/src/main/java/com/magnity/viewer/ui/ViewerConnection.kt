@@ -342,8 +342,9 @@ private fun ViewerViewModel.initGain() {
         GainMode.valueOf(prefs.getString("gain_mode@${sdk.kind}", null) ?: "HIGH")
     }.getOrDefault(GainMode.HIGH)
     val g = if (gainMode == GainMode.LOW) Gain.LOW else Gain.HIGH   // AUTO starts high
-    if (!sdk.setGain(g)) Log.w(TAG, "gain $g not applied on connect")
-    gainNow = g
+    val ok = sdk.setGain(g)
+    if (!ok) Log.w(TAG, "gain $g not applied on connect")
+    gainNow = if (ok) g else sdk.gainActual ?: g      // the label tells what the camera is in
     gainSwitchedAt = android.os.SystemClock.elapsedRealtime()
     gainCondSince = 0L
 }

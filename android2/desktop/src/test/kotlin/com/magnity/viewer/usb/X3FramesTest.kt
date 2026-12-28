@@ -65,4 +65,39 @@ class X3FramesTest {
         assertEquals(listOf(0, 6), b.indices.filter { b[it] != w[it] })
         assertEquals(9, b[6])                                    // the one read is untouched
     }
+
+    /** An answer to 2077 listing [r] as {code, low, high}. */
+    private fun caps(vararg r: IntArray, change: Int = 2) = ByteArray(0x1fc).also { b ->
+        b[0x5d] = r.size.toByte(); b[0xb8] = change.toByte()
+        r.forEachIndexed { i, (id, lo, hi) ->
+            val o = 0x5e + 9 * i
+            b[o] = id.toByte()
+            for (k in 0..3) { b[o + 1 + k] = (hi shr 8 * k).toByte(); b[o + 5 + k] = (lo shr 8 * k).toByte() }
+        }
+    }
+
+    @Test
+    fun rangesComeFromTheCamera() {
+        val r = Hik4117Source.parseRanges(caps(intArrayOf(3, 0, 400), intArrayOf(2, -20, 150)))
+        val (hi, lo) = Hik4117Source.gainRanges(r)!!
+        assertEquals(listOf(2, -20, 150), listOf(hi.id, hi.lowC, hi.highC))
+        assertEquals(listOf(3, 0, 400), listOf(lo.id, lo.lowC, lo.highC))
+    }
+
+    @Test
+    fun noSwitchWithoutTwoSaneRanges() {
+        val two = arrayOf(intArrayOf(1, -20, 150), intArrayOf(2, 0, 400))
+        assertEquals(0, Hik4117Source.parseRanges(caps(*two, change = 1)).size)       // cannot be changed
+        assertEquals(0, Hik4117Source.parseRanges(ByteArray(40)).size)                // short
+        assertEquals(0, Hik4117Source.parseRanges(ByteArray(0x1fc)).size)             // zeros
+        assertEquals(0, Hik4117Source.parseRanges(caps(two[0], intArrayOf(1, 0, 400))).size)
+        assertEquals(0, Hik4117Source.parseRanges(caps(intArrayOf(1, 800, 2500))).size)   // not °C
+        assertEquals(null, Hik4117Source.gainRanges(Hik4117Source.parseRanges(caps(two[0]))))
+    }
+
+    @Test
+    fun serialNumberStaysOutOfReports() {
+        assertEquals("APP  20012 BUILD 20250207 | FPGA 444404 BUILD 20250207 | 2.0 | FSYAB*** | *** | HM-TM32-3RG/T20240904AACHAB***",
+            Hik4117Source.maskSerial("APP  20012 BUILD 20250207 | FPGA 444404 BUILD 20250207 | 2.0 | FSYAB1234567 | 0123456789 | HM-TM32-3RG/T20240904AACHAB1234567"))
+    }
 }
