@@ -47,6 +47,28 @@ internal class Mp4(file: File, private val w: Int, private val h: Int) : AutoClo
     }
 }
 
+/** An MP4 of pictures as a snapshot has them ([Export.picture]): each with its marks and colour
+ *  bar. Its size is the first picture's. One thread at a time. */
+internal class VideoFile(private val file: File) : AutoCloseable {
+    private var out: Mp4? = null
+    private var canvas: BufferedImage? = null
+    private var last = Long.MIN_VALUE
+
+    /** False: no later than the one before, left out. */
+    fun add(r: Rendered, look: Look, o: Overlay): Boolean {
+        if (r.tMs <= last) return false
+        last = r.tMs
+        val pic = Export.picture(r, look, o, VideoWriter.scaleFor(r))
+        val c = canvas ?: BufferedImage(pic.width + 1 and -2, pic.height + 1 and -2, BufferedImage.TYPE_INT_RGB).also { canvas = it }
+        val v = out ?: Mp4(file, c.width, c.height).also { out = it }
+        VideoWriter.fit(pic, c)
+        v.add((c.raster.dataBuffer as DataBufferInt).data, r.tMs)
+        return true
+    }
+
+    override fun close() { val v = out; out = null; v?.close() }
+}
+
 /**
  * The pictures shown, as a video any player opens: each with its marks and colour bar, as a
  * snapshot has them ([Export.picture]). Drawn and encoded on a thread of its own; where that
@@ -77,25 +99,17 @@ class VideoWriter(val file: File, private val onFail: (Throwable) -> Unit = {}) 
     override fun close() { finish(); join() }
 
     private fun work() {
-        var out: Mp4? = null
-        var canvas: BufferedImage? = null
-        var last = Long.MIN_VALUE
+        val out = VideoFile(file)
         try {
             while (true) {
                 val it = queue.poll(100, TimeUnit.MILLISECONDS) ?: if (ending) break else continue
-                if (it.r.tMs <= last) continue
-                last = it.r.tMs
-                val pic = Export.picture(it.r, it.look, it.o, scaleFor(it.r))
-                val c = canvas ?: BufferedImage(pic.width + 1 and -2, pic.height + 1 and -2, BufferedImage.TYPE_INT_RGB).also { c -> canvas = c }
-                val o = out ?: Mp4(file, c.width, c.height).also { m -> out = m }
-                fit(pic, c)
-                o.add((c.raster.dataBuffer as DataBufferInt).data, it.r.tMs)
+                if (!out.add(it.r, it.look, it.o)) continue
                 written.incrementAndGet()
             }
-            out?.close()
+            out.close()
         } catch (e: Throwable) {
             failed = true; queue.clear()
-            runCatching { out?.close() }
+            runCatching { out.close() }
             onFail(e)
         }
         if (written.get() == 0) file.delete()

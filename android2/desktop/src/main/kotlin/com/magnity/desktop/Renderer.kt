@@ -59,6 +59,9 @@ class Rendered(
     /** The γ the picture was drawn with ([Look.gamma], or AUTO γ's pick). */
     val gamma: Float = 1f,
 ) {
+    /** [argb] shown with this frame's readouts, at [at]: an in-between picture (Interp). */
+    fun picture(argb: IntArray, at: Long) = Rendered(index, at, raw, w, h, argb, pw, ph, lo, hi, min, max, minPos, maxPos, srNote, emissivity, field, gamma)
+
     /** °C at sensor pixel (x, y), or null off the grid. */
     fun at(x: Int, y: Int): Float? = if (x in 0 until w && y in 0 until h) raw[y * w + x] else null
 
@@ -86,12 +89,15 @@ class Renderer {
      *  can't run, and the fields before this one for a multi-frame model, newest first: as drawn
      *  (v6), and unfiltered (v8) — dropped on a new source or a scene cut and rebuilt after a
      *  seek, as the phone does. */
-    private var sr: ThermalSr.Session? = null
+    @Volatile private var sr: ThermalSr.Session? = null
     /** AUTO quality's time per frame for SR, ms: 75 % of the source's frame period (Player);
      *  the model AUTO picked for it and the budget it was picked at. */
     @Volatile var srBudgetMs = 50f
     private var autoPicked = ""
     private var autoPickedAt = 0f
+    /** The model and the device that draw now, while Thermal SR does. */
+    val srUsed: Pair<String, Int>? get() = sr?.let { it.model.name to it.gpu }
+    fun close() { sr?.close(); sr = null }
     private var srFor = ""                     // the Look.srGpu / srModel [sr] was made for
     private var srFailed: String? = null
     private var srFailedFor = ""

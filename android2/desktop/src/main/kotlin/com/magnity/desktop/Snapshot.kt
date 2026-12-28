@@ -49,6 +49,19 @@ object Snapshot {
         return o
     }
 
+    /** `--export-video in.mgt out.mp4`: the recording as the window shows it with the saved
+     *  settings (LIBRETHERM_SR … and LIBRETHERM_INTERP=0|1 in their place). */
+    fun exportVideo(args: List<String>) {
+        System.setProperty("java.awt.headless", "true")
+        val l = testLook(Settings.loadLook()).let { l -> System.getenv("LIBRETHERM_INTERP")?.let { l.copy(interp = it == "1") } ?: l }
+        val src = File(args[0]); val to = File(args.getOrElse(1) { src.nameWithoutExtension + ".mp4" })
+        val rn = Renderer(); val t0 = System.nanoTime()
+        val r = MgtFile(src).use { rn.render(it, 0, l) }
+        val sr = rn.srUsed; rn.close()
+        val n = Export.video(to, src, l, Overlay(emptyList(), emptyList(), null, Settings.values, Settings.marks), sr, {}, { false })
+        println("$n pictures of ${r.pw}×${r.ph}, ${r.srNote.ifEmpty { "no SR" }}, %.1f s, ${to.length()} B".format((System.nanoTime() - t0) / 1e9))
+    }
+
     /**
      * `--export-test in.mgt outdir`: the analysis and export paths without a window — a box,
      * a profile line and a spot on frame 0, its snapshot (PNG + .mgt), the frame and series

@@ -51,9 +51,12 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
 - **Find cameras** lists the cameras; a click on one shows it live. **Record** writes every
   frame to a `.mgt` (the phone's format) and the picture with its marks and colour bar to an
   `.mp4` of the same name — or only one of the two (**Record as**) — in Videos/LibreTherm unless
-  **Folder…** picks another; **Stop** closes them. Nothing to install: V4L2 on Linux, Media Foundation on Windows.
+  **Folder…** picks another; **Stop** closes them. With frame interpolation on, the video has the in-between pictures too. Nothing to install: V4L2 on Linux, Media Foundation on Windows.
   A camera that is not a thermal one is listed too, its brightness shown as °C — a test of the
   path only.
+- **Export as MP4…** (Measure card, or **Ctrl+E**) turns an opened `.mgt` into a video, each
+  picture as shown now: palette, Thermal SR, denoise, DDE, frame interpolation, marks and colour
+  bar. Every frame is drawn however long that takes; the video runs at the recording's own speed.
 - **Flat field** (processing panel, with a camera shown): a bigger or add-on lens's ring — the
   edge colder than the centre — learnt from a few seconds of something uniform and taken off
   every frame before the display and the recording (`FlatField.kt`, shared with the phone).
@@ -176,6 +179,7 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   frames through several models (flicker, edge sharpness, time, a PNG each); `LIBRETHERM_PROFILE=1` prints the render / interpolation
   times each second; `LIBRETHERM_LANG=en | zh-TW | zh-CN` and `LIBRETHERM_TAB=<0…3>` are for
   screenshots.
+  `--export-video in.mgt out.mp4` is **Export as MP4…** with the saved settings,
   `--export-test in.mgt dir` runs a box, a line, a snapshot, both CSVs and one interpolated
   frame without a window; `--usb-test` lists the USB devices with the descriptors libusb
   gives (checked byte for byte against the kernel's copy in /sys).

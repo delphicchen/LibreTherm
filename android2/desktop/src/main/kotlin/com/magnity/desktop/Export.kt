@@ -132,6 +132,41 @@ object Export {
     fun frameCsv(file: File, r: Rendered) = file.writeText(Analysis.frameCsv(r.raw, r.w, r.h))
 
     /**
+     * The recording [src] as an MP4, each picture as the window shows it: palette, Thermal SR,
+     * denoise and DDE, the marks and the colour bar, and with frame interpolation on the
+     * in-between pictures too. Every frame, however long it takes, at the recording's own
+     * speed. [sr]: the model and device the window draws with, kept for the whole video. A video
+     * not finished is deleted. Returns its pictures.
+     */
+    fun video(to: File, src: File, look: Look, o: Overlay, sr: Pair<String, Int>?, progress: (Float) -> Unit, cancelled: () -> Boolean): Int {
+        val l = if (look.sr && sr != null) look.copy(srModel = sr.first, srGpu = sr.second) else look
+        val rn = Renderer(); var n = 0; var done = false
+        try {
+            MgtFile(src).use { m ->
+                VideoFile(to).use { v ->
+                    val interp = if (l.interp) Interp() else null
+                    var prev: Rendered? = null
+                    for (i in 0 until m.frameCount) {
+                        if (cancelled()) throw kotlin.coroutines.cancellation.CancellationException()
+                        val r = rn.render(m, i, l)
+                        // never a video that quietly goes on without what the window shows
+                        if (l.sr && sr != null && !r.srNote.startsWith("SR ")) throw java.io.IOException(r.srNote)
+                        prev?.let { p -> interp?.between(p, r) }?.let { if (v.add(it, l, o)) n++ }
+                        if (v.add(r, l, o)) n++
+                        prev = r
+                        progress((i + 1f) / m.frameCount)
+                    }
+                }
+            }
+            done = true
+        } finally {
+            rn.close()
+            if (!done) to.delete()
+        }
+        return n
+    }
+
+    /**
      * Every frame of [src] as a CSV row (Analysis.seriesRow): max, min, centre, the spots and
      * the boxes, after [look]'s emissivity. Opens its own reader, so the window plays on.
      */
