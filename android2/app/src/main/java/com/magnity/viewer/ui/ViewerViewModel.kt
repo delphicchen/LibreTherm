@@ -1200,7 +1200,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
                     if (debugOsd) updateDebugInfo()
                     if (accelPanel) updateAccelStats()
                     publishPending()                                   // no show() here
-                    (sdk as? Hik4117Source)?.let { sdkLog = it.report() }
+                    sdk.report()?.let { sdkLog = it }
                     continue
                 }
                 // process each SDK frame once, as soon as it lands (no fixed period)
@@ -1264,7 +1264,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             status = frameStatus(p.fc, p.t0)
             if (debugOsd) updateDebugInfo()
             if (accelPanel) updateAccelStats()
-            (sdk as? Hik4117Source)?.let { sdkLog = it.report() }
+            sdk.report()?.let { sdkLog = it }
         } catch (e: Throwable) {
             Log.e(TAG, "display error", e)
             status = "display: ${e::class.java.simpleName}: ${e.message}"

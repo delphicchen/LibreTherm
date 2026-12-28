@@ -282,6 +282,7 @@ private fun CameraSettings(vm: ViewerViewModel) {
         }
         TestLog(vm)
     }
+    if (vm.cameraKind == "tm-x3") TestLog(vm)           // an experiment (issue #99): its report is asked for
     SettingsButton(stringResource(R.string.disconnect), enabled = vm.connected, danger = true) { vm.disconnect() }
 }
 

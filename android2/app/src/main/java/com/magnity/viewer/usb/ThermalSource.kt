@@ -23,7 +23,7 @@ interface ThermalSource {
     val height: Int
     val fps: Int
     /** Short id keeping per-camera settings apart ("mag160", "tiny2c", "tiny1c", "tiny1b",
-     *  "hik4117", "hik0102", "mobir2s", "tm-p3", "tm-p1", "seek-compact", "seek-pro"). */
+     *  "hik4117", "hik0102", "mobir2s", "tm-p3", "tm-p1", "tm-x3", "seek-compact", "seek-pro"). */
     val kind: String
     /** Thermal lens focal length in native pixels — fusion's starting zoom. */
     val focalPx: Float
@@ -62,6 +62,9 @@ interface ThermalSource {
 
     /** [diag] with whatever is too long for the overlay — what Copy report copies. */
     fun diagDump(): String? = diag()
+
+    /** What connecting and its tests found, line by line (diagnostic sources). */
+    fun report(): String? = null
 
     /** Posted when a frame (or a [videoSeq] picture) lands, so the viewer's loop wakes on
      *  it instead of polling every few ms; null = the loop polls. */

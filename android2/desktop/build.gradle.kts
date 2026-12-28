@@ -55,6 +55,7 @@ kotlin {
             "com/magnity/viewer/pipeline/VisiblePhoto.kt",   // the photo saved with a fused one
             "com/magnity/viewer/pipeline/FusionTurn.kt",
             "com/magnity/viewer/pipeline/EdgeGate.kt",
+            "com/magnity/viewer/usb/X3Frames.kt",            // what the Thermal Master X3 sends
         )
     }
 }

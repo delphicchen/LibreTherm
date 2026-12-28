@@ -77,8 +77,9 @@ import kotlin.math.roundToInt
  * 2BDF:0102 (夜猫 JS-P20 "UVC HiKCamera", Topdon TC001 Mini — issues #77, #75): another Hikvision
  * module, 256×192. The HTI HT-203U has the same id and "2.0" commands; its stream and the order
  * that works (start the video, then coding 8) come from github.com/Krastanov/ht-203u-linux (CC0),
- * see [calibratedTemps]. Not yet run on the two cameras above. For the 0102 ([is0102]) only that
- * coding is written, and put back on [stop]: no compensation, no ε, no automatic stream test.
+ * see [calibratedTemps]. Runs on a JS-P20 since 2.22. For the 0102 ([is0102]) only that coding and
+ * the measuring range ([setGain], issue #101) are written, and put back on [stop]: no
+ * compensation, no ε, no automatic stream test.
  */
 class Hik4117Source(val device: UsbDevice) : ThermalSource {
 
@@ -93,6 +94,11 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         const val H = 160
 
         private const val XU_UNIT = 10
+        /** The measuring range in the basic thermometry parameter (2030 / 2031): the offset from
+         *  Krastanov's notes (CC0), and the two codes [setGain] uses. */
+        private const val RANGE_AT = 6
+        private const val RANGE_HIGH_GAIN = 1
+        private const val RANGE_LOW_GAIN = 2
         private const val TIMEOUT_MS = 1000
         private const val SET_CUR = 0x01
         private const val GET_CUR = 0x81
@@ -206,6 +212,10 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
                 (v * 1000f / 64f).roundToInt() - 50_000
             }
         }
+
+        /** The basic parameter [b] as read, to be written back with only the range changed. */
+        internal fun withRange(b: ByteArray, code: Int): ByteArray =
+            b.copyOf().also { it[0] = 1; it[RANGE_AT] = code.toByte() }
 
         private const val LEGACY_NO_WRITE = "legacy protocol: writes not decoded yet"
 
@@ -378,7 +388,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
     private var speed = "?"
 
     /** What [open] / [start] / [runStreamTest] found, for the drawer and Copy report. */
-    fun report(): String = synchronized(report) { report.toString() }
+    override fun report(): String = synchronized(report) { report.toString() }
 
     private fun say(line: String) {
         Log.i(TAG, line)
@@ -401,6 +411,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         frameCount = 0; snapErrors = 0; snapError = null; snapMs = 0f
         tempsDead = false; lastJpeg = null; jpegSeq = 0; way = LEGACY_WAYS[0]
         legacy2046 = 0; legacy2046Fixed = false; resyncs = 0
+        rangeNow = -1; rangeAtConnect = -1
         streamLive = false; liveLabel = ""; liveOrig = null; liveNow = null; streamTemps = 0; streamFps = 0f
         fastErrors = 0; timeoutErrors = 0; lastStreamNs = 0; stalls = 0; longestGapMs = 0; fillIns = 0
         recovers = 0; recoversBack = 0; recoverPending = false; lastRecoverNs = 0; quietUntilNs = 0
@@ -507,6 +518,10 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
             Log.i(TAG, "emissivity restored (err=$err)")
         }
         epsRestore = null
+        if (rangeNow != rangeAtConnect) {
+            say("measuring range back to $rangeAtConnect: ${if (writeRange(rangeAtConnect)) "ok" else "failed"}")
+            rangeNow = rangeAtConnect                       // [close] stops once more
+        }
         running.set(false)
         reader?.join(1500); reader = null
     }
@@ -572,6 +587,40 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         say("2031 emissivity $v/100: err=$err, now $now")
         err == 0
     }.getOrElse { say("2031: ${it.message}"); false }
+
+    /** The 0102's measuring range as 2030 last had it (byte 6, 1..5 by HCUsbSDK.h, "see the
+     *  product's manual"), −1 = not read. */
+    @Volatile private var rangeNow = -1
+    /** The one found at connect, put back on [stop]; only 1 or 2 give a range switch. */
+    @Volatile private var rangeAtConnect = -1
+
+    /** The two ranges the JS-P20's own app offers (issue #101). That they are codes 1 and 2 is
+     *  the usual order, not documented for this camera: the report has what it answers. */
+    override fun gainSpan(g: Gain): ClosedFloatingPointRange<Float>? = when {
+        !readOnly || rangeAtConnect !in RANGE_HIGH_GAIN..RANGE_LOW_GAIN -> null
+        g == Gain.HIGH -> -20f..150f
+        else -> 0f..400f
+    }
+
+    override fun setGain(g: Gain): Boolean {
+        val want = if (g == Gain.HIGH) RANGE_HIGH_GAIN else RANGE_LOW_GAIN
+        if (gainSpan(g) == null) return false
+        return rangeNow == want || writeRange(want)
+    }
+
+    /** 2031 with only the range changed, then read back. */
+    private fun writeRange(code: Int): Boolean = runCatching {
+        ep0.withLock {
+            val b = simpleGet(3, 1)
+            check(b.size > RANGE_AT) { "2030: ${b.size} B" }
+            val err = simpleSet(3, 1, withRange(b, code))
+            rangeNow = code                                 // unless the camera says otherwise
+            val now = simpleGet(3, 1)
+            rangeNow = now[RANGE_AT].toInt() and 0xff
+            say("2031 measuring range $code: err=$err, now $rangeNow · ${hex(now, 48)}")
+            err == 0 && rangeNow == code
+        }
+    }.getOrElse { say("2031 measuring range $code: ${it.message}"); false }
 
     /**
      * 2025 manual correct (group 2 sub 4), the shutter FFC. The SDK sends it without a
@@ -953,6 +1002,11 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
                 onSuccess = { b ->
                     val text = strings(b)
                     say("$name: ${b.size} B ${hex(b, if (legacy) 40 else 24)}" + if (text.isNotEmpty()) " | $text" else "")
+                    if (readOnly && !legacy && g == 3 && s == 1 && b.size > RANGE_AT) {
+                        rangeNow = b[RANGE_AT].toInt() and 0xff
+                        rangeAtConnect = rangeNow
+                        say("  measuring range $rangeNow")
+                    }
                     if (!legacy && g == 3 && s == 1 && b.size >= 25) {
                         devEmissivity = "%.2f".format(le32(b, 16) / 100f)
                         say("  emissivity ${le32(b, 16)}/100 · distance ${le32(b, 21)}")
