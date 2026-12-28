@@ -148,6 +148,9 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
 SDK、文档或可供测试的实机，欢迎[提 issue](https://github.com/delphicchen/LibreTherm/issues) 联系——这是让更多模组得到支持最直接
 的方式。
 
+**模组厂商**：只要提供允许我们分发的 SDK 或通信协议文档，并配合测试（最好有一台样品），真机测试通过后
+就会列入支持清单。列入清单不收费，赞助也不影响能否列入与测试结果。
+
 ## 😤 缘起
 
 Magnity **MAG-Mx / MAG-Cx** USB 热像仪（VID `0x833C`）硬件很好，但原厂 App

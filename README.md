@@ -164,6 +164,10 @@ reverse-engineered first, which takes far longer. If you make or sell a thermal 
 have its SDK, documentation or a unit to test with, please [open an issue](https://github.com/delphicchen/LibreTherm/issues) —
 it is the most direct way to get another module supported.
 
+**Module makers:** give us an SDK or protocol document we may redistribute and help with testing
+(ideally a sample unit), and a module that passes on real hardware joins the supported list.
+Listing is free; sponsorship does not affect it or the test results.
+
 ## 😤 How it started
 
 The Magnity **MAG-Mx / MAG-Cx** USB thermal camera (VID `0x833C`) is great hardware — but its
