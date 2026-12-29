@@ -30,7 +30,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.magnity.viewer.R
-import com.magnity.viewer.pipeline.Fusion
 import com.magnity.viewer.pipeline.LiteRtSr
 import com.magnity.viewer.pipeline.SrDevice
 import com.magnity.viewer.pipeline.TempUnit
@@ -39,8 +38,8 @@ import com.magnity.viewer.pipeline.TempUnit
 internal class AccelStats(
     val irFps: Float,
     val shownFps: Float,
-    /** Upscale + palette (or AI colouring), ms per frame, and what drew the frame
-     *  ("Thermal SR …", "AI colour …", "Anime4K …", "bicubic …"). */
+    /** Upscale + palette, ms per frame, and what drew the frame
+     *  ("Thermal SR …", "Anime4K …", "bicubic …"). */
     val upMs: Float,
     val upPath: String,
     /** Frame interpolation: the motion search (CPU) and the CPU blend, ms per in-between
@@ -83,7 +82,6 @@ internal fun AccelPanel(vm: ViewerViewModel, onClose: () -> Unit) {
             val st = vm.accelStats
             SrRow(vm, st)
             if (SrDevice.NPU in vm.srDevicesPresent) NpuModelRow(vm)
-            if (vm.fusionOn && vm.wideAi && vm.fusionMode == Fusion.Mode.SEARCH) AiColourRow(vm, st)
             if (vm.frameInterp) InterpRow(vm, st)
         }
     }
@@ -162,23 +160,6 @@ private fun NpuModelRow(vm: ViewerViewModel) {
         options = listOf(true to stringResource(R.string.accel_npu_int8), false to stringResource(R.string.accel_npu_fp32)),
         selected = vm.npuInt8,
     ) { vm.chooseNpuInt8(it) }
-}
-
-/** Wide search's AI colouring (in place of Thermal SR there): GPU / CPU. */
-@Composable
-private fun AiColourRow(vm: ViewerViewModel, st: AccelStats?) {
-    val drawing = st != null && st.upPath.startsWith("AI colour")
-    val failed = vm.wideAiGpu && vm.guidedCpu        // the GPU gave invalid output: CPU since
-    AccelStep(
-        title = stringResource(R.string.accel_ai_colour),
-        value = if (drawing) listOfNotNull(vm.accel, ms(st!!.upMs)).joinToString(" ") else "—",
-        share = if (drawing) share(st, st!!.upMs) else null,
-        options = listOf(true to "GPU", false to "CPU"),
-        selected = vm.wideAiGpu && !failed,
-        enabled = { gpu -> !gpu || SrDevice.GPU in vm.srDevicesPresent },
-    ) { gpu ->
-        if (gpu) { vm.guidedCpu = false; vm.wideAiGpu = true } else vm.wideAiGpu = false
-    }
 }
 
 /** Frame interpolation's blend: GPU (Android 13+, after its check) / CPU. Beside the time

@@ -2,7 +2,6 @@ package com.magnity.viewer.ui
 
 import com.magnity.viewer.ui.ViewerViewModel.Prepared
 import com.magnity.viewer.ui.ViewerViewModel.AlignJob
-import com.magnity.viewer.ui.ViewerViewModel.Guided
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_ACQ_CROSS
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_ACQ_STEP
 import com.magnity.viewer.ui.ViewerViewModel.Companion.ALIGN_C0_MAX
@@ -37,14 +36,12 @@ import com.magnity.viewer.pipeline.NcnnAlignNet
 import com.magnity.viewer.pipeline.LiteRtAlign
 import com.magnity.viewer.pipeline.NpuIo
 import com.magnity.viewer.pipeline.LiteRtSrProbe
-import com.magnity.viewer.pipeline.NcnnGuidedSr
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-/* ViewerViewModel, part: wide search's AI 對齊 (alignment net, image ranging) and AI
- * colouring (guided SR), both on the render thread with their nets on their own threads
- * (PLAN_WIDE_COLORIZE.md, C3). The state lives in ViewerViewModel. */
+/* ViewerViewModel, part: wide search's AI 對齊 (alignment net, image ranging), on the
+ * render thread with the net on its own thread (PLAN_WIDE_COLORIZE.md, C3). The state lives in ViewerViewModel. */
 
 /** The parallax line's unit normal, (−ky, kx)/|k|; zero without a line. */
 private fun ViewerViewModel.alignNormal(): Pair<Float, Float> {
@@ -65,25 +62,17 @@ internal fun ViewerViewModel.alignOffYAt(invZ: Float) = alignOffY + alignNormal(
 
 /** Drawer → AI speed test: the render thread runs it before its next frame, so nothing
  *  else is on the GPU meanwhile (the picture stops for those seconds). */
-fun ViewerViewModel.requestGuidedBench() {
-    guidedBenchReq = true
-    notice = str(R.string.n_guided_bench_running)
+fun ViewerViewModel.requestAiBench() {
+    aiBenchReq = true
+    notice = str(R.string.n_ai_bench_running)
 }
 
 /** Render thread. Also saved into the fusion dump folder, so "share" sends it along. */
-internal fun ViewerViewModel.runGuidedBench() {
-    runCatching { guided?.close() }                 // its GPU memory; reopened next frame
-    guided = null; guidedSize = 0 to 0
+internal fun ViewerViewModel.runAiBench() {
     val ctx = getApplication<Application>()
     val dir = java.io.File(ctx.getExternalFilesDir(null), "fusion_dump")
     val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
         .format(java.util.Date())
-    val guidedText = try {
-        NcnnGuidedSr.bench(ctx)
-    } catch (e: Throwable) {
-        Log.e(TAG, "AI speed test failed", e)
-        "failed: ${e.message}"
-    }
     // Thermal SR on the NPU (PLAN_NPU_SR.md stage 0): each line is written out at once —
     // should the vendor's NPU library take the app down, the file keeps the last step
     val npu = StringBuilder()
@@ -98,9 +87,9 @@ internal fun ViewerViewModel.runGuidedBench() {
         Log.e(TAG, "NPU probe failed", e)
         npu.append("NPU probe failed: ${e.message}\n")
     }
-    val text = guidedText + "\n" + npu.toString().trimEnd()
-    guidedBenchText = text
-    notice = str(R.string.n_guided_bench_done)
+    val text = npu.toString().trimEnd()
+    aiBenchText = text
+    notice = str(R.string.n_ai_bench_done)
     viewModelScope.launch(Dispatchers.IO) {
         runCatching {
             dir.mkdirs()
@@ -347,85 +336,8 @@ private fun ViewerViewModel.alignMissed() {
 
 /** AI 對齊 in wide search: the net's distance replaces the distance source once locked. */
 internal fun ViewerViewModel.imageRanging() =
-    fusionOn && wideAiAlign && !wideAi && fusionMode == Fusion.Mode.SEARCH
+    fusionOn && wideAiAlign && fusionMode == Fusion.Mode.SEARCH
 
 /** One net axis of n cells, 4 point samples each at (k + 0.5) / 4n: [part] of the
  *  source index there. */
 private inline fun ViewerViewModel.axisParts(n: Int, part: (Float) -> Int) = IntArray(n * 4) { part((it + 0.5f) / (n * 4)) }
-
-/**
- * AI colouring of this frame: the thermal field and the visible frame over the
- * footprint the registration predicts (the same rect [Fusion.composeWide] draws the
- * inset into) → the thermal image at 4× in that rect, lined up with the visible. Null
- * when it cannot run; the caller then draws the plain way.
- */
-internal fun ViewerViewModel.guidedRender(p: Prepared): Guided? {
-    val size = p.ow to p.oh
-    if (guidedSkip == size) return null
-    // the visible frame of the moment this thermal frame was taken: it reached prepare()
-    // (p.t0) wideAiLagMs after that; the newest visible frame is later still
-    val lagMs = wideAiLagMs
-    val fr = rgbCamera.nearest(p.t0 - lagMs * 1_000_000L) ?: return null
-    val invZ = currentInvZ()
-    val reg = registration(invZ)
-    val rot = fusionRotation
-    val uw = if (rot == 90 || rot == 270) fr.height else fr.width
-    val uh = if (rot == 90 || rot == 270) fr.width else fr.height
-    val z = reg.zoom.coerceAtLeast(0.05f)
-    // the thermal [0,1] square in upright visible pixels: centre (0.5+dx, 0.5+dy),
-    // half-size 0.5/zoom of each axis — composeWide's rect
-    val crop = floatArrayOf((0.5f + reg.dx - 0.5f / z) * uw, (0.5f + reg.dy - 0.5f / z) * uh,
-                            uw / z, uh / z)
-    // the network corrects parallax along its y (the cameras one above the other); the
-    // calibration's parallax slope says when they sit side by side instead
-    val f = calibFit
-    val transpose = f.usable && abs(f.kx * uw) > abs(f.ky * uh)
-    val nw = if (transpose) p.oh else p.ow
-    val nh = if (transpose) p.ow else p.oh
-    srRendered = false              // not Thermal SR: keep its speed guard out of this
-    val wantGpu = wideAiGpu && !guidedCpu
-    try {
-        val g = guided?.takeIf { guidedSize == nw to nh && guidedGpu == wantGpu }
-            ?: NcnnGuidedSr.open(getApplication<Application>(), nw, nh, wantGpu)?.also {
-                runCatching { guided?.close() }
-                guided = it; guidedSize = nw to nh; guidedGpu = wantGpu
-                notice = str(R.string.n_guided_loaded, if (it.vulkan) "Vulkan" else if (it.int8) "CPU int8" else "CPU")
-            }
-        if (g == null) {
-            guidedSkip = size
-            notice = str(R.string.n_guided_missing, "${p.ow}×${p.oh}")
-            return null
-        }
-        val keep = fusionDumpLeft > 0
-        val r = g.render(p.shown, p.ow, p.oh, p.lo, p.hi, fr.data, fr.width, fr.height, rot,
-                         crop, transpose, displayLut(), keep)
-        noteGuidedTimings(g)
-        renderPath = "AI colour ${r.img.w}×${r.img.h} · visible %+.0f ms".format((fr.tNs - p.t0) / 1e6)
-        return Guided(r, fr, reg, invZ, crop, transpose, if (keep) g.kept(nw, nh) else null,
-                      p.t0, lagMs)
-    } catch (e: Throwable) {
-        val gpu = guided?.vulkan == true
-        runCatching { guided?.close() }
-        guided = null; guidedSize = 0 to 0
-        if (e is NcnnGuidedSr.NonFiniteException && gpu) {
-            Log.w(TAG, "AI colouring: non-finite GPU output — CPU from now on")
-            guidedCpu = true
-            notice = str(R.string.n_guided_cpu)
-        } else {
-            Log.e(TAG, "AI colouring failed — plain wide view", e)
-            guidedSkip = size
-            notice = str(R.string.n_guided_failed, e.message ?: "")
-        }
-        return null
-    }
-}
-
-private fun ViewerViewModel.noteGuidedTimings(g: NcnnGuidedSr) {
-    val t = g.lastTimings()
-    for (i in 0..2) srMs[i] += STAGE_EMA * (t[i] - srMs[i])
-    srLabel = "AI colour ${if (g.vulkan) "Vulkan" else if (g.int8) "CPU int8" else "CPU"} · " +
-        (if (g.fromFiles) "imported" else "built-in")
-    srVulkan = g.vulkan
-    srFrame = true
-    showAccel(if (g.vulkan) "GPU" else "CPU")
-}

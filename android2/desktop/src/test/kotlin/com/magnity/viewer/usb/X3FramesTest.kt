@@ -100,4 +100,13 @@ class X3FramesTest {
         assertEquals("APP  20012 BUILD 20250207 | FPGA 444404 BUILD 20250207 | 2.0 | FSYAB*** | *** | HM-TM32-3RG/T20240904AACHAB***",
             Hik4117Source.maskSerial("APP  20012 BUILD 20250207 | FPGA 444404 BUILD 20250207 | 2.0 | FSYAB1234567 | 0123456789 | HM-TM32-3RG/T20240904AACHAB1234567"))
     }
+
+    /** The picture's brightness reaches the palette as it is, whatever the colour bytes say. */
+    @Test
+    fun brightnessIsTheGreyLevelsInTenths() {
+        val b = frame { (it * 7 % 256) or ((if (it % 2 == 0) 127 else 130) shl 8) }
+        val f = X3Frames.brightness(b)
+        assertEquals(X3Frames.W * X3Frames.H, f.size)
+        for (i in f.indices step 97) assertEquals((i * 7 % 256) / 10f, f[i], 1e-4f)
+    }
 }

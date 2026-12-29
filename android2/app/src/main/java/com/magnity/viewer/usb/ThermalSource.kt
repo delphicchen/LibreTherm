@@ -56,6 +56,10 @@ interface ThermalSource {
     /** The camera's own, already coloured picture (HIK 4117 without its command channel):
      *  shown without readouts while [getTemperatureData] stays null. */
     fun videoFrame(): android.graphics.Bitmap? = null
+    /** The camera's own picture as plain brightness, [width] × [height], when it is not coloured
+     *  (Thermal Master X3): drawn like temperatures — palette, denoise, Thermal SR, fusion — but
+     *  without readouts. Null = [videoFrame] instead. */
+    fun videoField(): FloatArray? = null
 
     /** Camera-specific lines for the debug overlay (what the SDK delivers), if any. */
     fun diag(): String? = null

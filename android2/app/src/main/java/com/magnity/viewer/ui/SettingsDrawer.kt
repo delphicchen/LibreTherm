@@ -187,16 +187,8 @@ private fun FusionSettings(vm: ViewerViewModel, onAlign: () -> Unit, onWizard: (
         ThinSlider(vm.fusionStrength, 0f..1f) { vm.fusionStrength = it }
     }
     if (vm.fusionMode == Fusion.Mode.SEARCH) {
-        // AI 對齊 + SR (alignment net) and AI 上色 are mutually exclusive
-        SettingsSwitch(stringResource(R.string.wide_ai_align), vm.wideAiAlign && !vm.wideAi,
-                       { vm.wideAiAlign = it; if (it) vm.wideAi = false },
+        SettingsSwitch(stringResource(R.string.wide_ai_align), vm.wideAiAlign, { vm.wideAiAlign = it },
                        hint = stringResource(R.string.wide_ai_align_hint))
-        SettingsSwitch(stringResource(R.string.wide_ai), vm.wideAi,
-                       { vm.wideAi = it; if (it) vm.wideAiAlign = false },
-                       hint = stringResource(R.string.wide_ai_hint))
-        if (vm.wideAi)
-            SettingsSwitch(stringResource(R.string.wide_ai_gpu), vm.wideAiGpu, { vm.wideAiGpu = it },
-                           hint = stringResource(R.string.wide_ai_gpu_hint))
     }
     SettingsItem(stringResource(R.string.wide_ai_lag), "${vm.wideAiLagMs} ms",
                  stringResource(R.string.wide_ai_lag_hint)) {
@@ -375,8 +367,8 @@ private fun SrModelSettings(vm: ViewerViewModel) {
 @Composable
 private fun DebugTools(vm: ViewerViewModel) {
     // the networks timed on this phone's processors (runs with the next camera frame)
-    SettingsButton(stringResource(R.string.guided_bench)) { vm.requestGuidedBench() }
-    if (vm.guidedBenchText.isNotEmpty()) HintText(vm.guidedBenchText)
+    SettingsButton(stringResource(R.string.ai_bench)) { vm.requestAiBench() }
+    if (vm.aiBenchText.isNotEmpty()) HintText(vm.aiBenchText)
     if (vm.fusionOn) {
         // B1 data collection for image-based triangulation (PLAN_TRIANGULATION.md)
         SettingsButton(stringResource(R.string.fusion_dump, vm.fusionDumpCount)) { vm.requestFusionDump() }

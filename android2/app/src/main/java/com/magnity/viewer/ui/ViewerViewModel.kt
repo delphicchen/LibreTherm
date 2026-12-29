@@ -45,7 +45,6 @@ import com.magnity.viewer.pipeline.RangeGlide
 import com.magnity.viewer.pipeline.DetailEnhance
 import com.magnity.viewer.pipeline.NcnnAlignNet
 import com.magnity.viewer.pipeline.LiteRtAlign
-import com.magnity.viewer.pipeline.NcnnGuidedSr
 import com.magnity.viewer.pipeline.NcnnUpscaler
 import com.magnity.viewer.pipeline.SrDevice
 import com.magnity.viewer.pipeline.Palettes
@@ -125,13 +124,13 @@ class FusedShot internal constructor(
 
 /**
  * One wide-search frame before the visible went round it: the thermal picture ([px],
- * [w]×[h], AI colouring's [cover] with it), the visible frame and the placement
+ * [w]×[h]), the visible frame and the placement
  * [Fusion.composeWide] drew them with. Frame interpolation moves the thermal picture half
  * way to the next one and puts it into a visible frame of the moment in between; the
  * inset's place needs no search, it is the two real frames' average.
  */
 class WideSrc(
-    val px: IntArray, val w: Int, val h: Int, val cover: ByteArray?,
+    val px: IntArray, val w: Int, val h: Int,
     val luma: RgbCamera.LumaFrame, val strength: Float,
     val zoom: Float, val dx: Float, val dy: Float, val rotation: Int, val view: Float,
 ) {
@@ -218,6 +217,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         /** Real frames further apart than this are not interpolated (a stall, or so slow
          *  that half-way motion is a guess). */
         private const val INTERP_MAX_GAP_MS = 200f
+        /** A camera's own picture is stretched over no fewer than this (20 grey levels, X3Frames.brightness). */
+        private const val PICTURE_MIN_SPAN = 2f
         /** Wide search interpolates a camera slower than this (frames/s; the MAG160's 15),
          *  and stops above [WIDE_INTERP_OFF_FPS]: at 25/s (Tiny, HIK) it is smooth already
          *  and twice the pictures would cost about twice the work. */
@@ -721,17 +722,10 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         { k, d -> getString(k, d) ?: d }, { k, v -> putString(k, v) })
     /** Draw the visible camera's AF window over the fused image. */
     var fusionCrosshair: Boolean by pref("fusion_crosshair", true)
-    /** Wide search: AI colouring ([NcnnGuidedSr]) draws the thermal image lined up with what
-     *  the visible camera sees, in place of the plain inset (PLAN_WIDE_COLORIZE.md).
-     *  Switching it on tries again after a missing model or a failure. */
-    var wideAi: Boolean by pref("wide_ai", false) { guidedSkip = null; guidedCpu = false }
-    /** How long a thermal frame takes from the sensor to [prepare], in ms: AI colouring pairs
+    /** How long a thermal frame takes from the sensor to [prepare], in ms: the fusion pairs
      *  it with the visible frame taken that much before it arrived, not the newest one — two
      *  moments apart are what ghosts when anything moves (PLAN_WIDE_COLORIZE.md C5). */
     var wideAiLagMs: Int by pref("wide_ai_lag_ms", 60)
-    /** AI colouring on the GPU (Vulkan); off = the CPU, which was faster on the user's phone
-     *  (Mali-G720: 63 vs 104 ms, 2.16-test4). Takes effect at the next frame. */
-    var wideAiGpu: Boolean by pref("wide_ai_gpu", false) { guidedCpu = false }
     /** Use TinyAlignNet for alignment-only correction; thermal SR still runs (test7). */
     var wideAiAlign: Boolean by pref("wide_ai_align", false)
     /** Snap/Rec also write the per-pixel temperatures as a .mgt file. */
@@ -1097,7 +1091,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         // ncnn and Anime4K belong to the render thread: close them there, after whatever
         // frame it is still finishing
         streamGen++
-        runCatching { renderExec.execute { anime4k?.close(); ncnn?.close(); guided?.close() } }
+        runCatching { renderExec.execute { anime4k?.close(); ncnn?.close() } }
         renderExec.shutdown()
         runCatching { alignExec.execute { alignNet?.close(); alignNet = null; alignNpu?.close(); alignNpu = null; alignNpuWide?.close(); alignNpuWide = null } }
         alignExec.shutdown()
@@ -1123,7 +1117,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             var lastProcessed = -1L
             var lastVideo = 0L
             var learnChecked = false
-            rangeGlide.snap()
+            rangeGlide.snap(); pictureGlide.snap()
             srHistoryReset = true
             var hidden = false
             // the next frame: the source's doorbell when it has one, else a short poll
@@ -1181,7 +1175,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
                 if (hidden) {
                     // back on screen: start clean instead of gliding from a stale scene
                     hidden = false
-                    rangeGlide.snap()
+                    rangeGlide.snap(); pictureGlide.snap()
                     srHistoryReset = true
                     temporalFilter.requestReset()
                 }
@@ -1191,6 +1185,16 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
                 if (fc == 0L && vs > 0L) {
                     if (vs == lastVideo) { idle(4); continue }
                     lastVideo = vs
+                    val field = sdk.videoField()
+                    if (field != null) {
+                        try {
+                            submitRender(prepare(field, vs, gen, picture = true))
+                        } catch (e: Throwable) {
+                            Log.e(TAG, "display error", e)
+                            status = "display: ${e::class.java.simpleName}: ${e.message}"
+                        }
+                        continue
+                    }
                     val t0 = System.nanoTime()
                     val bmp = sdk.videoFrame()
                     if (bmp == null) { delay(20); continue }
@@ -1211,7 +1215,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
                 try {
                     // stage A here; upscaling, fusion and the Bitmap run on the render
                     // thread, so this frame's prep overlaps the previous frame's network
-                    submitRender(prepare(temp, fc, gen))
+                    submitRender(prepare(FloatArray(temp.size) { MagDeviceWrapper.degC(temp[it]) }, fc, gen))
                 } catch (e: Throwable) {
                     Log.e(TAG, "display error", e)
                     status = "display: ${e::class.java.simpleName}: ${e.message}"
@@ -1300,8 +1304,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The GPU warp for a w×h field shown as bw×bh frames, or null for the CPU's (present
      *  thread). Made and checked against the CPU warp the first time. Not while the picture
-     *  itself is made on the GPU ([accel]: Thermal SR on Vulkan, Anime4K, AI colouring on
-     *  Vulkan) — the warp would queue behind that model, the slow part there. */
+     *  itself is made on the GPU ([accel]: Thermal SR on Vulkan, Anime4K) — the warp would queue behind that model, the slow part there. */
     private fun gpuWarpNow(w: Int, h: Int, bw: Int, bh: Int): GpuWarp? {
         if (android.os.Build.VERSION.SDK_INT < 33 || !interpGpu || gpuWarpOk == false) return null
         if (accel == "GPU") return null
@@ -1446,12 +1449,11 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         }
         // the CPU warp needs this frame's pixels: for the in-between frame now, and as the
         // next one's "previous"; the GPU's reads the bitmaps themselves. Wide search warps
-        // only the thermal picture, before the visible goes round it: on the GPU too, unless
-        // AI colouring's per-pixel coverage is on (the CPU then, [wideMid])
+        // only the thermal picture, before the visible goes round it
         val ws = res.wideSrc
         val bw = ws?.w ?: res.bitmap.width; val bh = ws?.h ?: res.bitmap.height
         val gw = when {
-            ws != null -> if (ws.cover == null) gpuWarpNow(res.w, res.h, bw, bh) else null
+            ws != null -> gpuWarpNow(res.w, res.h, bw, bh)
             res.inset != null -> null
             else -> gpuWarpNow(res.w, res.h, bw, bh)
         }
@@ -1478,7 +1480,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         if (why == null && prev != null) {
             val made: Boolean
             if (ws != null && pws != null) {
-                mid = if (gw != null && pws.cover == null) wideMidGpu(prev, pws, res, ws, field, gw)
+                mid = if (gw != null) wideMidGpu(prev, pws, res, ws, field, gw)
                       else wideMid(prev, pws, res, ws, field, px)
                 made = mid != null
             } else if (gw != null) {
@@ -1566,9 +1568,9 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     /** An in-between frame of wide search: [thermal] ([ws]'s size; null = left out) at [strength]
      *  in visible frame [luma]. */
     private fun wideMidPicture(luma: RgbCamera.LumaFrame, thermal: IntArray?, ws: WideSrc, strength: Float,
-                               zoom: Float, dx: Float, dy: Float, cover: ByteArray?): Fusion.WideResult =
+                               zoom: Float, dx: Float, dy: Float): Fusion.WideResult =
         composeWide(fusionHd(present = true), thermal, ws.w, ws.h, luma, strength, zoom, dx, dy,
-                    ws.rotation, ws.view, wideMidBuf, cover).also { wideMidBuf = it.pixels }
+                    ws.rotation, ws.view, wideMidBuf).also { wideMidBuf = it.pixels }
 
     /**
      * Wide search's in-between frame: the thermal picture moved half way from [prev]'s to
@@ -1584,7 +1586,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             val zoom = (pws.zoom + ws.zoom) / 2f
             val dx = (pws.dx + ws.dx) / 2f
             val dy = (pws.dy + ws.dy) / 2f
-            val r = wideMidPicture(luma, out, ws, ws.strength, zoom, dx, dy, ws.cover)
+            val r = wideMidPicture(luma, out, ws, ws.strength, zoom, dx, dy)
             val win = Fusion.wideWindow(zoom, dx, dy, ws.view)
             prev.fr.copy(
                 bitmap = midBitmaps.next(r.pixels, r.width, r.height),
@@ -1617,6 +1619,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         val ow: Int, val oh: Int, val lo: Float, val hi: Float,
         val mn: Float, val mx: Float, val mnI: Int, val mxI: Int,
         val fpa: Long?, val emissivity: Float,
+        /** A camera's own picture, no temperatures ([prepare]). */
+        val picture: Boolean = false,
     )
 
     /**
@@ -1627,16 +1631,19 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
      *
      * Stage A (processing loop): up to the display range; [finish] does the rest on the
      * render thread.
+     *
+     * [picture]: [degC] is a camera's own picture ([ThermalSource.videoField]), not °C: nothing
+     * that reads or steers by temperatures runs, and its range is always automatic, apart from
+     * the scale the user set for real temperatures.
      */
-    private fun prepare(tempMilliC: IntArray, fc: Long, gen: Int): Prepared {
+    private fun prepare(degC: FloatArray, fc: Long, gen: Int, picture: Boolean = false): Prepared {
         val t0 = System.nanoTime()
         var t = t0
         val w = sdk.width; val h = sdk.height
-        val degC = FloatArray(tempMilliC.size) { MagDeviceWrapper.degC(tempMilliC[it]) }
         // the lens ring: learnt from the uncorrected frames, then taken off before anything
         // reads them (SPOT, the range, .mgt)
-        if (flatCapture != null) flatCaptureStep(degC)
-        if (flatFieldOn) flatField?.apply(degC, w, h)
+        if (flatCapture != null && !picture) flatCaptureStep(degC)
+        if (flatFieldOn && !picture) flatField?.apply(degC, w, h)
 
         val raw = orient(degC, w, h)          // absolute °C, what SPOT and .mgt read
         var oriented = raw
@@ -1645,7 +1652,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
 
         var mn = Float.MAX_VALUE; var mx = -Float.MAX_VALUE
         var mnI = 0; var mxI = 0
-        val autoGain = gainMode == GainMode.AUTO && gainSpans.isNotEmpty()
+        val autoGain = gainMode == GainMode.AUTO && gainSpans.isNotEmpty() && !picture
         var above = 0; var below = 0
         for (i in oriented.indices) {
             val v = oriented[i]
@@ -1657,7 +1664,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (autoGain) autoGainStep(above, below, oriented.size)
-        if (canFocus && autoFocus && connected) autoFocusStep(raw, ow, oh)
+        if (canFocus && autoFocus && connected && !picture) autoFocusStep(raw, ow, oh)
         if (debugOsd) {
             // frame-to-frame change: ~0 means the camera keeps sending the same picture
             prevRaw?.takeIf { it.size == raw.size }?.let { p ->
@@ -1681,7 +1688,11 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         t = lap(ST_DN, t)
 
         val slo: Float; val shi: Float
-        if (autoScale) {
+        if (picture) {
+            val (p1, tHi) = ImageOps.autoRange(oriented, PICTURE_MIN_SPAN)
+            val (gLo, gHi) = pictureGlide.step(p1, tHi)
+            slo = gLo; shi = maxOf(gHi, gLo + 0.1f)
+        } else if (autoScale) {
             // one histogram pass for both percentiles — the sorted version's two
             // copies + two sorts per frame were the dominant cost of this stage;
             // no narrower than [minSpan], or a flat scene shows the sensor's noise
@@ -1709,7 +1720,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             rawHistory = pushRawHistory(raw),
             ow = ow, oh = oh, lo = slo, hi = shi,
             mn = mn, mx = mx, mnI = mnI, mxI = mxI,
-            fpa = sdk.sensorTemp()?.toLong(), emissivity = emissivity,
+            fpa = sdk.sensorTemp()?.toLong(), emissivity = emissivity, picture = picture,
         )
     }
 
@@ -1751,15 +1762,12 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Stage B (render thread): upscale + palette, fusion, the frame's Bitmap. */
     private fun finish(p: Prepared): FrameResult {
-        if (guidedBenchReq) { guidedBenchReq = false; runGuidedBench() }
+        if (aiBenchReq) { aiBenchReq = false; runAiBench() }
         var t = System.nanoTime()
         val ow = p.ow; val oh = p.oh; val slo = p.lo; val shi = p.hi
-        // wide search's AI colouring replaces the upscaler; null = off, no visible frame
-        // yet, no model for this size or a failure — the plain path draws
-        val gd = if (fusionOn && wideAi && fusionMode == Fusion.Mode.SEARCH) guidedRender(p) else null
         // AI 對齊: update the image distance / offset; SR still runs in render() below.
         // Leaving the mode drops both — the next entry starts from the distance source
-        if (gd == null && imageRanging()) alignRender(p)
+        if (imageRanging()) alignRender(p)
         else if (imgInvZ != null || alignOffX != 0f || alignOffY != 0f || alignC0 != 0f || alignC1 != 0f ||
                  alignInFlight != null) {
             imgInvZ = null; alignOffX = 0f; alignOffY = 0f; alignC0 = 0f; alignC1 = 0f
@@ -1768,9 +1776,9 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             if (alignInFlight?.let { alignDone.compareAndSet(it, null) } == true) alignInFlight = null
             alignGen++
         }
-        var img = gd?.res?.img ?: thermalPicture(p)
+        var img = thermalPicture(p)
         // the align net ran beside the upscaler: its answer already counts for this frame
-        if (gd == null && imageRanging()) alignCollect()
+        if (imageRanging()) alignCollect()
         t = lap(ST_UP, t)
         var inset: android.graphics.RectF? = null
         var afWindow: android.graphics.RectF? = null
@@ -1782,13 +1790,13 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             // came from the raw field above)
             val gate = if (fusionMode == Fusion.Mode.EDGES)
                 edgeGate.of(p.dn, ow, oh, shi - slo) else null
-            fuse(img, gate, ow, oh, p.t0, gd)?.let { (i, r) ->
+            fuse(img, gate, ow, oh, p.t0)?.let { (i, r) ->
                 img = i; inset = r
                 fused = lastFuse?.let { FusedShot(it.first, fusionRotation, p) }
             }
             afWindow = afBoxOut
             afHal = afHalBoxesOut
-            if (fusionDumpLeft > 0) dumpFusion(p.raw, p.dn, ow, oh, slo, shi, gd, img)
+            if (fusionDumpLeft > 0) dumpFusion(p.raw, p.dn, ow, oh, slo, shi, img)
         }
         t = lap(ST_FUSE, t)
         // the one copy of the frame: every stage above worked on reused pixel buffers
@@ -1797,12 +1805,13 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
 
         return FrameResult(
             bitmap = bitmap, w = ow, h = oh,
-            tempMin = p.mn, tempMax = p.mx,
-            minPos = p.mnI, maxPos = p.mxI,
+            tempMin = if (p.picture) Float.NaN else p.mn, tempMax = if (p.picture) Float.NaN else p.mx,
+            minPos = if (p.picture) 0 else p.mnI, maxPos = if (p.picture) 0 else p.mxI,
             fpa = p.fpa,
             scaleLoC = slo, scaleHiC = shi,
             emissivity = p.emissivity,
-            temps = p.raw,
+            temps = if (p.picture) FloatArray(0) else p.raw,
+            videoOnly = p.picture,
             inset = inset,
             wide = if (inset != null) fusedWide else null,
             wideSrc = if (inset != null) wideSrcOut else null,
@@ -1981,7 +1990,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     internal var frameDiffC = 0f
 
     /** The tag next to FFC: the processor that made the picture on screen — "NPU", "GPU" or
-     *  "CPU" (Thermal SR's backend, Anime4K, AI colouring, or the plain bicubic path); null
+     *  "CPU" (Thermal SR's backend, Anime4K, or the plain bicubic path); null
      *  before the first frame. Render thread; written only when it changes. */
     var accel by mutableStateOf<String?>(null); private set
 
@@ -2173,30 +2182,9 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     /** Net answers dropped for being NaN / Inf (dumped). */
     internal var alignBad = 0
 
-    internal var guided: NcnnGuidedSr? = null
-    internal var guidedSize = 0 to 0
-    /** [guided] was opened for the GPU (asked for: it may have none and run on the CPU). */
-    internal var guidedGpu = false
-    /** The GPU put out NaN / Inf: the CPU until the switch is flipped again. */
-    @Volatile internal var guidedCpu = false
-    /** The thermal frame size with no model or a failure: the plain path draws it, until
-     *  the switch is flipped again (said once, not per frame). */
-    @Volatile internal var guidedSkip: Pair<Int, Int>? = null
-
     /** The AI speed test's last result (drawer), empty before the first. */
-    var guidedBenchText by mutableStateOf(""); internal set
-    @Volatile internal var guidedBenchReq = false
-
-    /** One AI colouring run: its pixels and coverage, and the visible frame, registration
-     *  and 1/Z it ran with — [fuse] draws exactly those, so the base is the frame the
-     *  network lined the thermal image up with. */
-    internal class Guided(
-        val res: NcnnGuidedSr.Result, val fr: RgbCamera.LumaFrame, val reg: Registration,
-        val invZ: Float, val crop: FloatArray, val transpose: Boolean,
-        val kept: NcnnGuidedSr.Kept?,
-        /** The thermal frame's arrival (Prepared.t0) and the lag setting [fr] was picked with. */
-        val tThermal: Long, val lagMs: Int,
-    )
+    var aiBenchText by mutableStateOf(""); internal set
+    @Volatile internal var aiBenchReq = false
 
     /** The picked size's model, else the full one; the full one on the NPU when there is
      *  one (PLAN_NPU_SR.md). */
@@ -2238,6 +2226,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
 
     // auto range glide state (processing thread); snapped on each new stream
     internal val rangeGlide = RangeGlide()
+    /** The same for a camera's own picture, apart from the temperatures' scale. */
+    private val pictureGlide = RangeGlide()
 
     /** AUTO γ: the median's place m in the range gets the middle colour, m^(1/γ) = ½ →
      *  γ = ln m / ln ½ (the bar's knob then sits on the median). m is held to 0.25..0.71

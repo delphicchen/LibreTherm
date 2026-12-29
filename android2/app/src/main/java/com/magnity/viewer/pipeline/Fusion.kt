@@ -216,9 +216,8 @@ object Fusion {
      * @param strength  thermal opacity inside the footprint (0..1)
      * @param view      on-screen zoom around the footprint, 1 = the whole visible frame
      * @param reuse     buffer to compose into when it is the right size (reused per frame)
-     * @param alpha     per-pixel thermal coverage 0..255 (tw x th) scaling [strength] — AI
-     *                  colouring's ([NcnnGuidedSr]): where the thermal frame has no content
-     *                  the visible shows; null = full coverage
+     * @param alpha     per-pixel thermal coverage 0..255 (tw x th) scaling [strength];
+     *                  null = full coverage (all the app uses)
      * @return the composed frame + the footprint rect (normalized) for marker mapping
      */
     fun composeWide(

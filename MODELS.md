@@ -14,7 +14,6 @@ Every release lists the SHA-256 of the model files it ships (`android2/tools/mod
 | `model/thermal_256x192_fp16`, `npu/thermal_sr_256x192*` / `_192x256*` / `_light_*` / `_320x240*` / `_240x320*` | Thermal SR ×4, full size for 256×192 and every other size, and "Full (light)" (v9) |
 | `model-medium/`, `model-lite/`, `model-micro/`, `npu/thermal_sr_{medium,lite,micro}_*` | Thermal SR ×4, smaller sizes |
 | `align/align_30x40`, `npu/align_30x40_fp32`, `npu/align_30x40_a16w8` | Thermal–visible alignment (wide search, fusion) |
-| `guided/guided_*`, `guided_bench/` | Visible-guided thermal colouring (wide search) |
 
 Not ours: `anime4k/` (MIT, see [`android2/THIRD_PARTY_NOTICES.md`](android2/THIRD_PARTY_NOTICES.md)).
 

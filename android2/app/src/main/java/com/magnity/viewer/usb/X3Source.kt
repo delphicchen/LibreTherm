@@ -29,7 +29,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * camera. [X3Cmds] calls what the library does have for this type. [test], once the picture is
  * steady: the camera's own hottest / coldest spot in °C (only reads), the output at 30 fps instead
  * of 60, and the stream taken before the automatic contrast (TNR), next to the camera's °C there.
- * Without temperatures the camera's own picture is shown ([videoFrame]).
+ * Without temperatures the camera's own black-and-white picture is shown, in the palette and
+ * through Thermal SR like any other camera's ([videoField]).
  *
  * Stream settings are read before they are written, never saved in the camera (no
  * `basicSaveData`), and put back. Everything tried goes into [report]; no serial number is read.
@@ -101,7 +102,7 @@ class X3Source(val device: UsbDevice) : ThermalSource {
         frameCount = 0; pictures = 0; callbacks = 0; live = 0; look = null; latest = null; picture = null
         spot = null; tested = false
         restore.clear()
-        say("Thermal Master X3 test 3 · ${ThermalSources.idText(device)}")
+        say("Thermal Master X3 test 4 · ${ThermalSources.idText(device)}")
         X3Crash.last(context).trimEnd().takeIf { it.isNotEmpty() }?.let { say(it) }
         X3Crash.watch(context.applicationContext)
 
@@ -323,6 +324,8 @@ class X3Source(val device: UsbDevice) : ThermalSource {
     override fun getTemperatureData(): IntArray? = latest
 
     override val videoSeq: Long get() = if (live == 0 && frameCount == 0L) pictures else 0L
+
+    override fun videoField(): FloatArray? = picture?.let { X3Frames.brightness(it) }
 
     override fun videoFrame(): Bitmap? =
         picture?.let { Bitmap.createBitmap(X3Frames.grey(it), X3Frames.W, X3Frames.H, Bitmap.Config.ARGB_8888) }

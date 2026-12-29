@@ -1,7 +1,6 @@
 package com.magnity.viewer.ui
 
 import com.magnity.viewer.ui.ViewerViewModel.Registration
-import com.magnity.viewer.ui.ViewerViewModel.Guided
 import com.magnity.viewer.ui.ViewerViewModel.Companion.EDGE_IIR_KEEP
 import com.magnity.viewer.ui.ViewerViewModel.Companion.EDGE_ROI_MARGIN
 import com.magnity.viewer.ui.ViewerViewModel.Companion.FUSION_DUMP_FRAMES
@@ -44,13 +43,11 @@ fun ViewerViewModel.requestFusionDump() {
  * temporal/spatial denoisers, the visible frame of the same fuse() turned upright by
  * the mounting rotation, and the registration in effect, as
  * `<files>/fusion_dump/fd_<burst time>_<k>.{f32,dn.f32,u8,json}` for offline matching,
- * and the frame as shown ([shown], `.png`). With AI colouring ([gd]) also the network's
- * own inputs and outputs, in its geometry: `.ai_t.f32` (thermal, 0..1), `.ai_v.u8`
- * (visible crop), `.ai_out.u8` (field), `.ai_cov.u8` (coverage) — enough to rerun the
- * PyTorch model on exactly what the phone's ran on.
+ * and the frame as shown ([shown], `.png`). With AI 對齊 also the
+ * network's own inputs: `.al_t.f32` (thermal), `.al_v.f32` (visible).
  */
 internal fun ViewerViewModel.dumpFusion(raw: FloatArray, dn: FloatArray, ow: Int, oh: Int, lo: Float, hi: Float,
-                       gd: Guided?, shown: ArgbImage?) {
+                       shown: ArgbImage?) {
     val (fr, reg, invZ) = lastFuse ?: return
     val k = FUSION_DUMP_FRAMES - fusionDumpLeft
     if (k == 0) fusionDumpStamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss_SSS", java.util.Locale.US).format(java.util.Date())
@@ -61,21 +58,9 @@ internal fun ViewerViewModel.dumpFusion(raw: FloatArray, dn: FloatArray, ow: Int
     val thermDn = dn.copyOf()
     // the shown pixels live in a buffer the next frame reuses
     val png = shown?.let { Triple(it.px.copyOf(), it.w, it.h) }
-    val kept = gd?.kept
-    val ai = if (gd == null) "" else {
-        val nw = if (gd.transpose) oh else ow
-        val nh = if (gd.transpose) ow else oh
-        val g = guided
-        ",\"ai\":{\"net_w\":$nw,\"net_h\":$nh,\"transpose\":${gd.transpose}," +
-            "\"crop\":[${gd.crop.joinToString(",")}],\"lo\":$lo,\"hi\":$hi," +
-            "\"vulkan\":${g?.vulkan},\"int8\":${g?.int8},\"imported\":${g?.fromFiles},\"kept\":${kept != null}," +
-            "\"ms\":[${g?.lastTimings()?.joinToString(",")}]," +
-            "\"t_thermal_ns\":${gd.tThermal},\"t_visible_ns\":${gd.fr.tNs}," +
-            "\"t_latest_ns\":${rgbCamera.latest()?.tNs},\"lag_ms\":${gd.lagMs}}"
-    }
     // alignment-only mode: the net's own inputs (net geometry) and its correction
     // (the last answer's job: the one in flight is the other)
-    val aj = if (gd == null && wideAiAlign) alignLast else null
+    val aj = if (wideAiAlign) alignLast else null
     val alIn = aj?.let { it.t.copyOf() to it.visible.copyOf() }
     val al = if (aj == null) "" else
         ",\"align\":{\"pred\":[${alignPred[0]},${alignPred[1]}],\"off\":[${alignOffXAt(aj.invZ)},${alignOffYAt(aj.invZ)}]," +
@@ -88,7 +73,7 @@ internal fun ViewerViewModel.dumpFusion(raw: FloatArray, dn: FloatArray, ow: Int
         "\"zoom\":${reg.zoom},\"dx\":${reg.dx},\"dy\":${reg.dy},\"invZ\":$invZ," +
         "\"distance_source\":\"${effectiveDistanceSource()}\",\"focus_diopters\":${rgbCamera.focusDiopters}," +
         "\"af_state\":${rgbCamera.afState}," +
-        "\"calib\":${FusionCalibration.encodeSamples(calibSamples)}$ai$al}\n"
+        "\"calib\":${FusionCalibration.encodeSamples(calibSamples)}$al}\n"
     val dir = java.io.File(getApplication<Application>().getExternalFilesDir(null), "fusion_dump")
     val stamp = "${fusionDumpStamp}_$k"
     fun f32(a: FloatArray) = java.nio.ByteBuffer.allocate(a.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
@@ -100,12 +85,6 @@ internal fun ViewerViewModel.dumpFusion(raw: FloatArray, dn: FloatArray, ow: Int
             java.io.File(dir, "fd_$stamp.dn.f32").writeBytes(f32(thermDn))
             java.io.File(dir, "fd_$stamp.u8").writeBytes(vis)
             java.io.File(dir, "fd_$stamp.json").writeText(meta)
-            if (kept != null) {
-                java.io.File(dir, "fd_$stamp.ai_t.f32").writeBytes(f32(kept.t))
-                java.io.File(dir, "fd_$stamp.ai_v.u8").writeBytes(kept.v)
-                java.io.File(dir, "fd_$stamp.ai_out.u8").writeBytes(kept.field)
-                java.io.File(dir, "fd_$stamp.ai_cov.u8").writeBytes(kept.cover)
-            }
             alIn?.let { (t, v) ->
                 java.io.File(dir, "fd_$stamp.al_t.f32").writeBytes(f32(t))
                 java.io.File(dir, "fd_$stamp.al_v.f32").writeBytes(f32(v))
@@ -223,20 +202,19 @@ internal fun ViewerViewModel.afHalBoxes(reg: Registration, win: FloatArray?): Li
  * thermal only. [gate] is the thermal-gradient gating field for EDGES
  * (see [com.magnity.viewer.pipeline.EdgeGate]); [t0] is when the thermal frame reached the app.
  */
-internal fun ViewerViewModel.fuse(img: ArgbImage, gate: FloatArray?, gw: Int, gh: Int, t0: Long, gd: Guided? = null)
+internal fun ViewerViewModel.fuse(img: ArgbImage, gate: FloatArray?, gw: Int, gh: Int, t0: Long)
         : Pair<ArgbImage, android.graphics.RectF?>? {
     afBoxOut = null
     afHalBoxesOut = null
     wideSrcOut = null
-    // AI colouring lined the thermal image up with one visible frame: draw that one. Else the
-    // one taken when the thermal frame was, not the newest: a tenth of a second apart is what
-    // slides the two against each other while the phone moves
-    val fr = gd?.fr ?: rgbCamera.nearest(t0 - wideAiLagMs * 1_000_000L) ?: rgbCamera.latest() ?: return null
+    // the visible frame taken when the thermal one was, not the newest: a tenth of a second
+    // apart is what slides the two against each other while the phone moves
+    val fr = rgbCamera.nearest(t0 - wideAiLagMs * 1_000_000L) ?: rgbCamera.latest() ?: return null
     rgbCamera.drawing(fr.id)
-    val invZ = gd?.invZ ?: currentInvZ()
+    val invZ = currentInvZ()
     // AI 對齊: the image distance is already in invZ; add the off-line offset
-    val baseReg = gd?.reg ?: registration(invZ)
-    val ranging = gd == null && imageRanging()
+    val baseReg = registration(invZ)
+    val ranging = imageRanging()
     val reg = if (ranging) baseReg.copy(dx = baseReg.dx + alignOffXAt(invZ), dy = baseReg.dy + alignOffYAt(invZ))
     else baseReg
     lastFuse = Triple(fr, reg, invZ)
@@ -252,16 +230,15 @@ internal fun ViewerViewModel.fuse(img: ArgbImage, gate: FloatArray?, gw: Int, gh
     if (wide) {
         val zmax = reg.zoom.coerceAtLeast(1f)
         if (zmax != wideViewMax) wideViewMax = zmax
-        val cover = gd?.res?.cover
         val r = composeWide(fusionHd(), img.px, w, h, fr, fusionStrength, reg.zoom, reg.dx, reg.dy,
-                            fusionRotation, view, wideBuf, cover)
+                            fusionRotation, view, wideBuf)
         wideBuf = r.pixels
-        // the parts, for frame interpolation's in-between frames: copies, as the thermal
-        // picture and AI colouring's cover live in buffers the next frame reuses
+        // the parts, for frame interpolation's in-between frames: a copy, as the
+        // thermal picture lives in a buffer the next frame reuses
         wideSrcOut = if (!wideInterpWanted()) null else {
             val px = generateSequence { widePxPool.poll() }.firstOrNull { it.size == w * h } ?: IntArray(w * h)
             System.arraycopy(img.px, 0, px, 0, w * h)
-            WideSrc(px, w, h, cover?.copyOf(), fr, fusionStrength, reg.zoom, reg.dx, reg.dy,
+            WideSrc(px, w, h, fr, fusionStrength, reg.zoom, reg.dx, reg.dy,
                     fusionRotation, view)
         }
         return ArgbImage(r.pixels, r.width, r.height) to
@@ -285,14 +262,14 @@ internal fun ViewerViewModel.fuse(img: ArgbImage, gate: FloatArray?, gw: Int, gh
  *  [Fusion.composeWide] ([reuse]: a buffer to draw into if it has the size). */
 internal fun composeWide(hd: FusionHd?, thermal: IntArray?, tw: Int, th: Int, fr: RgbCamera.LumaFrame,
                          strength: Float, zoom: Float, dx: Float, dy: Float, rotation: Int, view: Float,
-                         reuse: IntArray, cover: ByteArray?): Fusion.WideResult =
+                         reuse: IntArray): Fusion.WideResult =
     hd?.let {
         fr.withFull { p ->
             it.wide(thermal, tw, th, p?.y, fr.data.takeIf { p == null }, p?.w ?: fr.width, p?.h ?: fr.height, fr.id,
-                    strength, zoom, dx, dy, rotation, view, reuse, cover)
+                    strength, zoom, dx, dy, rotation, view, reuse, null)
         }
     } ?: Fusion.composeWide(thermal ?: IntArray(tw * th), tw, th, fr.data, fr.width, fr.height,
-                            strength, zoom, dx, dy, rotation, view, reuse, cover)
+                            strength, zoom, dx, dy, rotation, view, reuse)
 
 /**
  * The smoothed EDGES map, brought up to date for visible frame [fr] over the patch

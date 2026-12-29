@@ -49,6 +49,12 @@ internal object X3Frames {
     fun temps(b: ByteArray, div: Int): IntArray =
         IntArray(W * H) { (u16(b, it) * 1000L / div).toInt() - 273_150 }
 
+    /** The picture's brightness as a field for the viewer's own drawing (palette, Thermal SR). A
+     *  tenth per grey level puts its noise and contrast where temperatures have theirs, which
+     *  is what the denoiser and the display range expect. */
+    fun brightness(b: ByteArray): FloatArray = FloatArray(W * H) { (b[2 * it].toInt() and 0xff) * GREY_STEP }
+    const val GREY_STEP = 0.1f
+
     /** The picture's brightness as grey ARGB pixels, its 1st..99th percentile over the full
      *  scale: the X3's own is very dark (mean 4 of 255 in issue #99's frames). */
     fun grey(b: ByteArray): IntArray {
