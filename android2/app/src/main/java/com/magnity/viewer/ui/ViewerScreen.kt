@@ -788,14 +788,17 @@ private fun LiveRangeRow(vm: ViewerViewModel) {
         // auto: the range of the frame on screen — the processing thread's own copy
         // moves at another moment and would redraw the screen once more per frame
         val auto = vm.autoScale && fr != null && !fr.scaleLoC.isNaN()
-        RangeBar(
+        // a camera's own picture: its range is brightness and always automatic, no °C to show
+        val picture = fr?.videoOnly == true
+        if (picture) Text("--", color = DIM, fontSize = 11.sp, modifier = Modifier.weight(1f))
+        else RangeBar(
             lo = if (auto) fr!!.scaleLoC else vm.scaleLo, hi = if (auto) fr!!.scaleHiC else vm.scaleHi,
             domLo = vm.tempMinC, domHi = vm.tempMaxC,
             enabled = !vm.autoScale,
             onChange = { l, h -> vm.scaleLo = l; vm.scaleHi = h },
             modifier = Modifier.weight(1f).fillMaxHeight(),
         )
-        OutlinedButton(onClick = { vm.autoScale = !vm.autoScale },
+        OutlinedButton(onClick = { vm.autoScale = !vm.autoScale }, enabled = !picture,
                        modifier = Modifier.height(34.dp),
                        contentPadding = PaddingValues(horizontal = 8.dp)) {
             Text(stringResource(if (vm.autoScale) R.string.auto else R.string.manual_short), fontSize = 11.sp,
