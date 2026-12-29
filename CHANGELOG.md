@@ -5,6 +5,13 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## 2.27 — 2026-12-29
+- **Thermal SR: out-of-focus edges** (Full and Full (light)): something close to the lens, such as a hand, could get a flat
+  band along its edge that looked like an outline. The model was trained further on scenes out of focus and the band is
+  nearly gone on our recordings of a hand and a cup. In-focus edges are very slightly softer. Same network, same speed.
+- **Thermal Master X3** (testing): live picture on the phone, no temperatures yet (#99).
+- **Hikvision `2BDF:0102`** (JS-P20): the measuring ranges are read from the camera instead of assumed (#103).
+
 ## 2.26 — 2026-12-28
 - **New Thermal SR model, v9** (the full size, all cameras): the network now also sees the picture averaged so far, so it
   adds to it instead of starting from three frames each time. On our 160×120 recordings: edges about 5 % sharper, and

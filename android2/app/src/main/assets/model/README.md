@@ -17,7 +17,7 @@ Colab export produces — and **Use built-in** removes it again. `adb push` into
 
 ## The bundled full models
 
-Since LibreTherm 2.26 both are **v9** (`sr_train/PLAN_V9.md`): input blob `aligned_iir_state`, 25 planes —
+Since LibreTherm 2.26 both are **v9**, from 2.27 its **v9s** weights (`sr_train/PLAN_V9.md`): input blob `aligned_iir_state`, 25 planes —
 v8c's 8 and 17 of the picture averaged so far, which `cpp/sr_accum.h` (`statePlanes`) fills. 160×120 has
 the deeper c3 (24 convolutions), 256×192 and every other size t64 (12). What follows is their history.
 
