@@ -1544,7 +1544,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             val zoom = (pws.zoom + ws.zoom) / 2f
             val dx = (pws.dx + ws.dx) / 2f
             val dy = (pws.dy + ws.dy) / 2f
-            val r = wideMidPicture(luma, null, ws, 0f, zoom, dx, dy, null)
+            val r = wideMidPicture(luma, null, ws, 0f, zoom, dx, dy)
             val base = midBitmaps.next(r.pixels, r.width, r.height)
             fun bmp(s: WideSrc) = s.bitmap ?: android.graphics.Bitmap.createBitmap(
                 s.px, s.w, s.h, android.graphics.Bitmap.Config.ARGB_8888).also { s.bitmap = it }
