@@ -56,6 +56,7 @@ kotlin {
             "com/magnity/viewer/pipeline/FusionTurn.kt",
             "com/magnity/viewer/pipeline/EdgeGate.kt",
             "com/magnity/viewer/usb/X3Frames.kt",            // what the Thermal Master X3 sends
+            "com/magnity/viewer/usb/RawPictures.kt",         // and its pictures as a .zip
         )
     }
 }

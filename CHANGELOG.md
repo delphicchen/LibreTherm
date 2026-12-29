@@ -16,6 +16,7 @@ Full notes and the APK for each version are in
 - test3: **Thermal Master X3**: Thermal SR does less work on the NPU and between frames, for the same picture. It starts at the Lite
   size; pick another and it is remembered for the X3 alone. Under the picture: the coldest and hottest spot as an **estimate**, not calibrated (#104).
 - test3: **Hikvision `2BDF:0102`** (JS-P20): the high / low gain button sends the codes this camera uses and waits until it has finished (#106).
+- test4: **Thermal Master X3**: "Raw camera pictures" saves 10 seconds of the camera's own pictures as a .zip, to train Thermal SR for it (#104).
 
 ## 2.27 (test build) — 2026-12-29
 - **Thermal SR: out-of-focus edges** (Full and Full (light)): something close to the lens, such as a hand, could get a flat

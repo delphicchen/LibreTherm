@@ -115,6 +115,12 @@
     <string name="min_span_hint">Auto range stretches the colours over the temperatures in view. When the whole scene lies within a fraction of a degree, that stretch paints the sensor\'s own noise as blotches and false texture (which Thermal SR then sharpens). The auto range never gets narrower than this; a flatter scene sits in the middle of the palette. Lower it to see very small differences; raise it if flat scenes look blotchy. Manual range is not limited.</string>
     <string name="video_only">Camera\'s own picture — no temperature yet</string>
     <string name="video_only_rough">Estimate: %1$s … %2$s (not calibrated yet)</string>
+    <string name="x3_raw_title">Raw camera pictures</string>
+    <string name="x3_raw_hint">Saves 10 seconds of the X3\'s own pictures as a .zip in Download/LibreTherm, to improve Thermal SR for it. Hold the camera still for 5 seconds, then move it slowly. Anyone you send it to can see what you filmed.</string>
+    <string name="x3_raw_save">Save 10 seconds</string>
+    <string name="n_x3_raw_still">Hold the camera still…</string>
+    <string name="n_x3_raw_move">Now move it slowly…</string>
+    <string name="n_x3_raw_saved">Saved: Download/LibreTherm/%1$s</string>
     <string name="hd_picture">High quality</string>
     <string name="hd_picture_hint">averages frames against noise; finer visible detail and lines</string>
     <string name="temporal_denoise">Temporal denoise</string>

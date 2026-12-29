@@ -320,6 +320,7 @@ class X3Source(val device: UsbDevice) : ThermalSource {
         } else if (l.kind == X3Frames.Kind.PICTURE) {
             picture = frame.copyOf(X3Frames.BYTES)
             pictures++
+            wanted?.let { q -> if (!q.offer(System.currentTimeMillis() to X3Frames.luma(frame))) missed++ }
         }
         frameSignal.post()
     }
@@ -335,6 +336,34 @@ class X3Source(val device: UsbDevice) : ThermalSource {
 
     override fun diag(): String = "X3 cb=$callbacks len=$lastLength · ${lookText()}" +
         (spot?.let { "\ncamera: $it" } ?: "")
+
+    /** Frames on their way into [record]'s file; null = none is being made. */
+    @Volatile private var wanted: java.util.concurrent.ArrayBlockingQueue<Pair<Long, ByteArray>>? = null
+    @Volatile private var missed = 0
+
+    /** The camera's own pictures of the next [ms] as a .zip ([RawPictures]) into [out], which it closes. Blocking;
+     *  the number of frames written. */
+    fun record(out: java.io.OutputStream, ms: Long): Int {
+        val file = RawPictures(out, X3Frames.W, X3Frames.H)
+        val q = java.util.concurrent.ArrayBlockingQueue<Pair<Long, ByteArray>>(30)
+        missed = 0
+        val t0 = System.currentTimeMillis()
+        wanted = q
+        try {
+            while (running.get()) {
+                val left = t0 + ms - System.currentTimeMillis()
+                if (left <= 0) break
+                val (at, y) = q.poll(left, java.util.concurrent.TimeUnit.MILLISECONDS) ?: break
+                if (!file.add(y, at - t0)) break
+            }
+        } finally {
+            wanted = null
+            file.finish("Thermal Master X3, every second frame of its 384x290 stream, $missed not kept\n" +
+                        "camera: ${spot ?: "no answer"}")
+        }
+        say("raw pictures: ${file.frames} frames, $missed not kept")
+        return file.frames
+    }
 
     override fun sensorTemp(): Int? = null
     /** Not sent: nothing beyond the stream settings is written in this test. */

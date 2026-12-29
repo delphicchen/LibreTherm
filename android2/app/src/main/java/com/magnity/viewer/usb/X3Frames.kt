@@ -60,6 +60,9 @@ internal object X3Frames {
     fun brightness(b: ByteArray): FloatArray = FloatArray(W * H) { (b[2 * it].toInt() and 0xff) * GREY_STEP }
     const val GREY_STEP = 0.1f
 
+    /** The picture's brightness bytes alone. */
+    fun luma(b: ByteArray): ByteArray = ByteArray(W * H) { b[2 * it] }
+
     /** The picture's brightness as grey ARGB pixels, its 1st..99th percentile over the full
      *  scale: the X3's own is very dark (mean 4 of 255 in issue #99's frames). */
     fun grey(b: ByteArray): IntArray {

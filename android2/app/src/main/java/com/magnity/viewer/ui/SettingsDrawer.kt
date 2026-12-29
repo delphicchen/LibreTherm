@@ -274,7 +274,13 @@ private fun CameraSettings(vm: ViewerViewModel) {
         }
         TestLog(vm)
     }
-    if (vm.cameraKind == "tm-x3") TestLog(vm)           // an experiment (issue #99): its report is asked for
+    if (vm.cameraKind == "tm-x3") {                      // an experiment (issue #99): its report is asked for
+        SettingsItem(stringResource(R.string.x3_raw_title), info = stringResource(R.string.x3_raw_hint)) {
+            SettingsButton(stringResource(if (vm.sdkBusy) R.string.running else R.string.x3_raw_save),
+                           enabled = vm.connected && !vm.sdkBusy) { vm.saveX3Pictures() }
+        }
+        TestLog(vm)
+    }
     SettingsButton(stringResource(R.string.disconnect), enabled = vm.connected, danger = true) { vm.disconnect() }
 }
 

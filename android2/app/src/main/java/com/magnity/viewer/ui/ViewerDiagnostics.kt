@@ -100,6 +100,48 @@ fun ViewerViewModel.runHik4117Test() {
     }
 }
 
+/** Thermal Master X3: ten seconds of its own pictures into Download/LibreTherm, first held still, then moved. */
+fun ViewerViewModel.saveX3Pictures() {
+    val src = sdk as? com.magnity.viewer.usb.X3Source ?: return
+    if (sdkBusy || !connected) return
+    sdkBusy = true
+    viewModelScope.launch(Dispatchers.IO) {
+        val cr = getApplication<Application>().contentResolver
+        val name = "LibreTherm_X3_raw_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".zip"
+        val about = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/zip")
+            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/LibreTherm")
+            put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        var uri: android.net.Uri? = null
+        val hint = launch {
+            notice = str(R.string.n_x3_raw_still)
+            delay(X3_RAW_MS / 2)
+            notice = str(R.string.n_x3_raw_move)
+        }
+        val frames = try {
+            uri = cr.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, about) ?: error("MediaStore insert failed")
+            src.record(cr.openOutputStream(uri) ?: error("cannot write $name"), X3_RAW_MS)
+        } catch (e: Throwable) {
+            Log.e(TAG, "raw pictures failed", e)
+            0
+        }
+        hint.cancel()
+        uri?.let { u ->
+            runCatching {
+                if (frames > 0) cr.update(u, android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                else cr.delete(u, null, null)
+            }
+        }
+        sdkLog = src.report()
+        notice = if (frames > 0) str(R.string.n_x3_raw_saved, name) else str(R.string.n_rec_failed)
+        sdkBusy = false
+    }
+}
+private const val X3_RAW_MS = 10_000L
+
 /** [sdkLog] plus the camera's live diagnostics — what the Copy report button copies. */
 fun ViewerViewModel.reportText(): String =
     listOfNotNull(sdkLog, sdk.diagDump()?.takeIf { connected }).joinToString("\n")
