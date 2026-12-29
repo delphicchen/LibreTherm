@@ -8,6 +8,7 @@ app's averaging loop (`rollout`) around the network, truncated backpropagation t
 
 --init: a folded v8c (its first conv is widened with zeros, so step 0 is the app's 2.25 picture), or a folded v9
 to go on from. --defocus 0.3: that share of the crops is a scene out of focus (PLAN_V9.md, 12-28).
+--optics 0.5: that share is seen through a lens as blurred as the real one (12-29).
 Writes net_<iter>.pth (EMA, folded: SRVGGBurst with 25 inputs), last.pt (for --resume) and log.txt;
 every --eval iterations PSNR against the start on fixed clips from --val (never trained on).
 """
@@ -29,6 +30,8 @@ p.add_argument('--crop', type=int, default=256); p.add_argument('--grad', type=i
 p.add_argument('--burn', type=int, default=12, help='up to this many steps before them')
 p.add_argument('--keep', type=float, default=0.8); p.add_argument('--lr', type=float, default=5e-5); p.add_argument('--single', type=float, default=0.3, help="weight of the loss on the network's own pictures")
 p.add_argument('--defocus', type=float, default=0., help='share of the crops seen out of focus (soft_scene)')
+p.add_argument('--optics', type=float, default=0., help='share of the crops seen through a real lens (wide_optics)')
+p.add_argument('--half', type=float, default=0.45, help='how much of a lens blur is left in the target of --optics')
 p.add_argument('--eval', type=int, default=500); p.add_argument('--max-crops', type=int, default=9000)
 p.add_argument('--resume', action='store_true'); p.add_argument('--threads', type=int, default=0)
 a = p.parse_args()
@@ -126,18 +129,46 @@ def soft_scene(d, prob, gen=None):
     return torch.where(v(on), (v(a0) + (s - v(lo)) * v(g)).clamp(0, 1), d)
 
 
+PAD = 12      # wide_optics' blur reaches this far, so every kernel is 25 x 25
+
+
+def left(s, half):
+    """The blur the network may leave of a lens blur s (sigma, HR px): [half] of it up to 3, all of it from 8 on."""
+    return s * (half + (1 - half) * ((s - 3) / 5).clamp(0, 1))
+
+
+def wide_optics(d, k, prob, half, gen=None, lo=1.5, hi=12.0):
+    """The lens as measured (PLAN_V9.md, 12-29): the MAG160's sharpest edges are sigma 2-2.5 HR px, a hand near it 3.5 or more,
+    where the training's optics end at 1.5. The scene gets sigma [lo, hi]; the target keeps [left] of it, so a wide edge is
+    made narrower but stays one even ramp. Returns the target and, padded, the kernels that take it to what the lens shows."""
+    n, dv = len(d), d.device; u = lambda a, b: a + (b - a) * torch.rand(n, device=dv, generator=gen)     # noqa: E731
+    v = lambda z: z[:, None, None, None]     # noqa: E731
+    k = torch.nn.functional.pad(k, (PAD - k.shape[-1] // 2,) * 4)
+    on, blob = u(0, 1) < prob, u(0, 1) < 0.5
+    if not on.any(): return d, k
+    m = gauss(torch.randn(d.shape, device=dv, generator=gen), u(12, 40)); m = (m / m.flatten(1).std(1).view(n, 1, 1, 1) > v(u(-0.3, 0.8))).float()
+    s = torch.where(v(blob), v(u(0.0, 0.4)) + 0.2 * d + m * (v(u(0.3, 0.6)) - 0.1 * d), d)
+    sig = torch.exp(u(np.log(lo), np.log(hi))); t = left(sig, half); e = (sig ** 2 - t ** 2).clamp_min(1e-4).sqrt()
+    g = torch.arange(-PAD, PAD + 1, device=dv, dtype=torch.float32); g = torch.exp(-0.5 * (g[None] / e[:, None].clamp_min(0.05)) ** 2); g = g / g.sum(1, keepdim=True)
+    s = gauss(s, t); a0, a1 = d.flatten(1).amin(1), d.flatten(1).amax(1); b0, b1 = s.flatten(1).amin(1), s.flatten(1).amax(1)
+    c = ((a1 - a0) / (b1 - b0).clamp_min(1e-3)).clamp(1, 4)
+    return torch.where(v(on), (v(a0) + (s - v(b0)) * v(c)).clamp(0, 1), d), torch.where(on[:, None, None], g[:, :, None] * g[:, None, :], k)
+
+
 def batch(n, crop):
     i = torch.randint(0, len(data), (n,)); y, x = torch.randint(0, 480 - crop + 1, (2,)).tolist()
     d = data[i.to(data.device), y:y + crop, x:x + crop].to(dev).float()[:, None] / 255
     if random.random() < 0.5: d = d.flip(-1)
     if a.defocus > 0: d = soft_scene(d, a.defocus)
-    return d, K1[torch.randint(0, len(K1), (n,))], K2[torch.randint(0, len(K2), (n,))]
+    k = K1[torch.randint(0, len(K1), (n,))]
+    if a.optics > 0: d, k = wide_optics(d, k, a.optics, a.half)
+    return d, k, K2[torch.randint(0, len(K2), (n,))]
 
 
 # fixed clips to judge by: the app's present picture (v8c, keep 0.9) against the network in training
 vf = sorted(glob.glob(a.val + '/*')); vf = vf[::max(1, len(vf) // 24)][:24]
 val = []
-for g, reg in enumerate(('still', 'hand', 'pan', 'object', 'soft')):      # soft: hand-held and out of focus
+for g, reg in enumerate(('still', 'hand', 'pan', 'object') + (('lens', 'far') if a.optics > 0 else ('soft',))):      # hand-held: soft = out of focus, lens / far = wide_optics
     gen = torch.Generator(dev).manual_seed(77 + g); ims = []
     for f in vf[:: 1 if dev.type == 'cuda' else 12]:
         im = cv2.imread(f, 0)[:320, :320]; ims.append(torch.from_numpy(im)[None].float() / 255)
@@ -147,8 +178,10 @@ for g, reg in enumerate(('still', 'hand', 'pan', 'object', 'soft')):      # soft
     with torch.no_grad():
         for c in range(0, len(ims), 8):
             i = torch.randint(0, len(K1), (len(ims[c:c + 8]),), generator=k)
-            q = soft_scene(ims[c:c + 8], 1.0, gen) if reg == 'soft' else ims[c:c + 8]
-            val.append((reg, v9.synth_clip(q, K1[i], o, 24, gen, K2[i], regime='hand' if reg == 'soft' else reg)))
+            q, k1 = ims[c:c + 8], K1[i]
+            if reg == 'soft': q = soft_scene(q, 1.0, gen)
+            if reg in ('lens', 'far'): q, k1 = wide_optics(q, k1, 1.0, a.half, gen, *((2.0, 4.5) if reg == 'lens' else (4.5, 12.0)))
+            val.append((reg, v9.synth_clip(q, k1, o, 24, gen, K2[i], regime=reg if reg in ('still', 'hand', 'pan', 'object') else 'hand')))
 
 
 @torch.no_grad()
