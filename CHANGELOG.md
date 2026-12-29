@@ -8,7 +8,7 @@ Full notes and the APK for each version are in
 ## 2.27 — 2026-12-29
 - **Thermal SR: out-of-focus edges** (Full and Full (light)): something close to the lens, such as a hand, could get a flat
   band along its edge that looked like an outline. The model was trained further on scenes out of focus and the band is
-  nearly gone on our recordings of a hand and a cup. In-focus edges are very slightly softer. Same network, same speed.
+  weaker than in 2.26 on our recordings, but can still show on some edges. In-focus edges are very slightly softer. Same network, same speed.
 - **Thermal Master X3** (testing): live picture on the phone, no temperatures yet (#99).
 - **Hikvision `2BDF:0102`** (JS-P20): the measuring ranges are read from the camera instead of assumed (#103).
 
