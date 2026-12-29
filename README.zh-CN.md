@@ -46,7 +46,7 @@ https://github.com/user-attachments/assets/1eaa8f67-5670-406c-b10b-2a47f1e4ccda
 | 海康 **`2BDF:0102`** 模组（USB）：夜猫 JS-P20；HTI HT-203U、Topdon TC001 Mini 代码相同 | 256×192 | 🧪 2.22 新增 — JS-P20 实测 25 fps，其他型号未测；发射率用相机自己的设置 | — |
 | 高德智感 **MobIR 2S** / **2T**（USB） | 256×192 | 🧪 实验性 — 2S 实机可出图；不控制对焦（原厂 ZM11A SDK） | — 不支持 |
 | Thermal Master **P3** / **P1**（USB） | 256×192 / 160×120 | 🧪 测试版（2.17.16，无需厂商 SDK）——P3 由用户实机测过；只有高增益（−20…150 °C）；P1 未测试 | 🧪 沿用手机版代码（libusb）——P3 已在 Windows 11 实测（约 25 fps）；P1 未测试；Windows 需要 WinUSB 驱动（原厂电脑软件会安装） |
-| Thermal Master **X3**（AC020，USB） | 384×288 | 🧪 测试中：2.27 起有实时画面，还没有温度（#99） | 🧪 测试中：0.3.21 起读 384×290、60 fps；还不知道有没有温度数据，只有影像时程序会标明（#99）；不用装驱动 |
+| Thermal Master **X3**（AC020，USB） | 384×288 | 🧪 测试中：2.27 起有实时画面，还没有温度（#99） | 🧪 测试中：0.3.21 起读 384×290、60 fps；目前只有影像，还没有温度（#99）；不用装驱动 |
 | Seek Thermal **Compact** / **Compact PRO**（USB） | 206×154 / 320×240 | 🧪 测试版，2.23 起（无需厂商 SDK）——Compact 已实机测试；近似温度（原始计数）；PRO 未测试 | 🧪 沿用手机版协议（libusb）——Compact 已于 Linux 实测；Windows 要 WinUSB（Zadig）；PRO 未测试 |
 
 ## ✨ 特色

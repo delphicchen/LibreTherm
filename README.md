@@ -51,7 +51,7 @@ permission — you're streaming.
 | Hikvision **`2BDF:0102`** modules (USB): JS-P20; HTI HT-203U and Topdon TC001 Mini share the id | 256×192 | 🧪 New in 2.22 — 25 fps on a JS-P20; the others untested. The camera keeps its own ε | — |
 | Guide Sensmart **MobIR 2S** / **2T** (USB) | 256×192 | 🧪 Experimental — picture works on a 2S; no focus control (vendor ZM11A SDK) | — Not planned |
 | Thermal Master **P3** / **P1** (USB) | 256×192 / 160×120 | 🧪 Beta (2.17.16, no vendor SDK) — P3 tested by a user; high gain only (−20…150 °C); P1 untested | 🧪 The phone's own code over libusb — P3 tested on Windows 11 (~25 fps); P1 untested; Windows needs WinUSB (the vendor's PC software installs it) |
-| Thermal Master **X3** (AC020, USB) | 384×288 | 🧪 In testing: live picture from 2.27, no temperatures yet (#99) | 🧪 In testing: from 0.3.21 the 384×290, 60 fps stream; whether it carries temperatures is not known yet — the app says so if it is only a picture (#99); no driver to install |
+| Thermal Master **X3** (AC020, USB) | 384×288 | 🧪 In testing: live picture from 2.27, no temperatures yet (#99) | 🧪 In testing: from 0.3.21 the 384×290, 60 fps stream; only a picture so far, no temperatures (#99); no driver to install |
 | Seek Thermal **Compact** / **Compact PRO** (USB) | 206×154 / 320×240 | 🧪 Beta, from 2.23 (no vendor SDK) — Compact tested on a unit; approximate °C (raw counts relative to an assumed 42 °C shutter); PRO untested | 🧪 The phone's own code over libusb — Compact tested on Linux; Windows needs WinUSB (Zadig); PRO untested |
 
 ## ✨ Highlights
