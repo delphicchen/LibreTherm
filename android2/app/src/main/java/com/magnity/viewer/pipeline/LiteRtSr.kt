@@ -35,8 +35,8 @@ import kotlin.concurrent.withLock
  * starts ([unpackAhead]), or when first used ([load]).
  *
  * An NPU file has one fixed input shape. The common cameras' shapes ([NpuCanvas.EXACT]) have their own;
- * every other frame up to 320×240 runs on the "canvas" files (sr_train/scripts/export_canvas.py,
- * `thermal_sr_320x240_*.npu`, deflated too): laid in the top left corner, mirrored [NpuCanvas.MIRROR] px
+ * every other frame up to 384×288 runs on the "canvas" files (sr_train/scripts/export_canvas.py,
+ * `thermal_sr_320x240_*.npu` or `thermal_sr_384x288_*.npu`, deflated too): laid in the top left corner, mirrored [NpuCanvas.MIRROR] px
  * past its other two edges, and cut out of the result ([run]).
  *
  * No NPU, or not on it: LiteRT's GPU engine (OpenCL; 2.21) runs the same fp32 models, 1.4–2.5× faster

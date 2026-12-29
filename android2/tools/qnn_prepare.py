@@ -60,7 +60,7 @@ MODELS = [
           *(APP / f'src/main/assets/npu/thermal_sr_{tier}{shape}_{q}.npu'
             for q in ('fp32', 'a16w8')
             for tier in ('', 'medium_', 'lite_')
-            for shape in ('320x240', '240x320')),
+            for shape in ('320x240', '240x320', '384x288', '288x384')),
           APP / 'src/main/assets/npu/align_30x40_fp32.tflite',      # AI 對齊's encoders
           APP / 'src/main/assets/npu/align_wide_fp32.tflite']       # the same for its wide look
 

@@ -18,8 +18,8 @@ android {
         applicationId = "io.github.delphicchen.openthermal"
         minSdk = 29
         targetSdk = 35
-        versionCode = 140
-        versionName = "2.28-test1"
+        versionCode = 141
+        versionName = "2.28-test2"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             cmake { arguments += listOf("-DANDROID_STL=c++_shared") }
@@ -36,7 +36,7 @@ android {
 
     androidResources {
         // model files stay stored: ncnn and LiteRT map them straight from the APK. The per-SoC
-        // Snapdragon ones (packed as xz) and the 320x240 canvas ones (`.npu`, deflated) are
+        // Snapdragon ones (packed as xz) and the 320x240 / 384x288 canvas ones (`.npu`, deflated) are
         // unpacked at first use (LiteRtSr.load).
         // Native libraries are deflated since 2.17.20 (useLegacyPackaging below extracts them
         // at install anyway; storing them was for a 7z'd test APK's 30 MB upload limit).

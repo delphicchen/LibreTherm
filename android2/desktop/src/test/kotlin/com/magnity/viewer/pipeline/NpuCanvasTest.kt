@@ -3,7 +3,7 @@ package com.magnity.viewer.pipeline
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** NpuCanvas: cameras with their own NPU models keep them, the rest up to 320×240 share the
+/** NpuCanvas: cameras with their own NPU models keep them, the rest up to 384×288 share a
  *  canvas; a frame lies on it unchanged and mirrored past its edges. */
 class NpuCanvasTest {
     @Test
@@ -13,13 +13,17 @@ class NpuCanvasTest {
         assertEquals(240 to 320, NpuCanvas.net(154, 206))
         assertEquals(320 to 240, NpuCanvas.net(320, 240))
         assertEquals(240 to 320, NpuCanvas.net(240, 320))
-        assertEquals(384 to 288, NpuCanvas.net(384, 288))      // too big: no file, so ncnn
+        assertEquals(384 to 288, NpuCanvas.net(384, 288))      // the Thermal Master X3's own
+        assertEquals(288 to 384, NpuCanvas.net(288, 384))
+        assertEquals(384 to 288, NpuCanvas.net(330, 200))
+        assertEquals(240 to 320, NpuCanvas.net(200, 300))
+        assertEquals(640 to 512, NpuCanvas.net(640, 512))      // too big: no file, so ncnn
         assertEquals(8 to 8, NpuCanvas.net(8, 8))
     }
 
     @Test
     fun laysAFrameMirrored() {
-        for ((w, h) in listOf(206 to 154, 154 to 206, 320 to 240, 310 to 100)) {
+        for ((w, h) in listOf(206 to 154, 154 to 206, 320 to 240, 310 to 100, 288 to 384, 300 to 280)) {
             val (nw, nh) = NpuCanvas.net(w, h)
             val c = 3
             val src = FloatArray(w * h * c) { it.toFloat() }

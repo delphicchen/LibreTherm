@@ -97,6 +97,8 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         /** The measuring range in the basic thermometry parameter (2030 / 2031): the offset from
          *  Krastanov's notes (CC0). Which codes a camera takes: [parseRanges]. */
         private const val RANGE_AT = 6
+        /** byTemperatureRangeAutoChangedEnabled in the same message, its last byte (HCUSBSDK's packing). */
+        private const val AUTO_RANGE_AT = 0x44
         private const val TIMEOUT_MS = 1000
         private const val SET_CUR = 0x01
         private const val GET_CUR = 0x81
@@ -214,13 +216,23 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         /** One measuring range the camera lists: the code 2031 takes, and its °C. */
         internal data class TempRange(val id: Int, val lowC: Int, val highC: Int)
 
+        /** 2077's dwTemperatureRange bits, °C low to high (HCUsbSDK.h). */
+        private val RANGE_BITS = mapOf(0 to (-20 to 150), 1 to (0 to 550), 2 to (0 to 650), 6 to (-20 to 650),
+            9 to (-20 to 120), 10 to (100 to 550), 12 to (20 to 350), 14 to (0 to 400), 16 to (100 to 400),
+            17 to (100 to 350), 18 to (-40 to 150), 19 to (100 to 650), 22 to (-20 to 200), 23 to (0 to 800))
+
         /**
          * The ranges in the answer to 2077 (group 8 sub 0x31, only read), laid out as HCUSBSDK
          * decodes USB_THERMOMETRY_BASIC_PARAM_CAPABILITIES: how many at 0x5d, then from 0x5e up to
          * ten of {code u8, upper i32, lower i32} in °C; 0xb8 = 1 when the range cannot be changed.
          * Empty when it cannot, or when anything listed makes no sense: never guess a code (#103).
+         *
+         * Older firmware (夜猫 JS, #105) sends 112 bytes, before that list: then only the bits at 0
+         * say which ranges there are, and a range's code is taken to be its place among them, from 1
+         * ([writeRange] reads the code back, so a wrong one shows).
          */
         internal fun parseRanges(b: ByteArray): List<TempRange> {
+            if (b.size in 4..0xb8) return bitRanges(le32(b, 0))
             if (b.size <= 0xb8 || b[0xb8].toInt() == 1) return emptyList()
             val n = b[0x5d].toInt() and 0xff
             if (n !in 1..10) return emptyList()
@@ -231,6 +243,23 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
             val sane = all.all { it.id in 1..32 && it.lowC in -100..400 && it.highC in it.lowC + 10..3000 } &&
                 all.distinctBy { it.id }.size == n
             return if (sane) all else emptyList()
+        }
+
+        private fun bitRanges(bits: Int): List<TempRange> {
+            val set = (0..31).filter { bits ushr it and 1 == 1 }
+            if (set.size !in 1..5 || set.any { it !in RANGE_BITS }) return emptyList()
+            return set.mapIndexed { i, bit -> RANGE_BITS.getValue(bit).let { (lo, hi) -> TempRange(i + 1, lo, hi) } }
+        }
+
+        /** [all] checked against the range in use: [basic] (2030) names its code and its °C. When
+         *  those are the °C of the other one of two, the codes run the other way round. */
+        internal fun byCurrent(all: List<TempRange>, basic: ByteArray?): List<TempRange> {
+            if (basic == null || basic.size < 0x3c || all.size != 2) return all
+            val hi = le32(basic, 0x34) / 10 - 100
+            val lo = le32(basic, 0x38) / 10 - 100
+            val used = all.firstOrNull { it.lowC == lo && it.highC == hi } ?: return all
+            return if (used.id == (basic[RANGE_AT].toInt() and 0xff)) all
+                   else listOf(all[0].copy(id = all[1].id), all[1].copy(id = all[0].id))
         }
 
         /** The two for the gain switch: the lowest top is the high gain, the highest the low
@@ -246,9 +275,21 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         internal fun maskSerial(text: String): String =
             text.replace(Regex("(?<=[A-Za-z])\\d{6,}(?![\\dA-Za-z])|(?<![\\dA-Za-z])\\d{9,}(?![\\dA-Za-z])"), "***")
 
-        /** The basic parameter [b] as read, to be written back with only the range changed. */
-        internal fun withRange(b: ByteArray, code: Int): ByteArray =
-            b.copyOf().also { it[0] = 1; it[RANGE_AT] = code.toByte() }
+        /** The basic parameter [b] as read, to be written back with only the range changed, and
+         *  the camera's own switching between ranges ([AUTO_RANGE_AT]) set to [auto]: while that is
+         *  on it may refuse a range (#103: error 4, not proven to be why). */
+        internal fun withRange(b: ByteArray, code: Int, auto: Int = 0): ByteArray =
+            b.copyOf().also {
+                it[0] = 1; it[RANGE_AT] = code.toByte()
+                if (it.size > AUTO_RANGE_AT) it[AUTO_RANGE_AT] = auto.toByte()
+            }
+
+        /** What 2030 says of the range in use: its code, its °C (sent as (°C + 100) × 10) and
+         *  whether the camera switches by itself. */
+        internal fun rangeState(b: ByteArray): String =
+            "code ${b[RANGE_AT].toInt() and 0xff}" +
+                (if (b.size >= 0x3c) " · %.1f…%.1f °C".format(java.util.Locale.US, le32(b, 0x38) / 10f - 100, le32(b, 0x34) / 10f - 100) else "") +
+                (if (b.size > AUTO_RANGE_AT) " · switches by itself: ${b[AUTO_RANGE_AT]}" else "")
 
         private const val LEGACY_NO_WRITE = "legacy protocol: writes not decoded yet"
 
@@ -444,7 +485,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         frameCount = 0; snapErrors = 0; snapError = null; snapMs = 0f
         tempsDead = false; lastJpeg = null; jpegSeq = 0; way = LEGACY_WAYS[0]
         legacy2046 = 0; legacy2046Fixed = false; resyncs = 0
-        rangeNow = -1; rangeAtConnect = -1; ranges = null
+        rangeNow = -1; rangeAtConnect = -1; autoAtConnect = 0; rangeWritten = false; basicAtConnect = null; ranges = null
         streamLive = false; liveLabel = ""; liveOrig = null; liveNow = null; streamTemps = 0; streamFps = 0f
         fastErrors = 0; timeoutErrors = 0; lastStreamNs = 0; stalls = 0; longestGapMs = 0; fillIns = 0
         recovers = 0; recoversBack = 0; recoverPending = false; lastRecoverNs = 0; quietUntilNs = 0
@@ -551,9 +592,10 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
             Log.i(TAG, "emissivity restored (err=$err)")
         }
         epsRestore = null
-        if (rangeNow != rangeAtConnect) {
-            say("measuring range back to $rangeAtConnect: ${if (writeRange(rangeAtConnect)) "ok" else "failed"}")
-            rangeNow = rangeAtConnect                       // [close] stops once more
+        if (rangeWritten) {
+            say("measuring range back to $rangeAtConnect: ${if (writeRange(rangeAtConnect, autoAtConnect)) "ok" else "failed"}")
+            rangeNow = rangeAtConnect
+            rangeWritten = false                            // [close] stops once more
         }
         running.set(false)
         reader?.join(1500); reader = null
@@ -626,6 +668,11 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
     @Volatile private var rangeNow = -1
     /** The one found at connect, put back on [stop]. */
     @Volatile private var rangeAtConnect = -1
+    /** Whether the camera switched ranges by itself then, as sent; put back with the range. */
+    @Volatile private var autoAtConnect = 0
+    @Volatile private var rangeWritten = false
+    /** 2030's whole answer on connect, which also has the °C of the range in use. */
+    @Volatile private var basicAtConnect: ByteArray? = null
     /** The ranges behind the gain switch, high then low, as the camera lists them (issues #101,
      *  #103: a JS-P20 is at code 2 and refuses 1); null = no switch. */
     @Volatile private var ranges: Pair<TempRange, TempRange>? = null
@@ -648,7 +695,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         runCatching { simpleGet(8, 0x31) }.fold(
             onSuccess = { b ->
                 say("2077 range capabilities: ${b.size} B ${hex(b, 200)}")
-                val all = parseRanges(b)
+                val all = byCurrent(parseRanges(b), basicAtConnect)
                 say("  ranges: " + all.joinToString(" · ") { "${it.id} = ${it.lowC}…${it.highC} °C" }.ifEmpty { "none usable" })
                 if (rangeAtConnect > 0) ranges = gainRanges(all)
                 say("  range switch: " + (ranges?.let { "${it.first.id} / ${it.second.id}" } ?: "off"))
@@ -656,16 +703,24 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
             onFailure = { say("2077 range capabilities: ${it.message} → no range switch") })
     }
 
-    /** 2031 with only the range changed, then read back. */
-    private fun writeRange(code: Int): Boolean = runCatching {
+    /** 2031 with only the range changed (and the camera's own switching: off, or back to [auto]),
+     *  then read back. Refused while that was on: off first, then the range. */
+    private fun writeRange(code: Int, auto: Int = 0): Boolean = runCatching {
         ep0.withLock {
             val b = simpleGet(3, 1)
             check(b.size > RANGE_AT) { "2030: ${b.size} B" }
-            val err = simpleSet(3, 1, withRange(b, code))
+            rangeWritten = true
+            var err = simpleSet(3, 1, withRange(b, code, auto))
+            if (err != 0 && auto == 0 && b.size > AUTO_RANGE_AT && b[AUTO_RANGE_AT].toInt() != 0) {
+                val off = simpleSet(3, 1, withRange(b, b[RANGE_AT].toInt() and 0xff))
+                val b2 = simpleGet(3, 1)
+                say("2031 range $code: err=$err · own switching off first: err=$off, ${rangeState(b2)}")
+                err = simpleSet(3, 1, withRange(b2, code))
+            }
             rangeNow = code                                 // unless the camera says otherwise
             val now = simpleGet(3, 1)
             rangeNow = now[RANGE_AT].toInt() and 0xff
-            say("2031 measuring range $code: err=$err, now $rangeNow · ${hex(now, 48)}")
+            say("2031 measuring range $code: err=$err, now ${rangeState(now)} · ${hex(now, 80)}")
             err == 0 && rangeNow == code
         }
     }.getOrElse { say("2031 measuring range $code: ${it.message}"); false }
@@ -1049,11 +1104,14 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
             runCatching { simpleGet(g, s) }.fold(
                 onSuccess = { b ->
                     val text = strings(b).let { if (g == 1 && s == 1) maskSerial(it) else it }
-                    say("$name: ${b.size} B ${hex(b, if (legacy) 40 else 24)}" + if (text.isNotEmpty()) " | $text" else "")
-                    if (readOnly && !legacy && g == 3 && s == 1 && b.size > RANGE_AT) {
+                    val basic = readOnly && !legacy && g == 3 && s == 1
+                    say("$name: ${b.size} B ${hex(b, if (basic) 80 else if (legacy) 40 else 24)}" + if (text.isNotEmpty()) " | $text" else "")
+                    if (basic && b.size > RANGE_AT) {
                         rangeNow = b[RANGE_AT].toInt() and 0xff
                         rangeAtConnect = rangeNow
-                        say("  measuring range $rangeNow")
+                        autoAtConnect = if (b.size > AUTO_RANGE_AT) b[AUTO_RANGE_AT].toInt() else 0
+                        basicAtConnect = b
+                        say("  measuring range: ${rangeState(b)}")
                     }
                     if (!legacy && g == 3 && s == 1 && b.size >= 25) {
                         devEmissivity = "%.2f".format(le32(b, 16) / 100f)

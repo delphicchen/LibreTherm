@@ -10,6 +10,9 @@ Full notes and the APK for each version are in
 - **Thermal SR: edges** (Full and Full (light)): trained further with lens blur like that of the real camera. The flat band along
   edges is weaker again than in 2.27, but not gone. Very fine detail is slightly softer. Same speed.
 - **AI colouring removed**, and with it about 5 MB. Fusion and AI alignment stay.
+- test2: **Thermal SR on frames up to 384×288** can use the phone's NPU or the faster GPU engine; for the X3 it ran on the slower one (#104).
+- test2: **Hikvision `2BDF:0102`** (JS-P20): the high / low gain button appears on older camera firmware too, and the camera's own
+  range switching is turned off while you choose (#105). Untested on a camera.
 
 ## 2.27 (test build) — 2026-12-29
 - **Thermal SR: out-of-focus edges** (Full and Full (light)): something close to the lens, such as a hand, could get a flat

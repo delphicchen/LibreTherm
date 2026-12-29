@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""The one-size-for-all NPU models (LiteRtSr.net): each Thermal SR size at a fixed 320x240 and
-240x320 "canvas". The app pads any smaller frame that has no model of its own shape onto it.
+"""The one-size-for-all NPU models (NpuCanvas.net): each Thermal SR size at a fixed 320x240 and
+240x320 "canvas", and at 384x288 / 288x384 (Thermal Master X3). The full one comes from export_v9.py
+since v9; rename the files to .npu. The app pads any smaller frame that has no model of its own shape onto it.
 fp32 straight from the ncnn files the APK ships, a16w8 from the QAT checkpoints (export_qat.py).
 
   The light full model (t64) has its own files the same way: `full` at 256x192 / 192x256, and

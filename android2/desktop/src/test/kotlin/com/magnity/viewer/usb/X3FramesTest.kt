@@ -66,6 +66,34 @@ class X3FramesTest {
         assertEquals(9, b[6])                                    // the one read is untouched
     }
 
+    /** The 夜猫 JS's own answers (#105): 112 bytes, only the bits say which ranges there are. */
+    @Test
+    fun rangesOfTheOlderFirmware() {
+        val b = ("03 00 00 00 d0 07 00 00 20 03 00 00 f8 2a 00 00 00 00 00 00 f8 2a 00 00 e8 03 00 00 64 00 00 00 01 00 00 00 " +
+            "ac 26 00 00 1e 00 00 00 01 01 01 01 07 01 b8 0b 00 00 00 00 00 00 08 07 00 00 58 02 00 00 07 01 03 01 64 19 00 00 " +
+            "20 03 00 00 64 19 00 00 20 03 00 00 01 00 00 00 01 00 01 dd 05 20 00 01 02 00 00 00 b0 04 a5 a5 a5 a5 30 21 0a 20")
+            .split(" ").map { it.toInt(16).toByte() }.toByteArray()
+        val r = Hik4117Source.parseRanges(b)
+        assertEquals(listOf(Triple(1, -20, 150), Triple(2, 0, 550)), r.map { Triple(it.id, it.lowC, it.highC) })
+        assertEquals(0, Hik4117Source.parseRanges(b.copyOf().also { it[0] = 32 }).size)   // °F only: not one we know
+        // what 2030 says of the range in use settles which code is which
+        val basic = basic(code = 2, lo = 0, hi = 550)
+        assertEquals(listOf(1, 2), Hik4117Source.byCurrent(r, basic).map { it.id })
+        assertEquals(listOf(2, 1), Hik4117Source.byCurrent(r, basic(code = 2, lo = -20, hi = 150)).map { it.id })
+        assertEquals(listOf(1, 2), Hik4117Source.byCurrent(r, basic(code = 2, lo = 0, hi = 400)).map { it.id })   // unknown: as listed
+        assertEquals("code 2 · 0.0…550.0 °C · switches by itself: 1", Hik4117Source.rangeState(basic))
+        // written with the camera's own switching off, and nothing else changed
+        val w = Hik4117Source.withRange(basic, 1)
+        assertEquals(listOf(6, 0x44), basic.indices.filter { basic[it] != w[it] })
+        assertEquals(0, w[0x44]); assertEquals(1, Hik4117Source.withRange(basic, 1, 1)[0x44])
+    }
+
+    /** A 2030 answer, 69 bytes. */
+    private fun basic(code: Int, lo: Int, hi: Int) = ByteArray(69).also { b ->
+        b[0] = 1; b[6] = code.toByte(); b[0x44] = 1
+        for (k in 0..3) { b[0x34 + k] = ((hi + 100) * 10 shr 8 * k).toByte(); b[0x38 + k] = ((lo + 100) * 10 shr 8 * k).toByte() }
+    }
+
     /** An answer to 2077 listing [r] as {code, low, high}. */
     private fun caps(vararg r: IntArray, change: Int = 2) = ByteArray(0x1fc).also { b ->
         b[0x5d] = r.size.toByte(); b[0xb8] = change.toByte()
