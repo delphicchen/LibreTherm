@@ -6,7 +6,8 @@ app's averaging loop (`rollout`) around the network, truncated backpropagation t
     python scripts/train_v9.py --hr datasets/thermal_hr --val cidis/dataset/thermal/val \
         --init v8c_c3_20000_folded.pth --out runs/v9_c3 --iters 10000
 
---init: a folded v8c (its first conv is widened with zeros, so step 0 is the app's 2.25 picture).
+--init: a folded v8c (its first conv is widened with zeros, so step 0 is the app's 2.25 picture), or a folded v9
+to go on from. --defocus 0.3: that share of the crops is a scene out of focus (PLAN_V9.md, 12-28).
 Writes net_<iter>.pth (EMA, folded: SRVGGBurst with 25 inputs), last.pt (for --resume) and log.txt;
 every --eval iterations PSNR against the start on fixed clips from --val (never trained on).
 """
@@ -27,6 +28,7 @@ p.add_argument('--iters', type=int, default=10000); p.add_argument('--batch', ty
 p.add_argument('--crop', type=int, default=256); p.add_argument('--grad', type=int, default=6, help='steps with gradients')
 p.add_argument('--burn', type=int, default=12, help='up to this many steps before them')
 p.add_argument('--keep', type=float, default=0.8); p.add_argument('--lr', type=float, default=5e-5); p.add_argument('--single', type=float, default=0.3, help="weight of the loss on the network's own pictures")
+p.add_argument('--defocus', type=float, default=0., help='share of the crops seen out of focus (soft_scene)')
 p.add_argument('--eval', type=int, default=500); p.add_argument('--max-crops', type=int, default=9000)
 p.add_argument('--resume', action='store_true'); p.add_argument('--threads', type=int, default=0)
 a = p.parse_args()
@@ -65,8 +67,8 @@ def load(path):
     return sd
 
 
-init = load(a.init); shp = shape_of(init)
-net = RepSRVGGBurst(**{**shp, 'num_in_ch': v9.IN}); net.load_state_dict(unfold_state_dict(v9.widen(init))); net.to(dev)
+init = load(a.init); shp = shape_of(init); again = shp['num_in_ch'] == v9.IN      # again: from a v9
+net = RepSRVGGBurst(**{**shp, 'num_in_ch': v9.IN}); net.load_state_dict(unfold_state_dict(init if again else v9.widen(init))); net.to(dev)
 ema = copy.deepcopy(net).eval()
 start = SRVGGBurst(**shp); start.load_state_dict(init); start.to(dev).eval()
 opti = torch.optim.Adam(net.parameters(), lr=a.lr, betas=(0.9, 0.99))
@@ -101,17 +103,41 @@ def kernels(n, s):
 K1, K2 = kernels(2000 if dev.type == 'cuda' else 60, ''), kernels(2000 if dev.type == 'cuda' else 60, '2')
 
 
+def gauss(x, sigma):
+    """x (b, 1, H, W), one Gaussian per sample, separable."""
+    r = int(3 * float(sigma.max())) + 1; g = torch.arange(-r, r + 1, device=x.device, dtype=torch.float32)
+    k = torch.exp(-0.5 * (g[None] / sigma[:, None]) ** 2); k = k / k.sum(1, keepdim=True); q = x.transpose(0, 1)
+    q = torch.nn.functional.conv2d(torch.nn.functional.pad(q, (r, r, 0, 0), mode='reflect'), k[:, None, None, :], groups=len(x))
+    return torch.nn.functional.conv2d(torch.nn.functional.pad(q, (0, 0, r, r), mode='reflect'), k[:, None, :, None], groups=len(x)).transpose(0, 1)
+
+
+def soft_scene(d, prob, gen=None):
+    """Something close to the lens is out of focus: edges of sigma 2-12 HR px, where the optics blur of the training is at
+    most 1.5. The blurred scene is itself the target: a wide edge stays an even ramp (v9 drew steps into the edges of a
+    hand, 12 % of them). In half of these crops a warm smooth shape (a hand) lies on the dimmed scene. Contrast is kept."""
+    n, dv = len(d), d.device; u = lambda lo, hi: lo + (hi - lo) * torch.rand(n, device=dv, generator=gen)     # noqa: E731
+    v = lambda z: z[:, None, None, None]     # noqa: E731
+    on, blob = u(0, 1) < prob, u(0, 1) < 0.5
+    if not on.any(): return d
+    m = gauss(torch.randn(d.shape, device=dv, generator=gen), u(12, 40)); m = (m / m.flatten(1).std(1).view(n, 1, 1, 1) > v(u(-0.3, 0.8))).float()
+    s = torch.where(v(blob), v(u(0.0, 0.4)) + 0.2 * d + m * (v(u(0.3, 0.6)) - 0.1 * d), d)
+    s = gauss(s, torch.exp(u(np.log(2.0), np.log(12.0)))); lo, hi = s.flatten(1).amin(1), s.flatten(1).amax(1)
+    a0, a1 = d.flatten(1).amin(1), d.flatten(1).amax(1); g = ((a1 - a0) / (hi - lo).clamp_min(1e-3)).clamp(1, 4)
+    return torch.where(v(on), (v(a0) + (s - v(lo)) * v(g)).clamp(0, 1), d)
+
+
 def batch(n, crop):
     i = torch.randint(0, len(data), (n,)); y, x = torch.randint(0, 480 - crop + 1, (2,)).tolist()
     d = data[i.to(data.device), y:y + crop, x:x + crop].to(dev).float()[:, None] / 255
     if random.random() < 0.5: d = d.flip(-1)
+    if a.defocus > 0: d = soft_scene(d, a.defocus)
     return d, K1[torch.randint(0, len(K1), (n,))], K2[torch.randint(0, len(K2), (n,))]
 
 
 # fixed clips to judge by: the app's present picture (v8c, keep 0.9) against the network in training
 vf = sorted(glob.glob(a.val + '/*')); vf = vf[::max(1, len(vf) // 24)][:24]
 val = []
-for g, reg in enumerate(('still', 'hand', 'pan', 'object')):
+for g, reg in enumerate(('still', 'hand', 'pan', 'object', 'soft')):      # soft: hand-held and out of focus
     gen = torch.Generator(dev).manual_seed(77 + g); ims = []
     for f in vf[:: 1 if dev.type == 'cuda' else 12]:
         im = cv2.imread(f, 0)[:320, :320]; ims.append(torch.from_numpy(im)[None].float() / 255)
@@ -121,7 +147,8 @@ for g, reg in enumerate(('still', 'hand', 'pan', 'object')):
     with torch.no_grad():
         for c in range(0, len(ims), 8):
             i = torch.randint(0, len(K1), (len(ims[c:c + 8]),), generator=k)
-            val.append((reg, v9.synth_clip(ims[c:c + 8], K1[i], o, 24, gen, K2[i], regime=reg)))
+            q = soft_scene(ims[c:c + 8], 1.0, gen) if reg == 'soft' else ims[c:c + 8]
+            val.append((reg, v9.synth_clip(q, K1[i], o, 24, gen, K2[i], regime='hand' if reg == 'soft' else reg)))
 
 
 @torch.no_grad()
@@ -137,7 +164,9 @@ def judge(m, state_in, keep):
 
 show = lambda d: '  '.join(f"{k} {v[0]:.2f}/{v[1]:.2f}/{v[2]:.2f} s{v[3]:.3f}" for k, v in d.items())      # noqa: E731
 say(json.dumps(dict(vars(a), shape=shp, crops=len(files), gpu=torch.cuda.get_device_name(0) if dev.type == 'cuda' else 'cpu', amp=str(amp))))
-say('PSNR of frame 1 / 4-6 / 13-24, sharpness'); say('one picture', show(judge(start, False, 0.0))); say('app 2.25  ', show(judge(start, False, 0.9))); base = judge(ema, True, a.keep); say(f'start k{a.keep}', show(base))
+say('PSNR of frame 1 / 4-6 / 13-24, sharpness'); 
+if not again: say('one picture', show(judge(start, False, 0.0))); say('app 2.25  ', show(judge(start, False, 0.9)))
+base = judge(ema, True, a.keep); say(f'start k{a.keep}', show(base))
 t0 = time.time(); run = 0.
 for it in range(first, a.iters):
     hr, k1, k2 = batch(a.batch, a.crop)

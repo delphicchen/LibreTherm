@@ -48,3 +48,26 @@ the single gaps of the photo. Judged better by eye. **Shipped in 2.26 with keep 
 **In the app**: `sraccum::recall` moves the average to the new frame before the network, `statePlanes` lays it into the 17
 planes, `blend` adds the picture. ncnn file: `scripts/pth_into_ncnn.py`; NPU / GPU files: `scripts/export_v9.py`; int8
 weights: `scripts/qat_v9.py` (inputs recorded from the averaging loop itself). The desktop app stays on v8c for now.
+
+## 2026-12-28：失焦的邊緣（分支 feat/v9-defocus）
+
+- **現象**：手靠近鏡頭時，手的外緣多一條顏色平平的帶子，看起來像一圈輪廓。原始資料沒有，也沒有比背景更冷。
+- **量測**（近拍的手，邊緣 20–80 % 寬約 3.75 個感測器像素）：出現平帶的邊緣，相機 0 %、2.25 6 %、v9 12 %。
+- **推測的原因**：訓練的光學模糊 sigma 最多 1.5 HR 像素，失焦的手約 9。網路沒看過這麼寬的邊緣，畫成階梯。
+- **做法**：`train_v9.py --defocus p`：比例 p 的裁切先把場景本身糊掉（sigma 2–12 HR 像素），糊的場景就是目標，
+  寬邊緣要保持平順；其中一半疊上像手的平滑熱形狀。從 v9 接著練 6000 步，lr 3e-5。
+  三組：c3_d30、t64_d30、c3_d15。評估多一組 `soft`。
+- **驗收**：私人的失焦錄影上平帶要明顯變少（至少回到 2.25 的水準），`still/hand/pan/object` 不掉超過 0.05 dB，
+  對焦清楚的錄影不變糊。
+
+### 結果（2026-12-29）
+| | 平帶：手，中等模糊 | 平帶：杯子，中等模糊 | 街景清楚邊緣的寬度 |
+|---|---|---|---|
+| 相機 | 0 % | 0 % | 1.62 |
+| v9 | 17.4 % | 14.0 % | 1.12 |
+| c3_d30 | 0.1 % | 0 % | 1.38 |
+| c3_d15 | 0.2 % | 0 % | 1.38 |
+| **各半混合（採用）** | **0.5 %** | **1.8 %** | **1.25** |
+
+- 微調的模型修好了失焦邊緣，但清楚的邊緣明顯變柔；d15 與 d30 幾乎一樣，所以不是比例的問題。權重各半兼顧兩邊。
+- 沒有完全解決：手由近到遠那段較清楚的邊緣 57 % → 40 %；動物園的鴨子幾乎沒變。

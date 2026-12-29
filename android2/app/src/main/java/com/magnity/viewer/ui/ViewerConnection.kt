@@ -72,7 +72,7 @@ fun ViewerViewModel.connect(device: UsbDevice, permissionGranted: Boolean) {
             currentDevice = device
             connectedUsb = ThermalSources.idText(device) + " · " + when (sdk) {
                 is MagDeviceWrapper -> "MAG160"
-                is Hik4117Source -> ThermalSources.label(device)
+                is Hik4117Source, is com.magnity.viewer.usb.X3Source -> ThermalSources.label(device)
                 is com.magnity.viewer.usb.MobirSource -> "MobIR"
                 is com.magnity.viewer.usb.Tiny1Source -> if (sdk.kind == "tiny1b") "Tiny1B" else "Tiny1C"
                 is com.magnity.viewer.usb.ThermalMasterSource ->
@@ -83,7 +83,7 @@ fun ViewerViewModel.connect(device: UsbDevice, permissionGranted: Boolean) {
                 }
                 else -> "Tiny2C"
             }
-            (sdk as? Hik4117Source)?.let { sdkLog = it.report() }
+            sdk.report()?.let { sdkLog = it }
             status = str(R.string.st_connected, sdk.width, sdk.height)
             startSdkLoop()
             // test builds: the stream test runs by itself, the tester only sends the report
@@ -92,7 +92,7 @@ fun ViewerViewModel.connect(device: UsbDevice, permissionGranted: Boolean) {
             Log.e(TAG, "connect failed", e)
             status = str(R.string.st_connect_failed,
                          "${ThermalSources.idText(device)}: ${e.message ?: ""}")
-            (sdk as? Hik4117Source)?.let { sdkLog = it.report() }    // what it found before failing
+            sdk.report()?.let { sdkLog = it }    // what it found before failing
             runCatching { sdk.close() }
             connected = false
             if (!ThermalSources.isKnown(device)) rejectedCandidate = devKey(device)
@@ -342,8 +342,9 @@ private fun ViewerViewModel.initGain() {
         GainMode.valueOf(prefs.getString("gain_mode@${sdk.kind}", null) ?: "HIGH")
     }.getOrDefault(GainMode.HIGH)
     val g = if (gainMode == GainMode.LOW) Gain.LOW else Gain.HIGH   // AUTO starts high
-    if (!sdk.setGain(g)) Log.w(TAG, "gain $g not applied on connect")
-    gainNow = g
+    val ok = sdk.setGain(g)
+    if (!ok) Log.w(TAG, "gain $g not applied on connect")
+    gainNow = if (ok) g else sdk.gainActual ?: g      // the label tells what the camera is in
     gainSwitchedAt = android.os.SystemClock.elapsedRealtime()
     gainCondSince = 0L
 }

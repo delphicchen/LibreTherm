@@ -2,9 +2,10 @@
 # One-shot v9 launch on the NUC (sr_train/PLAN_V9.md): a VM (A100, else L4, else T4), upload, setup, then orchestrate.sh.
 S=${S:-v9sr}; OUT=${OUT:-$HOME/v9}; C=${C:-$HOME/.local/bin/colabpt}; HERE=$(dirname "$(readlink -f "$0")"); SR=$(readlink -f "$HERE/../..")
 q() { grep -v "update\|new version\|silence"; }; got=""
-for g in A100 L4 G4 T4; do
-  if timeout 300 "$C" new -s "$S" --gpu "$g" 2>&1 | q | tee -a "$OUT/launch.log" | grep -qi "error\|refused\|unavailable\|fail"; then echo "== $g refused" | tee -a "$OUT/launch.log"; continue; fi
-  got=$g; break
+for g in ${GPUS:-A100 L4 G4 T4}; do      # a request that hangs counts as refused: the session must be listed
+  timeout ${WAIT:-150} "$C" new -s "$S" --gpu "$g" 2>&1 | q | tee -a "$OUT/launch.log"
+  if timeout 60 "$C" sessions 2>&1 | grep -q "$S"; then got=$g; break; fi
+  echo "== $g refused" | tee -a "$OUT/launch.log"
 done
 [ -z "$got" ] && { echo "no GPU VM" | tee -a "$OUT/launch.log"; exit 1; }; echo "== VM $S on $got" | tee -a "$OUT/launch.log"
 tar -C "$SR" -czf "$OUT/sr_train.tgz" --exclude=__pycache__ options thermal_arch scripts

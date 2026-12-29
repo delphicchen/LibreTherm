@@ -22,6 +22,10 @@
 - Owner: the module vendor (InfiRay AC020 ASIC). All rights reserved by them.
 - Use: `usb/Tiny2cSource.kt` streams and controls the Tiny2C through it. No licence to
   the SDK is granted or implied here.
+- The Thermal Master X3 test (`usb/X3Source.kt`, `cpp/x3_cmds.cpp`) uses the same library. Which
+  camera family the X3 belongs to and what its commands are called came from two open projects:
+  [xaionaro-go/thermalmaster](https://github.com/xaionaro-go/thermalmaster) (CC0-1.0) and
+  [Kodrea/MINI2-IR-Android-App](https://github.com/Kodrea/MINI2-IR-Android-App) (MIT). No code was copied.
 
 ## InfiRay IRUVC SDK (Tiny1C / Tiny1B) — proprietary, not covered by this repository's licence
 - Files: `app/libs/iruvc/libusbirsdk_1.4.2_2407111936_standard.aar` (Android IRUVC SDK
