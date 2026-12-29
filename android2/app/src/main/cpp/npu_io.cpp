@@ -49,6 +49,50 @@ Java_com_magnity_viewer_pipeline_NpuIo_fromInt16(JNIEnv* env, jobject, jshortArr
     if (s) env->ReleasePrimitiveArrayCritical(jsrc, const_cast<int16_t*>(s), JNI_ABORT);
 }
 
+/** A network without its last step (sr_train/scripts/export_core.py): [src] has 16 planes on the sensor's grid,
+ *  rows [stride] pixels long, times [scale]; each pixel's 16 go to its 4 × 4 in [o] (4w wide), on
+ *  top of the first of [in]'s [ch] planes, the frame itself. */
+template <class T>
+static void layCore(const T* src, float scale, const float* in, int ch, int w, int h, int stride, float* o) {
+    for (int y = 0; y < h; y++) {
+        const T* s = src + (size_t)y * stride * 16;
+        const float* lead = in + (size_t)y * stride * ch;
+        for (int j = 0; j < 4; j++) {
+            float* __restrict d = o + (size_t)(4 * y + j) * 4 * w;
+            const T* __restrict q = s + 4 * j;
+            for (int x = 0; x < w; x++)
+                for (int k = 0; k < 4; k++) d[4 * x + k] = (float)q[16 * x + k] * scale + lead[(size_t)x * ch];
+        }
+    }
+}
+static bool coreArgs(JNIEnv* env, jarray src, jfloatArray in, jint ch, jint w, jint h, jint stride, jfloatArray out) {
+    const bool ok = w > 0 && h > 0 && ch > 0 && stride >= w && env->GetArrayLength(src) >= (jlong)stride * h * 16 &&
+                    env->GetArrayLength(in) >= (jlong)stride * h * ch && env->GetArrayLength(out) >= (jlong)w * h * 16;
+    if (!ok) env->ThrowNew(env->FindClass("java/lang/IllegalArgumentException"), "NPU output does not match the frame");
+    return ok;
+}
+template <class T>
+static void coreToPicture(JNIEnv* env, jarray jsrc, float scale, jfloatArray jin, jint ch, jint w, jint h, jint stride, jfloatArray jout) {
+    if (!coreArgs(env, jsrc, jin, ch, w, h, stride, jout)) return;
+    auto* s = static_cast<const T*>(env->GetPrimitiveArrayCritical(jsrc, nullptr));
+    auto* in = static_cast<const float*>(env->GetPrimitiveArrayCritical(jin, nullptr));
+    auto* o = static_cast<float*>(env->GetPrimitiveArrayCritical(jout, nullptr));
+    if (s && in && o) layCore(s, scale, in, ch, w, h, stride, o);
+    if (o) env->ReleasePrimitiveArrayCritical(jout, o, 0);
+    if (in) env->ReleasePrimitiveArrayCritical(jin, const_cast<float*>(in), JNI_ABORT);
+    if (s) env->ReleasePrimitiveArrayCritical(jsrc, const_cast<T*>(s), JNI_ABORT);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_magnity_viewer_pipeline_NpuIo_coreInt16(JNIEnv* env, jobject, jshortArray src, jfloat scale, jfloatArray in,
+                                                 jint ch, jint w, jint h, jint stride, jfloatArray out) {
+    coreToPicture<int16_t>(env, src, scale, in, ch, w, h, stride, out);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_magnity_viewer_pipeline_NpuIo_coreFloat(JNIEnv* env, jobject, jfloatArray src, jfloatArray in,
+                                                 jint ch, jint w, jint h, jint stride, jfloatArray out) {
+    coreToPicture<float>(env, src, 1.f, in, ch, w, h, stride, out);
+}
+
 // ── AI 對齊's inputs (align_io.h) ─────────────────────────────────────────────
 // xs / ys index src as xs[i] + ys[j]: checked once here, not per sample
 static bool boxArgs(JNIEnv* env, jsize n, jintArray jx, jintArray jy, jint nw, jint nh, jfloatArray jout,

@@ -86,6 +86,8 @@ class X3Source(val device: UsbDevice) : ThermalSource {
     @Volatile private var raw: ByteArray? = null
     @Volatile private var spot: String? = null
     private var spotThread: Thread? = null
+    @Volatile private var rough: Pair<Float, Float>? = null
+    override fun roughRange(): Pair<Float, Float>? = rough.takeIf { live == 0 }
     private var tested = false
 
     private val log = StringBuilder()
@@ -249,6 +251,7 @@ class X3Source(val device: UsbDevice) : ThermalSource {
     private fun hotCold(): String? {
         val o = FloatArray(6)
         lastRc = x3(X3Cmds.HOT_COLD, o)
+        rough = if (lastRc == OK) X3Frames.rough(o[1]) to X3Frames.rough(o[0]) else null
         return if (lastRc != OK) null
         else "hottest %.1f °C at %d,%d, coldest %.1f °C at %d,%d".format(o[0], o[2].toInt(), o[3].toInt(), o[1], o[4].toInt(), o[5].toInt())
     }

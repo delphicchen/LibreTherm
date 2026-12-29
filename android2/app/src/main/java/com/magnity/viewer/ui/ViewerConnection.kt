@@ -59,6 +59,7 @@ fun ViewerViewModel.connect(device: UsbDevice, permissionGranted: Boolean) {
                 Log.w(TAG, "auto FFC schedule not applied on connect")
             }
             initGain()
+            tierForCamera()
             // after the gain: a Tiny1C in low gain on "default" gets it off (issue #66)
             val tnr = moduleTnrLevel()
             if (sdk.hasModuleTnr && tnr >= 0 && !sdk.setModuleTnr(tnr)) {
@@ -330,6 +331,15 @@ private fun ViewerViewModel.meanAbsDiff(a: FloatArray, b: FloatArray): Float {
     return s / a.size
 }
 
+/** Connect (IO thread): the Thermal SR size kept for this camera's frame size ([ViewerViewModel.largeFrame]). */
+private fun ViewerViewModel.tierForCamera() {
+    val large = sdk.width * sdk.height > ViewerViewModel.LARGE_FRAME
+    if (large == largeFrame) return
+    largeFrame = large
+    hdSteps = 0                         // the speed guard starts over with the other size's work
+    srTier = savedTier()
+}
+
 // ---- gain (Tiny1C/1B, Tiny2C, MobIR) ------------------------------------------
 
 /** Connect (IO thread): the camera's spans, this kind's saved mode, and the module set
@@ -345,6 +355,7 @@ private fun ViewerViewModel.initGain() {
     val ok = sdk.setGain(g)
     if (!ok) Log.w(TAG, "gain $g not applied on connect")
     gainNow = if (ok) g else sdk.gainActual ?: g      // the label tells what the camera is in
+    if (!ok) tickActualGain()
     gainSwitchedAt = android.os.SystemClock.elapsedRealtime()
     gainCondSince = 0L
 }
@@ -360,6 +371,11 @@ fun ViewerViewModel.chooseGain(m: GainMode) {
         GainMode.LOW -> applyGain(Gain.LOW)
         GainMode.AUTO -> {}          // from the current gain; the scene decides
     }
+}
+
+/** After a refused switch: the menu's tick back on the gain the camera is in; the saved choice stays. */
+private fun ViewerViewModel.tickActualGain() {
+    if (gainMode != GainMode.AUTO) gainMode = if (gainNow == Gain.LOW) GainMode.LOW else GainMode.HIGH
 }
 
 private fun ViewerViewModel.applyGain(g: Gain) {
@@ -378,6 +394,8 @@ private fun ViewerViewModel.applyGain(g: Gain) {
                 notice = str(R.string.n_gain_set, str(gainLabel(g)), gainSpanText(g))
             } else {
                 notice = str(R.string.n_gain_failed)
+                sdk.gainActual?.let { gainNow = it }
+                tickActualGain()
             }
         } finally {
             gainBusy.set(false)

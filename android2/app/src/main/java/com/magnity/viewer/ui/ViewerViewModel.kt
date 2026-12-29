@@ -287,6 +287,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         private const val SR_MIN_RATE_SHARE = 0.65f
         /** Steps the speed guard takes high quality back in ([hdSteps]). */
         internal const val HD_STEPS = 2
+        /** Frames of more pixels than this are large ([largeFrame]): above 256×192. */
+        internal const val LARGE_FRAME = 256 * 192
         /** Thermal SR's 4× picture is doubled ([HdOut]) up to this long a side: a 160×120 camera's.
          *  A 256×192 one's has nearly a phone screen's pixels already. */
         private const val HD_TWICE_MAX_SIDE = 720
@@ -391,8 +393,16 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
      *  When none of that size is installed, the full model runs. */
     var srTier by Persisted(prefs, "sr_tier", SrTier.FULL,
         { k, d -> runCatching { SrTier.valueOf(getString(k, d.name)!!) }.getOrDefault(d) },
-        { k, v -> putString(k, v.name) },
+        { _, v -> putString(tierKey(), v.name) },
         onSet = { ncnnReload = true }); internal set
+    /** The camera has more than [LARGE_FRAME] pixels (Thermal Master X3): its own remembered size, lite
+     *  until another is picked — the only one that kept the camera's 30 fps on a Snapdragon 8 Gen 3 (#104). */
+    @Volatile internal var largeFrame = false
+    private fun tierKey() = if (largeFrame) "sr_tier_large" else "sr_tier"
+    private fun startTier() = if (largeFrame) SrTier.LITE else SrTier.FULL
+    internal fun savedTier(): SrTier = startTier().let { d ->
+        runCatching { SrTier.valueOf(prefs.getString(tierKey(), d.name)!!) }.getOrDefault(d)
+    }
 
     /** High quality: Thermal SR's pictures averaged over time and, on a small sensor, twice the
      *  pixels ([HdOut]); fusion from the visible camera's 1280×960 frames ([FusionHd]). Off =
@@ -468,7 +478,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
      *  picked by hand stays). The menu is Thermal SR's, so it turns Thermal SR on. */
     fun chooseSrDevice(d: SrDevice) {
         if (d == srDevice) return
-        if (srSteppedForSpeed) srTier = SrTier.FULL
+        if (srSteppedForSpeed) srTier = startTier()
         srSteppedForSpeed = false
         srSwitchedForSpeed = false          // before chooseSrMode: not "Thermal SR kept slow"
         srFullV6 = false
@@ -499,6 +509,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         if (srSteppedForSpeed) srKeepSlow = true
         if (srLight != light) srLight = light
         srFullV6 = false              // full is v7 again, kept as picked
+        hdSteps = 0                   // and its high quality is measured afresh
         srTier = t
     }
     var spatialDenoise by pref("spatial_denoise", true)
@@ -1398,12 +1409,17 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { presentExec.execute { presentNow(res, field, gen) } }
     }
 
+    /** [com.magnity.viewer.usb.ThermalSource.roughRange], whole °C, under the picture. */
+    var roughRange by mutableStateOf<Pair<Float, Float>?>(null); private set
+
     private fun show(fr: FrameResult, real: Boolean) {
         val now = System.nanoTime()
+        val rough = if (fr.videoOnly) sdk.roughRange()?.let { (a, b) -> Math.round(a).toFloat() to Math.round(b).toFloat() } else null
         // one snapshot: the picture, its readouts, the rate and the Debug text change at once,
         // in one UI frame — written one by one they could each land in a vsync of their own
         Snapshot.withMutableSnapshot {
             lastFrame = fr
+            roughRange = rough
             if (real) {
                 lastRealFrame = fr
                 val held = readFrame

@@ -61,6 +61,9 @@ internal class LiteRtSr private constructor(
     /** The network's own frame shape: the camera's, or the canvas. */
     private val netW: Int,
     private val netH: Int,
+    /** The file holds the network alone: 16 planes come out on the sensor's grid and the CPU lays them into
+     *  the picture ([NpuIo.coreInt16]), which an NPU is slow at on a large frame (sr_train/scripts/export_core.py). */
+    private val core: Boolean,
 ) {
     private var canvas = FloatArray(0)
     private var canvasW = 0
@@ -84,6 +87,13 @@ internal class LiteRtSr private constructor(
         if (!gpu) NpuClock.add(System.nanoTime() - t0)     // (the GPU's run() only queues the work)
         val ow = w * 4
         val stride = netW * 4
+        if (core) {
+            if (outF.size != ow * h * 4) outF = FloatArray(ow * h * 4)
+            val ch = nhwc.size / (netW * netH)
+            if (scales == null) NpuIo.coreFloat(outs[0].readFloat(), nhwc, ch, w, h, netW, outF)
+            else NpuIo.coreInt16(outs[0].readInt16(), scales.second, nhwc, ch, w, h, netW, outF)
+            return outF
+        }
         if (scales == null) {
             val o = outs[0].readFloat()
             if (w == netW && h == netH) return o
@@ -367,14 +377,13 @@ internal class LiteRtSr private constructor(
             return try {
                 model = if (gpu) load(ctx, asset, CompiledModel.Options(Accelerator.GPU).apply { disableAutoFallbackToCpu() }, gpuEnv)
                         else load(ctx, asset, options(), environment(ctx))
-                val name = runCatching {
-                    ctx.assets.open("$DIR/${stem(tier, nw, nh)}.json").bufferedReader().use { r ->
-                        org.json.JSONObject(r.readText()).optString("model", "v7")
-                    }
-                }.getOrDefault("v7")
+                val about = runCatching {
+                    ctx.assets.open("$DIR/${stem(tier, nw, nh)}.json").bufferedReader().use { r -> org.json.JSONObject(r.readText()) }
+                }.getOrDefault(org.json.JSONObject())
+                val name = about.optString("model", "v7")
                 val sc = if (!quant) null else checkNotNull(int8Scales(ctx, stem(tier, nw, nh))) { "no int8 scales" }
                     .let { it.getDouble("args_0").toFloat() to it.getDouble("output_0").toFloat() }
-                LiteRtSr(key, gpu, name, model, model.createInputBuffers(), model.createOutputBuffers(), sc, nw, nh).also {
+                LiteRtSr(key, gpu, name, model, model.createInputBuffers(), model.createOutputBuffers(), sc, nw, nh, about.optBoolean("core")).also {
                     models[key] = it
                     Log.i(TAG, "Thermal SR $key ($name) compiled for the ${if (gpu) "GPU" else "NPU"} in %.0f ms".format((System.nanoTime() - t0) / 1e6))
                 }

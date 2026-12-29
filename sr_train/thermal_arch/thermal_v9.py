@@ -172,6 +172,9 @@ def synth_clip(hr, kernel, opt, steps, gen=None, kernel2=None, regime=None):
            + _uni(b, st, gen, dev)[:, None, None, None] * _randn((b, 1, h, 1), gen, dev)
            + _uni(b, opt.get('sensor_map_c', [0.0, 0.05]), gen, dev)[:, None, None, None] * _randn((b, 1, h, wd), gen, dev))
     lr = lr + disp * (fpn + sig * _randn((b, L, h, wd), gen, dev))
+    if opt.get('grey_levels'):                                   # a camera that sends its own 8-bit picture (X3): steps
+        lv = _logu(b, opt['grey_levels'], gen, dev)[:, None, None, None]
+        lr = torch.where(_rand((b,), gen, dev)[:, None, None, None] < 0.85, torch.round(lr * lv) / lv, lr)
 
     # -- the app's temporal IIR, its history moved by whole pixels ------------------------------
     step = torch.zeros_like(p)

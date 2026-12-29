@@ -549,7 +549,11 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                     }
                     Spacer(Modifier.height(6.dp))
                     if (fr.videoOnly) {
-                        Text(stringResource(R.string.video_only), color = DIM, fontSize = 11.sp)
+                        val rough = vm.roughRange
+                        Text(if (rough == null) stringResource(R.string.video_only)
+                             else stringResource(R.string.video_only_rough, TempUnit.fmt(rough.first, 0, space = true),
+                                                 TempUnit.fmt(rough.second, 0, space = true)),
+                             color = DIM, fontSize = 11.sp)
                     } else {
                         LiveColorBar(vm, Modifier.width(dispWdp))
                     }

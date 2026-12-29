@@ -61,6 +61,9 @@ interface ThermalSource {
      *  without readouts. Null = [videoFrame] instead. */
     fun videoField(): FloatArray? = null
 
+    /** The picture's coldest and hottest °C as an estimate, for a camera without real temperatures yet. */
+    fun roughRange(): Pair<Float, Float>? = null
+
     /** Camera-specific lines for the debug overlay (what the SDK delivers), if any. */
     fun diag(): String? = null
 

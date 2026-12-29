@@ -45,6 +45,11 @@ internal object X3Frames {
         return Look(if (temps) Kind.TEMPS else Kind.OTHER, lo, hi, mean, div)
     }
 
+    /** Roughly the °C behind the camera's hottest / coldest [answer] (°C as its library reads them, which
+     *  they are not): a line through a printer bed at 84 °C (413.3) and an ice pack at −9 °C (69.3…79.7,
+     *  the middle taken), one X3 against the maker's app (#104). An estimate until more points are in. */
+    fun rough(answer: Float): Float = 84f + (answer - 413.3f) * ((84f + 9f) / (413.3f - 74.5f))
+
     /** milli-°C, row by row. */
     fun temps(b: ByteArray, div: Int): IntArray =
         IntArray(W * H) { (u16(b, it) * 1000L / div).toInt() - 273_150 }

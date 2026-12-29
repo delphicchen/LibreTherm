@@ -213,6 +213,12 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
             }
         }
 
+        // selector 6's codes (HCUSBSDK's developer guide, appendix D)
+        private const val ERR_BUSY = 1
+        private const val ERR_PROTOCOL = 0x0b
+        private const val SET_WAIT_MS = 2000L
+        private val RANGE_RETRY_MS = longArrayOf(200, 600)
+
         /** One measuring range the camera lists: the code 2031 takes, and its °C. */
         internal data class TempRange(val id: Int, val lowC: Int, val highC: Int)
 
@@ -228,11 +234,12 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
          * Empty when it cannot, or when anything listed makes no sense: never guess a code (#103).
          *
          * Older firmware (夜猫 JS, #105) sends 112 bytes, before that list: then only the bits at 0
-         * say which ranges there are, and a range's code is taken to be its place among them, from 1
-         * ([writeRange] reads the code back, so a wrong one shows).
+         * say which ranges there are. Their codes start at 2: that camera is at 2 or 3 (3 = its hot
+         * range by its own app, #106) and answers 1 with "out of limits" (4). A camera found at 1
+         * ([now]) counts from 1.
          */
-        internal fun parseRanges(b: ByteArray): List<TempRange> {
-            if (b.size in 4..0xb8) return bitRanges(le32(b, 0))
+        internal fun parseRanges(b: ByteArray, now: Int = -1): List<TempRange> {
+            if (b.size in 4..0xb8) return bitRanges(le32(b, 0), if (now == 1) 1 else 2)
             if (b.size <= 0xb8 || b[0xb8].toInt() == 1) return emptyList()
             val n = b[0x5d].toInt() and 0xff
             if (n !in 1..10) return emptyList()
@@ -245,10 +252,10 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
             return if (sane) all else emptyList()
         }
 
-        private fun bitRanges(bits: Int): List<TempRange> {
+        private fun bitRanges(bits: Int, first: Int): List<TempRange> {
             val set = (0..31).filter { bits ushr it and 1 == 1 }
             if (set.size !in 1..5 || set.any { it !in RANGE_BITS }) return emptyList()
-            return set.mapIndexed { i, bit -> RANGE_BITS.getValue(bit).let { (lo, hi) -> TempRange(i + 1, lo, hi) } }
+            return set.mapIndexed { i, bit -> RANGE_BITS.getValue(bit).let { (lo, hi) -> TempRange(first + i, lo, hi) } }
         }
 
         /** [all] checked against the range in use: [basic] (2030) names its code and its °C. When
@@ -695,12 +702,21 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         runCatching { simpleGet(8, 0x31) }.fold(
             onSuccess = { b ->
                 say("2077 range capabilities: ${b.size} B ${hex(b, 200)}")
-                val all = byCurrent(parseRanges(b), basicAtConnect)
+                val all = byCurrent(parseRanges(b, rangeAtConnect), basicAtConnect)
                 say("  ranges: " + all.joinToString(" · ") { "${it.id} = ${it.lowC}…${it.highC} °C" }.ifEmpty { "none usable" })
                 if (rangeAtConnect > 0) ranges = gainRanges(all)
                 say("  range switch: " + (ranges?.let { "${it.first.id} / ${it.second.id}" } ?: "off"))
             },
             onFailure = { say("2077 range capabilities: ${it.message} → no range switch") })
+    }
+
+    /** 2031, then the camera's word once it has finished with it: the SDK asks every 10 ms while the
+     *  answer is 1, "the previous request is still being worked on". */
+    private fun setAndWait(p: ByteArray): Int {
+        var err = simpleSet(3, 1, p)
+        val until = System.currentTimeMillis() + SET_WAIT_MS
+        while (err == ERR_BUSY && System.currentTimeMillis() < until) { Thread.sleep(10); err = lastError() }
+        return err
     }
 
     /** 2031 with only the range changed (and the camera's own switching: off, or back to [auto]),
@@ -710,12 +726,18 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
             val b = simpleGet(3, 1)
             check(b.size > RANGE_AT) { "2030: ${b.size} B" }
             rangeWritten = true
-            var err = simpleSet(3, 1, withRange(b, code, auto))
+            var err = setAndWait(withRange(b, code, auto))
             if (err != 0 && auto == 0 && b.size > AUTO_RANGE_AT && b[AUTO_RANGE_AT].toInt() != 0) {
-                val off = simpleSet(3, 1, withRange(b, b[RANGE_AT].toInt() and 0xff))
+                val off = setAndWait(withRange(b, b[RANGE_AT].toInt() and 0xff))
                 val b2 = simpleGet(3, 1)
                 say("2031 range $code: err=$err · own switching off first: err=$off, ${rangeState(b2)}")
-                err = simpleSet(3, 1, withRange(b2, code))
+                err = setAndWait(withRange(b2, code))
+            }
+            for (wait in RANGE_RETRY_MS) {                  // 11 = the camera stumbled over the request itself (#106)
+                if (err != ERR_PROTOCOL && err != -1) break
+                say("2031 range $code: err=$err, again in $wait ms")
+                Thread.sleep(wait)
+                err = setAndWait(withRange(b, code, auto))
             }
             rangeNow = code                                 // unless the camera says otherwise
             val now = simpleGet(3, 1)

@@ -58,6 +58,13 @@ class X3FramesTest {
     }
 
     @Test
+    fun roughDegreesMeetTheMakersApp() {
+        assertEquals(84f, X3Frames.rough(413.3f), 0.1f)
+        assertEquals(-9f, X3Frames.rough(74.5f), 0.1f)
+        assertTrue(X3Frames.rough(195.3f) in 20f..30f && X3Frames.rough(236.7f) in 30f..40f)   // a room, a hand
+    }
+
+    @Test
     fun onlyTheRangeByteChanges() {
         val b = ByteArray(60) { (it + 3).toByte() }.also { it[0] = 0 }
         val w = Hik4117Source.withRange(b, 2)
@@ -74,13 +81,18 @@ class X3FramesTest {
             "20 03 00 00 64 19 00 00 20 03 00 00 01 00 00 00 01 00 01 dd 05 20 00 01 02 00 00 00 b0 04 a5 a5 a5 a5 30 21 0a 20")
             .split(" ").map { it.toInt(16).toByte() }.toByteArray()
         val r = Hik4117Source.parseRanges(b)
-        assertEquals(listOf(Triple(1, -20, 150), Triple(2, 0, 550)), r.map { Triple(it.id, it.lowC, it.highC) })
+        assertEquals(listOf(Triple(2, -20, 150), Triple(3, 0, 550)), r.map { Triple(it.id, it.lowC, it.highC) })
         assertEquals(0, Hik4117Source.parseRanges(b.copyOf().also { it[0] = 32 }).size)   // °F only: not one we know
+        assertEquals(listOf(1, 2), Hik4117Source.parseRanges(b, now = 1).map { it.id })   // a camera that is at 1
+        // #106: at 3 by its own app's hot range, its °C fields empty
+        val hot = basic(code = 3, lo = -100, hi = -100)
+        val (hi, lo) = Hik4117Source.gainRanges(Hik4117Source.byCurrent(Hik4117Source.parseRanges(b, now = 3), hot))!!
+        assertEquals(2 to 3, hi.id to lo.id)
         // what 2030 says of the range in use settles which code is which
         val basic = basic(code = 2, lo = 0, hi = 550)
-        assertEquals(listOf(1, 2), Hik4117Source.byCurrent(r, basic).map { it.id })
-        assertEquals(listOf(2, 1), Hik4117Source.byCurrent(r, basic(code = 2, lo = -20, hi = 150)).map { it.id })
-        assertEquals(listOf(1, 2), Hik4117Source.byCurrent(r, basic(code = 2, lo = 0, hi = 400)).map { it.id })   // unknown: as listed
+        assertEquals(listOf(3, 2), Hik4117Source.byCurrent(r, basic).map { it.id })
+        assertEquals(listOf(2, 3), Hik4117Source.byCurrent(r, basic(code = 2, lo = -20, hi = 150)).map { it.id })
+        assertEquals(listOf(2, 3), Hik4117Source.byCurrent(r, basic(code = 2, lo = 0, hi = 400)).map { it.id })   // unknown: as listed
         assertEquals("code 2 · 0.0…550.0 °C · switches by itself: 1", Hik4117Source.rangeState(basic))
         // written with the camera's own switching off, and nothing else changed
         val w = Hik4117Source.withRange(basic, 1)

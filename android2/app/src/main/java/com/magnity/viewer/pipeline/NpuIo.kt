@@ -11,6 +11,13 @@ internal object NpuIo {
     /** The top left [w] × [h] of [src] (rows [stride] long) times [scale], into [out]. */
     external fun fromInt16(src: ShortArray, scale: Float, w: Int, h: Int, stride: Int, out: FloatArray)
 
+    /** The network alone ([LiteRtSr]'s core models): [src], 16 planes on the sensor's grid (h × w × 16,
+     *  rows [stride] pixels long), times [scale] into the 4w × 4h [out], on top of the frame: the first
+     *  of the [ch] planes of [input], laid out the same way. */
+    external fun coreInt16(src: ShortArray, scale: Float, input: FloatArray, ch: Int, w: Int, h: Int, stride: Int,
+                           out: FloatArray)
+    external fun coreFloat(src: FloatArray, input: FloatArray, ch: Int, w: Int, h: Int, stride: Int, out: FloatArray)
+
     /** AI 對齊's inputs: [nw] × [nh] cells, each the mean of 4 × 4 samples src[xs[i] + ys[j]]
      *  ([xs] 4·nw, [ys] 4·nh long). Luma bytes → 0…1. */
     external fun boxLuma(src: ByteArray, xs: IntArray, ys: IntArray, nw: Int, nh: Int, out: FloatArray)
