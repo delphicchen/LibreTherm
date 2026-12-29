@@ -23,6 +23,7 @@ PSNR 與假熱點（`gt_peaks` 6%/10%，越少越好）都在 CIDIS 驗證集上
 | **v8c Tiny** | 12-19 | **t64：android-v2.17.24（256×192 完整，GPU/CPU + NPU）** | 同 v8c | v6 大小（10 層）的 v8c，給所有 256×192 相機 |
 | **v9** | 12-27 | **android-v2.26（c3：160×120；t64：其他尺寸與「精簡」）** | v8c + 累積平均畫面 16 面 + 1 − 1/n | 網路看得到 App 的累積平均：手持 +0.5、平移 +0.3 dB；實拍邊緣 +5 %，直線不再畫成雙線 |
 | **v9s** | 12-29 | **android-v2.27（取代 v9，同樣的檔案）** | 同 v9 | 失焦的邊緣不再出現平帶；清楚的邊緣稍柔 |
+| **v9r** | 12-29 | **android-v2.28 測試版（取代 v9s，同樣的檔案）** | 同 v9 | 用接近真實鏡頭的模糊加練：平帶比 v9s 再少，細節量約少 5 % |
 
 ## v5（2026-11-14，PLAN_V5.md）
 - RRDBNet 64/23 老師（`teachers/teacher_v5_rrdb_ema_fp16.pth`，之後 v6、v7、v8 t05 都用它），學生 RepSRVGG，訓練完 fold 成 SRVGG。
@@ -118,6 +119,7 @@ PSNR 與假熱點（`gt_peaks` 6%/10%，越少越好）都在 CIDIS 驗證集上
 - 出現平帶的邊緣（近拍的手，中等模糊）：v9 17.4 % → 0.5 %；輕量版 13.6 % → 0.6 %。清楚的邊緣只變寬一點（街景 1.12 → 1.25 感測器像素，
   相機原始 1.62；只用微調的模型是 1.38）。合成測試 still/hand/pan/object 與 v9 相差 0.04 dB 以內，失焦那組 +0.7 到 +1.3 dB。
 - 封存 `v9s/`（兩個混合模型、三個微調模型）與 `v9s_qat/`。
+- **v9r**（12-29，2.28）：失焦微調 d30 與真實鏡頭模糊微調（`--optics`，h45、h60）的混合，比例與分數見 `PLAN_V9.md`。封存 `v9r/`、`v9r_qat/`。
 
 ## 評估圖與紀錄
 每個世代的 `eval/` 子資料夾：實拍對照圖（`cmp_*.jpg`）、合成評估與假熱點 log、Colab 狀態紀錄（`colab_status.log`）、
@@ -225,3 +227,33 @@ v8 系列的 loss 曲線（`loss.png`）。`v8/diagnostic/` 是多幀診斷（�
 | `v9_qat/thermal_sr_320x240_a16w8.npu` | `adb28cdc88dcda31` |
 | `v9_qat/thermal_sr_light_120x160_a16w8.tflite` | `48fe1f577ab80638` |
 | `v9_qat/thermal_sr_light_160x120_a16w8.tflite` | `75c350532985b4ea` |
+| `v9s/c3_mix50.pth` | `ef646345245262f1` |
+| `v9s/t64_mix50.pth` | `8f60f661a197f33f` |
+| `v9s/v9d_c3_d15_6000.pth` | `3cd4ed1313dee8ca` |
+| `v9s/v9d_c3_d30_6000.pth` | `36fe959f61e0262e` |
+| `v9s/v9d_t64_d30_6000.pth` | `303d3b94df916a55` |
+| `v9s_qat/c3_v9_a16.pth` | `b4c41a74afde7e87` |
+| `v9s_qat/t64_v9_a16.pth` | `57d756d07ae73f85` |
+| `v9s_qat/thermal_sr_120x160_a16w8.tflite` | `b6d0db0b2980fd44` |
+| `v9s_qat/thermal_sr_160x120_a16w8.tflite` | `0f7333b48e72b995` |
+| `v9s_qat/thermal_sr_192x256_a16w8.tflite` | `e0f03dbe8fa5a67a` |
+| `v9s_qat/thermal_sr_240x320_a16w8.npu` | `dbbbb58df2a52b6d` |
+| `v9s_qat/thermal_sr_256x192_a16w8.tflite` | `3cb61290c70f44f2` |
+| `v9s_qat/thermal_sr_320x240_a16w8.npu` | `f8e429cec2d69520` |
+| `v9s_qat/thermal_sr_light_120x160_a16w8.tflite` | `35dc96c062f5fa36` |
+| `v9s_qat/thermal_sr_light_160x120_a16w8.tflite` | `d1f021c6513a4df4` |
+| `v9r/c3_v9r.pth` | `80e5ffc6c42a74d7` |
+| `v9r/t64_v9r.pth` | `2bf45d093bd50fc1` |
+| `v9r/v9h_c3_h45_6000.pth` | `360535bdd723da0f` |
+| `v9r/v9h_c3_h60_6000.pth` | `0a6e842f59f41079` |
+| `v9r/v9h_t64_h45_6000.pth` | `4f8d7edd06828ecf` |
+| `v9r_qat/c3_v9_a16.pth` | `5884bfc3c455a1b1` |
+| `v9r_qat/t64_v9_a16.pth` | `bb9c268a591b2986` |
+| `v9r_qat/thermal_sr_120x160_a16w8.tflite` | `1a30c393ec3c397a` |
+| `v9r_qat/thermal_sr_160x120_a16w8.tflite` | `38e75f82b1d405b8` |
+| `v9r_qat/thermal_sr_192x256_a16w8.tflite` | `e5aaaed369c8281f` |
+| `v9r_qat/thermal_sr_240x320_a16w8.npu` | `c1244730b6c2660c` |
+| `v9r_qat/thermal_sr_256x192_a16w8.tflite` | `d88e95a81036bcc5` |
+| `v9r_qat/thermal_sr_320x240_a16w8.npu` | `d96e26473bad2d76` |
+| `v9r_qat/thermal_sr_light_120x160_a16w8.tflite` | `610c586c07553dcf` |
+| `v9r_qat/thermal_sr_light_160x120_a16w8.tflite` | `31af6482294b4a41` |

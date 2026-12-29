@@ -5,6 +5,12 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## 2.28 (test build) — 2026-12-29
+- **Thermal Master X3** (testing): the picture is drawn in the palette you choose and goes through Thermal SR. Still no temperatures (#99, #104).
+- **Thermal SR: edges** (Full and Full (light)): trained further with lens blur like that of the real camera. The flat band along
+  edges is weaker again than in 2.27, but not gone. Very fine detail is slightly softer. Same speed.
+- **AI colouring removed**, and with it about 5 MB. Fusion and AI alignment stay.
+
 ## 2.27 (test build) — 2026-12-29
 - **Thermal SR: out-of-focus edges** (Full and Full (light)): something close to the lens, such as a hand, could get a flat
   band along its edge that looked like an outline. The model was trained further on scenes out of focus and the band is
