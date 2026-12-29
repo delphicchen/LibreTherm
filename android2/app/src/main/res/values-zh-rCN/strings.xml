@@ -117,6 +117,17 @@
     <string name="video_only">相机自己的画面——目前没有温度</string>
     <string name="video_only_rough">估计值：%1$s … %2$s（尚未校准）</string>
     <string name="video_only_rough_cold">估计值：%1$s … %2$s（尚未校准；接近冰点时会偏低）</string>
+    <string name="video_only_rough_own">估计值：%1$s … %2$s（您自己的校准）</string>
+    <string name="x3_cal_title">温度校准</string>
+    <string name="x3_cal_hint">用您知道温度的表面修正估计值，例如冰水和温水。让它占画面一大块，并且是画面中最热或最冷的地方，拿稳约 6 秒，输入温度，再点它是最热还是最冷。一个点会平移估计值；两个相差 10 °C 以上的点还能修正比例。哑光表面效果最好，亮面金属不行。距离和材质仍会影响读数。</string>
+    <string name="x3_cal_known">已知温度</string>
+    <string name="x3_cal_hottest">它是最热点</string>
+    <string name="x3_cal_coldest">它是最冷点</string>
+    <string name="x3_cal_points">校准点：%1$s</string>
+    <string name="x3_cal_clear">清除校准点</string>
+    <string name="n_x3_cal_added">已加入温度校准点</string>
+    <string name="n_x3_cal_steady">读数还不稳定：请拿稳几秒再试一次</string>
+    <string name="n_x3_cal_odd">这个点和其他点对不上。请检查数字，或清除校准点</string>
     <string name="x3_raw_title">相机原始画面</string>
     <string name="x3_raw_hint">把 X3 自己的画面录 10 秒，存成 .zip 放在 Download/LibreTherm，用来改进它的 AI 超分。先拿稳 5 秒，再慢慢移动。收到文件的人看得到你拍的内容。</string>
     <string name="x3_raw_save">保存 10 秒</string>

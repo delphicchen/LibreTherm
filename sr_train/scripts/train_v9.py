@@ -33,6 +33,7 @@ p.add_argument('--defocus', type=float, default=0., help='share of the crops see
 p.add_argument('--optics', type=float, default=0., help='share of the crops seen through a real lens (wide_optics)')
 p.add_argument('--half', type=float, default=0.45, help='how much of a lens blur is left in the target of --optics')
 p.add_argument('--x3', action='store_true', help='the Thermal Master X3: its own 8-bit picture in 20-250 grey steps, a quiet sensor')
+p.add_argument('--x3sharp', action='store_true', help="with --x3: the camera's own sharpening too (camera_sharpen)")
 p.add_argument('--eval', type=int, default=500); p.add_argument('--max-crops', type=int, default=9000)
 p.add_argument('--resume', action='store_true'); p.add_argument('--threads', type=int, default=0)
 a = p.parse_args()
@@ -42,6 +43,9 @@ amp = None if dev.type == 'cpu' else (torch.bfloat16 if torch.cuda.is_bf16_suppo
 out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
 opt = yaml.safe_load(open(a.opt))
 if a.x3: opt.update(sensor_noise_c=[0.01, 0.10], sensor_stripe_c=[0.0, 0.03], sensor_map_c=[0.0, 0.02], grey_levels=[20, 250])
+SHARP = dict(radius=[0.6, 1.1], flat=[0.2, 0.7], gain=[1.0, 2.5], act=[0.01, 0.04])      # v9.camera_sharpen, scripts/x3_like.py
+if a.x3sharp:                                 # and its real noise is a third of what the second-order degradation makes
+    opt.update(camera_sharp=SHARP); opt['second_order'] = {**opt['second_order'], 'prob': 0.25}
 torch.manual_seed(0); random.seed(0); np.random.seed(0)
 
 

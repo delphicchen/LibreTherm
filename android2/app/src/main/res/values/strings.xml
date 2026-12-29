@@ -116,6 +116,17 @@
     <string name="video_only">Camera\'s own picture — no temperature yet</string>
     <string name="video_only_rough">Estimate: %1$s … %2$s (not calibrated yet)</string>
     <string name="video_only_rough_cold">Estimate: %1$s … %2$s (not calibrated yet; reads too cold near freezing)</string>
+    <string name="video_only_rough_own">Estimate: %1$s … %2$s (your own calibration)</string>
+    <string name="x3_cal_title">Temperature calibration</string>
+    <string name="x3_cal_hint">Corrects the estimate with surfaces whose temperature you know, such as ice water and warm water. Let the surface fill a good part of the picture as its hottest or coldest spot, hold still for about 6 seconds, type its temperature and tap which spot it is. One surface shifts the estimate; two at least 10 °C apart also correct its scale. Dull surfaces work best; shiny metal does not. Distance and material still matter.</string>
+    <string name="x3_cal_known">Known temperature</string>
+    <string name="x3_cal_hottest">It is the hottest</string>
+    <string name="x3_cal_coldest">It is the coldest</string>
+    <string name="x3_cal_points">Points: %1$s</string>
+    <string name="x3_cal_clear">Clear points</string>
+    <string name="n_x3_cal_added">Temperature point added</string>
+    <string name="n_x3_cal_steady">The reading is not steady yet: hold still for a few seconds, then try again</string>
+    <string name="n_x3_cal_odd">This does not fit the other points. Check the number, or clear the points</string>
     <string name="x3_raw_title">Raw camera pictures</string>
     <string name="x3_raw_hint">Saves 10 seconds of the X3\'s own pictures as a .zip in Download/LibreTherm, to improve Thermal SR for it. Hold the camera still for 5 seconds, then move it slowly. Anyone you send it to can see what you filmed.</string>
     <string name="x3_raw_save">Save 10 seconds</string>

@@ -49,7 +49,9 @@ internal object X3Frames {
      *  they are not): a line through one X3's printer bed against the maker's app (#104) — 165.8 ↔ 9.3,
      *  212.8 ↔ 24.9, 267.0 ↔ 42, 338.1 ↔ 63.5, 413.3 ↔ 84 — within 1.2 °C at all five. An ice pack (−9 °C)
      *  reads 7 to 10 °C too cold on it: less sure below [ROUGH_FROM]. An estimate until the way itself is known. */
-    fun rough(answer: Float): Float = 0.302f * answer - 39.6f
+    fun rough(answer: Float): Float = ROUGH_SLOPE * answer + ROUGH_OFFSET
+    const val ROUGH_SLOPE = 0.302f
+    const val ROUGH_OFFSET = -39.6f
     const val ROUGH_FROM = 5f
 
     /** milli-°C, row by row. */

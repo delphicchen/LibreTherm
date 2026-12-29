@@ -86,8 +86,14 @@ class X3Source(val device: UsbDevice) : ThermalSource {
     @Volatile private var raw: ByteArray? = null
     @Volatile private var spot: String? = null
     private var spotThread: Thread? = null
-    @Volatile private var rough: Pair<Float, Float>? = null
-    override fun roughRange(): Pair<Float, Float>? = rough.takeIf { live == 0 }
+    /** The camera's last answers for its coldest and hottest spot, newest last. */
+    @Volatile private var answers = emptyList<Pair<Float, Float>>()
+    override fun roughRange(): Pair<Float, Float>? = answers.lastOrNull()?.takeIf { live == 0 }
+        ?.let { (cold, hot) -> X3Calibration.current.run { celsius(cold) to celsius(hot) } }
+
+    /** The answer at the hottest / coldest spot, for a calibration point: null while it is not steady. */
+    fun steadyAnswer(hottest: Boolean): Float? =
+        X3Calibration.steady(answers.map { if (hottest) it.second else it.first })
     private var tested = false
 
     private val log = StringBuilder()
@@ -251,7 +257,7 @@ class X3Source(val device: UsbDevice) : ThermalSource {
     private fun hotCold(): String? {
         val o = FloatArray(6)
         lastRc = x3(X3Cmds.HOT_COLD, o)
-        rough = if (lastRc == OK) X3Frames.rough(o[1]) to X3Frames.rough(o[0]) else null
+        answers = if (lastRc == OK) (answers + (o[1] to o[0])).takeLast(3) else emptyList()
         return if (lastRc != OK) null
         else "hottest %.1f °C at %d,%d, coldest %.1f °C at %d,%d".format(o[0], o[2].toInt(), o[3].toInt(), o[1], o[4].toInt(), o[5].toInt())
     }

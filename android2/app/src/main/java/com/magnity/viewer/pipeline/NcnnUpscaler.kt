@@ -103,6 +103,9 @@ class NcnnUpscaler private constructor() : AutoCloseable {
          *  off. */
         private const val NPU_MAX_DIFF = 2.5f
         private const val NPU_MAX_TIME_SHARE = 0.9f
+        /** The same for the NPU on a large frame: about as fast will do, the GPU has the screen and
+         *  the frame interpolation to draw. */
+        private const val NPU_LARGE_TIME_SHARE = 1.15f
 
         /** Models (file × frame shape) and whether ncnn's Vulkan draws them right on this phone. */
         private val vulkanOk = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
@@ -348,11 +351,12 @@ class NcnnUpscaler private constructor() : AutoCloseable {
             val diff = levelsApart(out, ref)
             val note = "%.1f ms vs ncnn %s %.1f ms a frame, %.2f levels apart"
                 .format(npuMs, if (vulkan) "Vulkan" else "CPU", ncnnMs, diff)
+            val most = if (!gpu && NpuCanvas.isLarge(w, h)) NPU_LARGE_TIME_SHARE else NPU_MAX_TIME_SHARE
             when {
                 diff > NPU_MAX_DIFF -> { npuSr = null; LiteRtSr.refuse(sr.key, "draws differently: $note") }
-                npuMs > ncnnMs * NPU_MAX_TIME_SHARE && !evenIfSlower ->
+                npuMs > ncnnMs * most && !evenIfSlower ->
                     { npuSr = null; LiteRtSr.slower(sr.key, "not faster: $note") }
-                npuMs > ncnnMs * NPU_MAX_TIME_SHARE -> LiteRtSr.accept(sr.key, "picked by hand, not faster: $note")
+                npuMs > ncnnMs * most -> LiteRtSr.accept(sr.key, "picked by hand, not faster: $note")
                 else -> LiteRtSr.accept(sr.key, note)
             }
         } catch (e: Throwable) {

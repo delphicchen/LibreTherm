@@ -275,6 +275,7 @@ private fun CameraSettings(vm: ViewerViewModel) {
         TestLog(vm)
     }
     if (vm.cameraKind == "tm-x3") {                      // an experiment (issue #99): its report is asked for
+        X3TemperaturePoints(vm)
         SettingsItem(stringResource(R.string.x3_raw_title), info = stringResource(R.string.x3_raw_hint)) {
             SettingsButton(stringResource(if (vm.sdkBusy) R.string.running else R.string.x3_raw_save),
                            enabled = vm.connected && !vm.sdkBusy) { vm.saveX3Pictures() }
@@ -282,6 +283,38 @@ private fun CameraSettings(vm: ViewerViewModel) {
         TestLog(vm)
     }
     SettingsButton(stringResource(R.string.disconnect), enabled = vm.connected, danger = true) { vm.disconnect() }
+}
+
+/** Surfaces of known temperature for the X3's estimate: type one, then say which spot it is. */
+@Composable
+private fun X3TemperaturePoints(vm: ViewerViewModel) {
+    var typed by remember { mutableStateOf("") }
+    val celsius = typed.trim().replace(',', '.').toFloatOrNull()?.let(TempUnit::toC)?.takeIf { it in -40f..600f }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val done = { focus.clearFocus(); keyboard?.hide(); Unit }
+    val add = { hottest: Boolean -> celsius?.let { vm.addX3Point(hottest, it) }; done() }
+    SettingsItem(stringResource(R.string.x3_cal_title), info = stringResource(R.string.x3_cal_hint)) {
+        OutlinedTextField(value = typed, singleLine = true, isError = typed.isNotBlank() && celsius == null,
+                          onValueChange = { typed = it },
+                          label = { Text(stringResource(R.string.x3_cal_known), color = DIM, fontSize = 12.sp) },
+                          suffix = { Text(TempUnit.symbol, color = DIM) },
+                          textStyle = TextStyle(color = FG, fontSize = 14.sp),
+                          // not Decimal: such a keyboard may have no minus
+                          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+                          keyboardActions = KeyboardActions(onDone = { done() }),
+                          modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val on = vm.connected && celsius != null
+            SettingsButton(stringResource(R.string.x3_cal_hottest), Modifier.weight(1f), enabled = on) { add(true) }
+            SettingsButton(stringResource(R.string.x3_cal_coldest), Modifier.weight(1f), enabled = on) { add(false) }
+        }
+        if (vm.x3Points.isNotEmpty()) {
+            val points = com.magnity.viewer.usb.X3Calibration.parse(vm.x3Points).points.sortedBy { it.celsius }
+            HintText(stringResource(R.string.x3_cal_points, points.joinToString(" · ") { TempUnit.fmt(it.celsius, 1, space = true) }))
+            SettingsButton(stringResource(R.string.x3_cal_clear), danger = true) { vm.x3Points = "" }
+        }
+    }
 }
 
 /** The last test's report, to read and to copy. */

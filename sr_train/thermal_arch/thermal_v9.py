@@ -81,6 +81,29 @@ def cubic_warp(x, px, py):
     return out[:, None], inside[:, None]
 
 
+def camera_sharpen(x, so, gen, dev):
+    """What a Thermal Master X3 does to its picture before it sends it (measured on issue #104's recording, PLAN_V9.md 12-30):
+    flat parts smoothed, detail beside edges amplified, so edges come 1 to 2 pixels wide with a dip along them and the noise
+    there is about four times that of the flat parts. x (b, L, h, w); so: ranges of radius, flat, gain, act."""
+    b, L, h, w = x.shape
+    v = lambda r: _uni(b, r, gen, dev)[:, None, None, None]                          # noqa: E731
+    s = _uni(b, so['radius'], gen, dev)
+    g = torch.arange(-4, 5, device=dev, dtype=torch.float32)
+    k = torch.exp(-0.5 * (g[None] / s[:, None]) ** 2); k = k / k.sum(1, keepdim=True)
+
+    def blur(z):
+        q = F.pad(z.transpose(0, 1), (4, 4, 4, 4), mode='replicate')
+        q = F.conv2d(q, k[:, None, None, :], groups=b)
+        return F.conv2d(q, k[:, None, :, None], groups=b).transpose(0, 1)
+
+    low = blur(x)
+    det = x - low
+    act = blur(det.abs())                                                            # edges nearby
+    r = (act / v(so['act'])).clamp(0, 1)
+    flat, gain = v(so['flat']), v(so['gain'])
+    return (low + det * (flat + (gain - flat) * r)).clamp(0, 1)
+
+
 def synth_clip(hr, kernel, opt, steps, gen=None, kernel2=None, regime=None):
     """A clip of [steps] frames from HR crops (b, 1, H, W) in [0, 1].
 
@@ -172,6 +195,8 @@ def synth_clip(hr, kernel, opt, steps, gen=None, kernel2=None, regime=None):
            + _uni(b, st, gen, dev)[:, None, None, None] * _randn((b, 1, h, 1), gen, dev)
            + _uni(b, opt.get('sensor_map_c', [0.0, 0.05]), gen, dev)[:, None, None, None] * _randn((b, 1, h, wd), gen, dev))
     lr = lr + disp * (fpn + sig * _randn((b, L, h, wd), gen, dev))
+    if opt.get('camera_sharp') and float(_rand((1,), gen, dev)) < opt.get('camera_sharp_prob', 0.85):
+        lr = camera_sharpen(lr, opt['camera_sharp'], gen, dev)
     if opt.get('grey_levels'):                                   # a camera that sends its own 8-bit picture (X3): steps
         lv = _logu(b, opt['grey_levels'], gen, dev)[:, None, None, None]
         lr = torch.where(_rand((b,), gen, dev)[:, None, None, None] < 0.85, torch.round(lr * lv) / lv, lr)

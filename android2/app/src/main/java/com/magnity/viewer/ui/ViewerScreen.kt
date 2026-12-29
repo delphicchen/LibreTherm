@@ -551,8 +551,10 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                     if (fr.videoOnly) {
                         val rough = vm.roughRange
                         Text(if (rough == null) stringResource(R.string.video_only)
-                             else stringResource(if (rough.first < com.magnity.viewer.usb.X3Frames.ROUGH_FROM)
-                                                     R.string.video_only_rough_cold else R.string.video_only_rough, TempUnit.fmt(rough.first, 0, space = true),
+                             else stringResource(when {
+                                                     vm.x3Points.isNotEmpty() -> R.string.video_only_rough_own
+                                                     rough.first < com.magnity.viewer.usb.X3Frames.ROUGH_FROM -> R.string.video_only_rough_cold
+                                                     else -> R.string.video_only_rough }, TempUnit.fmt(rough.first, 0, space = true),
                                                  TempUnit.fmt(rough.second, 0, space = true)),
                              color = DIM, fontSize = 11.sp)
                     } else {

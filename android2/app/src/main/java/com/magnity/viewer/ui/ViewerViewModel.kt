@@ -286,6 +286,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         private const val SR_WARMUP_FRAMES = 25
         private const val SR_CHECK_FRAMES = 50
         private const val SR_MIN_RATE_SHARE = 0.65f
+        /** On a large frame the averaging is half of the CPU's work: high quality goes back sooner there. */
+        private const val SR_LARGE_HD_SHARE = 0.85f
         /** Steps the speed guard takes high quality back in ([hdSteps]). */
         internal const val HD_STEPS = 2
         /** Frames of more pixels than this are large ([largeFrame]): above 256×192. */
@@ -351,6 +353,18 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
                      onSet: (Float) -> Unit = {}) =
         Persisted(prefs, key, def, { k, d -> getFloat(k, d) }, { k, v -> putFloat(k, v) },
                   skipWrite, onSet)
+
+    /** The user's temperature points for the Thermal Master X3 ([com.magnity.viewer.usb.X3Calibration]). */
+    var x3Points by Persisted(prefs, "x3_points", "", { k, d -> getString(k, d) ?: d }, { k, v -> putString(k, v) },
+        onSet = { com.magnity.viewer.usb.X3Calibration.current = com.magnity.viewer.usb.X3Calibration.parse(it) })
+
+    /** The spot now hottest / coldest in the X3's picture is at [celsius]. */
+    fun addX3Point(hottest: Boolean, celsius: Float) {
+        val answer = (sdk as? com.magnity.viewer.usb.X3Source)?.steadyAnswer(hottest)
+        val with = answer?.let { com.magnity.viewer.usb.X3Calibration.current.plus(it, celsius) }
+        if (with != null) x3Points = with.text()
+        notice = str(if (answer == null) R.string.n_x3_cal_steady else if (with == null) R.string.n_x3_cal_odd else R.string.n_x3_cal_added)
+    }
 
     var paletteName by Persisted(prefs, "palette", Palettes.NAMES.first(),
         { k, d -> getString(k, d)?.takeIf { it in Palettes.NAMES } ?: d },
@@ -881,6 +895,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     init {
         TempUnit.fahrenheit = fahrenheit
         MarkerStyle.current = markerStyle
+        com.magnity.viewer.usb.X3Calibration.current = com.magnity.viewer.usb.X3Calibration.parse(x3Points)
         // permission may have been revoked in system settings since the last run
         if (geotag && !hasLocationPermission()) geotag = false else updateLocationUpdates()
         if (fusionOn && !hasCameraPermission()) fusionOn = false else updateFusionCamera()
@@ -2063,7 +2078,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         if (srCheckFrames <= SR_WARMUP_FRAMES) { srFrameMs = frameMs; return }
         srFrameMs += STAGE_EMA * (frameMs - srFrameMs)
         if (srCheckFrames < SR_WARMUP_FRAMES + SR_CHECK_FRAMES) return
-        if (srFrameMs > 1000f / (camFps * SR_MIN_RATE_SHARE)) {
+        val share = if (hdLeft && com.magnity.viewer.pipeline.NpuCanvas.isLarge(sdk.width, sdk.height)) SR_LARGE_HD_SHARE else SR_MIN_RATE_SHARE
+        if (srFrameMs > 1000f / (camFps * share)) {
             // the extras of high quality go first
             if (hdLeft) {
                 Log.w(TAG, "High quality %.0f ms/frame vs %d fps camera — step %d"
