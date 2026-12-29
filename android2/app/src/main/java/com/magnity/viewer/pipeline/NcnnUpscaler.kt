@@ -149,11 +149,13 @@ class NcnnUpscaler private constructor() : AutoCloseable {
         fun hasV6Full(ctx: Context): Boolean = inAssets(ctx, V6_FULL)
 
         /** The bundled model for this size in either orientation, else (they are size-agnostic)
-         *  the 256×192 one for a bigger frame than 160×120 — the lighter full model, and the one
-         *  the NPU's canvas files hold ([LiteRtSr]) — or the 160×120 one. */
+         *  the 384×288 one (medium and lite: trained for the Thermal Master X3) for a frame on that canvas,
+         *  the 256×192 one for a bigger frame than 160×120 — the lighter full model — or the 160×120
+         *  one: each time the network the NPU's files hold ([LiteRtSr]). */
         private fun assetFor(ctx: Context, tier: SrTier, w: Int, h: Int): Pair<String, String>? =
             assetNames(tier, w, h).takeIf { inAssets(ctx, it) }
                 ?: assetNames(tier, h, w).takeIf { inAssets(ctx, it) }
+                ?: assetNames(tier, 384, 288).takeIf { NpuCanvas.isLarge(w, h) && inAssets(ctx, it) }
                 ?: assetNames(tier, 256, 192).takeIf { w * h > 160 * 120 && inAssets(ctx, it) }
                 ?: assetNames(tier, 160, 120).takeIf { inAssets(ctx, it) }
 

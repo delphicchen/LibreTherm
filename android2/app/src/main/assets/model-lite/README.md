@@ -25,3 +25,6 @@ MAG160 frames (edge contrast at v5's strongest 5 % gradients, fine detail; v5 = 
 | still | handheld | B@6 % | B@10 % | real edges | real detail |
 |---|---|---|---|---|---|
 | 28.00 → **28.22** dB | 27.35 → **27.53** dB | 5.48 → 0.34 | 0.59 → 0.01 | 1.016 | 1.05 |
+
+`thermal_384x288_fp16` (32/10, 2.28-test4) serves frames above 320×240 up to 384×288: the Thermal Master X3's own lite model, v9
+input (25 planes with the averaged picture, `aligned_iir_state`). See `sr_train/MODEL_HISTORY.md`, "X3 專用版".

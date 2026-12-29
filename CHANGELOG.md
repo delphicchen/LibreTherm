@@ -18,6 +18,8 @@ Full notes and the APK for each version are in
 - test3: **Hikvision `2BDF:0102`** (JS-P20): the high / low gain button sends the codes this camera uses and waits until it has finished (#106).
 - test4: **Thermal Master X3**: frame interpolation ×2 works on its picture; Full does less work outside the NPU; the temperature estimate uses
   a new formula from five readings, within 1.2 °C of the maker's app from 9 to 84 °C on one camera, too cold near freezing (#104).
+- test4: **Thermal Master X3**: Medium and Lite are new models trained for this camera's kind of picture. In our simulated tests Medium comes close to Full
+  for about 60 % of its work. The noise and lens blur they were trained with are estimates (#104).
 - test4: **Thermal Master X3**: "Raw camera pictures" saves 10 seconds of the camera's own pictures as a .zip, to train Thermal SR for it (#104).
 
 ## 2.27 (test build) — 2026-12-29

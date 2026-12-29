@@ -10,6 +10,8 @@ class NpuCanvasTest {
     fun picksTheNetworkShape() {
         for (s in listOf(160 to 120, 120 to 160, 256 to 192, 192 to 256)) assertEquals(s, NpuCanvas.net(s.first, s.second))
         assertEquals(320 to 240, NpuCanvas.net(206, 154))
+        for ((s, large) in listOf((384 to 288) to true, (288 to 384) to true, (321 to 240) to true, (320 to 240) to false, (256 to 192) to false, (385 to 288) to false))
+            assertEquals(large, NpuCanvas.isLarge(s.first, s.second), "$s")
         assertEquals(240 to 320, NpuCanvas.net(154, 206))
         assertEquals(320 to 240, NpuCanvas.net(320, 240))
         assertEquals(240 to 320, NpuCanvas.net(240, 320))

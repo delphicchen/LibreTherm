@@ -21,6 +21,9 @@ internal object NpuCanvas {
         return w to h
     }
 
+    /** The frame runs on the largest canvas. */
+    fun isLarge(w: Int, h: Int): Boolean = net(w, h).let { maxOf(it.first, it.second) == CANVASES.last().first && (w to h) !in EXACT }
+
     /** [src] (w × h × c) into the top left of [dst] (netW × netH × c), mirrored up to
      *  [MIRROR] px to the right and below; the rest of [dst] is left alone. */
     fun lay(src: FloatArray, w: Int, h: Int, c: Int, dst: FloatArray, netW: Int, netH: Int) {
