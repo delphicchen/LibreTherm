@@ -5,7 +5,7 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
-## 2.27 — 2026-12-29
+## 2.27 (test build) — 2026-12-29
 - **Thermal SR: out-of-focus edges** (Full and Full (light)): something close to the lens, such as a hand, could get a flat
   band along its edge that looked like an outline. The model was trained further on scenes out of focus and the band is
   weaker than in 2.26 on our recordings, but can still show on some edges. In-focus edges are very slightly softer. Same network, same speed.
