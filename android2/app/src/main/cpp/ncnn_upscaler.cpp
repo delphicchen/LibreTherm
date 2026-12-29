@@ -65,6 +65,7 @@ struct Session {
     int hdScale = 0;                // 0 = off: the plain range guard + palette
     int hdStream = 0;               // whose average: 0 none, 1 live, 2 playback, 3 live's, left as it is
     bool hdFresh = false;           // the average starts again with this frame
+    bool hdTexture = true;          // sraccum::detail: what the network left out, averaged and added back
     float lo = 0.f, hi = 1.f;       // NPU path: the display range of the last prep
     const float* raw = nullptr;     // the current field as raw as the model gets it, 0..1
     srfinish::Buffers hd;
@@ -126,6 +127,7 @@ void postHd(Session* s, const float* o0, const float* o1, const float* o2, int w
             const jint* lut, jint* argb) {
     std::lock_guard<std::mutex> lk(g_pool_mu);
     sraccum::Params P;
+    if (!s->hdTexture) P.detail = 0.f;
     sraccum::State* acc;
     if (s->ready < 0) acc = average(s);
     else {                                        // [prepState] has it ready
@@ -348,12 +350,13 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativeRun(
 /**
  * NPU path, before the network: nativeRun's normalisation, the planes interleaved into
  * [jdst] as h × w × inCh (NHWC, channel 0 the current field), and the range guard's
- * neighbourhood taken from the current field. Arguments as nativeRun's.
+ * neighbourhood taken from the current field. Arguments as nativeRun's. [jready], or null: what
+ * nativeAlignAhead made of the same frames (lo, hi and F the same).
  */
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativePrepNhwc(
         JNIEnv* env, jobject, jlong handle, jfloatArray jfield, jint planes, jint w, jint h,
-        jfloat lo, jfloat hi, jint inCh, jint aligned, jfloatArray jdst) {
+        jfloat lo, jfloat hi, jint inCh, jint aligned, jfloatArray jready, jfloatArray jdst) {
     auto* s = reinterpret_cast<Session*>(handle);
     if (s == nullptr) return JNI_FALSE;
     const auto t0 = std::chrono::steady_clock::now();
@@ -371,7 +374,14 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativePrepNhwc(
     const float inv = 1.0f / std::max(hi - lo, 1e-6f);
     if (aligned) {
         if (L) normalise(field, n, lo, inv, dst, ic);
-        prepAligned(s, field + (size_t)L * n, np - L, F, w, h, lo, inv);
+        const size_t fn = (size_t)F * n, rest = (size_t)2 * (F - 1);
+        if (jready != nullptr && env->GetArrayLength(jready) == (jsize)(fn + rest)) {
+            s->planar.resize(fn); s->frac.resize(rest);
+            env->GetFloatArrayRegion(jready, 0, (jsize)fn, s->planar.data());
+            env->GetFloatArrayRegion(jready, (jsize)fn, (jsize)rest, s->frac.data());
+        } else {
+            prepAligned(s, field + (size_t)L * n, np - L, F, w, h, lo, inv);
+        }
         for (int c = 0; c < F; c++) {
             const float* p = s->planar.data() + (size_t)c * n;
             for (int i = 0; i < n; i++) dst[(size_t)i * ic + L + c] = p[i];
@@ -394,6 +404,28 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativePrepNhwc(
     neighbourRange(s->c0.data(), w, h, s->gmin, s->gmax);
     s->lo = lo; s->hi = hi;
     s->prepMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    return JNI_TRUE;
+}
+
+/**
+ * A frame's alignment ahead of its nativePrepNhwc, on the caller's thread (one at a time) while the
+ * network still draws the frame before it: the F frames of [jfield] (w × h each, newest first; [planes]
+ * of them there) normalised and moved onto the newest, then the 2·(F−1) remainders, into [jdst].
+ */
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_magnity_viewer_pipeline_AlignAhead_nativeAlignAhead(
+        JNIEnv* env, jobject, jfloatArray jfield, jint planes, jint F, jint w, jint h, jfloat lo, jfloat hi,
+        jfloatArray jdst) {
+    struct Ahead { v8align::Scratch v8; std::vector<float> planar, frac; };
+    static Ahead* a = new Ahead;                             // lives for the process, as srPool's threads
+    const size_t n = (size_t)w * h, fn = (size_t)F * n, rest = (size_t)2 * (F - 1);
+    if (F < 1 || planes < 1 || planes > F || (size_t)env->GetArrayLength(jfield) < planes * n ||
+        (size_t)env->GetArrayLength(jdst) != fn + rest) return JNI_FALSE;
+    jfloat* field = env->GetFloatArrayElements(jfield, nullptr);
+    v8align::prepAligned(a, field, planes, F, w, h, lo, 1.0f / std::max(hi - lo, 1e-6f));
+    env->ReleaseFloatArrayElements(jfield, field, JNI_ABORT);
+    env->SetFloatArrayRegion(jdst, 0, (jsize)fn, a->planar.data());
+    env->SetFloatArrayRegion(jdst, (jsize)fn, (jsize)rest, a->frac.data());
     return JNI_TRUE;
 }
 
@@ -436,14 +468,14 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativePost(
 /**
  * How the next nativeRun / nativePost finishes its picture: [scale] 0 = the range guard and the
  * palette, 4w × 4h; 1 or 2 = averaged over time as well (sr_finish.h), 4w·scale × 4h·scale.
- * [stream] and [fresh]: Session::hdStream, hdFresh.
+ * [stream], [fresh] and [texture]: Session::hdStream, hdFresh, hdTexture.
  */
 extern "C" JNIEXPORT void JNICALL
 Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativeHd(
-        JNIEnv*, jobject, jlong handle, jint scale, jint stream, jboolean fresh) {
+        JNIEnv*, jobject, jlong handle, jint scale, jint stream, jboolean fresh, jboolean texture) {
     auto* s = reinterpret_cast<Session*>(handle);
     if (s == nullptr) return;
-    s->hdScale = scale; s->hdStream = stream; s->hdFresh = fresh == JNI_TRUE;
+    s->hdScale = scale; s->hdStream = stream; s->hdFresh = fresh == JNI_TRUE; s->hdTexture = texture == JNI_TRUE;
 }
 
 /** The last nativeRun's split in ms: {input fill, network, palette + copy-out}. */

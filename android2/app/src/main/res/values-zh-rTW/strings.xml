@@ -114,6 +114,7 @@
     <string name="min_span_hint">自動範圍會把色盤拉伸到畫面中的溫度範圍。整個畫面溫差不到一度時，這樣拉伸會把感測器本身的雜訊畫成斑塊和假紋理（超分還會把它銳化）。自動範圍不會窄於這個溫寬；更平坦的場景會落在色盤中段。想看非常細微的溫差就調低；平坦的場景看起來斑駁就調高。手動範圍不受此限制。</string>
     <string name="video_only">相機自己的畫面——目前沒有溫度</string>
     <string name="video_only_rough">估計值：%1$s … %2$s（尚未校準）</string>
+    <string name="video_only_rough_cold">估計值：%1$s … %2$s（尚未校準；接近冰點時會偏低）</string>
     <string name="x3_raw_title">相機原始畫面</string>
     <string name="x3_raw_hint">把 X3 自己的畫面錄 10 秒，存成 .zip 放在 Download/LibreTherm，用來改進它的 AI 超解析。先拿穩 5 秒，再慢慢移動。收到檔案的人看得到你拍的內容。</string>
     <string name="x3_raw_save">儲存 10 秒</string>

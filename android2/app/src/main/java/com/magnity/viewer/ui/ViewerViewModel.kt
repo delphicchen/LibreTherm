@@ -27,6 +27,7 @@ import com.magnity.viewer.R
 import com.magnity.viewer.camera.RgbCamera
 import com.magnity.viewer.media.ThermalStream
 import com.magnity.viewer.media.VideoRecorder
+import com.magnity.viewer.pipeline.AlignAhead
 import com.magnity.viewer.pipeline.LiteRtSr
 import com.magnity.viewer.pipeline.Anime4kGpu
 import com.magnity.viewer.pipeline.ArgbImage
@@ -417,13 +418,13 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     /** How Thermal SR finishes a w×h picture now (render thread); null = plain 4×. Twice the
      *  pixels only while they show: not inside wide search's smaller inset, and not when the CPU
      *  makes the in-between frames (its warp's time goes with the pixels). */
-    internal fun hdOut(w: Int, h: Int, stream: Int, fresh: Boolean): HdOut? {
+    internal fun hdOut(w: Int, h: Int, stream: Int, fresh: Boolean, texture: Boolean = true): HdOut? {
         if (!hdPicture || hdSteps >= HD_STEPS) return null
         val cpuWarp = frameInterp && (android.os.Build.VERSION.SDK_INT < 33 || !interpGpu ||
             gpuWarpOk == false || accel == "GPU")
         val twice = hdSteps == 0 && 4 * maxOf(w, h) <= HD_TWICE_MAX_SIDE &&
             (stream != HdOut.LIVE || !(cpuWarp || fusionOn && fusionMode == Fusion.Mode.SEARCH))
-        return HdOut(if (twice) 2 else 1, stream, fresh)
+        return HdOut(if (twice) 2 else 1, stream, fresh, texture)
     }
 
     /** The full size at 160×120 as the lighter network the bigger cameras run: less work for
@@ -1483,7 +1484,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         val pws = prev?.fr?.wideSrc
         val why = when {
             prev == null || prev.gen != gen -> "first frame"
-            res.videoOnly -> "video only"
+            res.videoOnly != prev.fr.videoOnly -> "view changed"
             (res.inset != null) != (prev.fr.inset != null) -> "view changed"
             res.inset != null && (ws == null || pws == null) -> "wide search, %.0f fps".format(fps)
             prev.fr.w != res.w || prev.fr.h != res.h ||
@@ -1637,6 +1638,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         val fpa: Long?, val emissivity: Float,
         /** A camera's own picture, no temperatures ([prepare]). */
         val picture: Boolean = false,
+        /** [raw] and [rawHistory] ready for the model ([AlignAhead]). */
+        val aligned: FloatArray? = null,
     )
 
     /**
@@ -1730,15 +1733,22 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         if (autoGamma) updateAutoGamma(shown, slo, shi)
 
         lap(ST_RNG, t)
+        val before = pushHistory(shown, ow, oh)
+        val rawBefore = pushRawHistory(raw)
+        // the largest frames: their alignment here, beside the frame the NPU is drawing
+        val u = ncnn
+        val ready = if (largeFrame && !detailEnhance && u != null && u.npu && u.aligned)
+            alignAhead.of(raw, rawBefore, u.frames, ow, oh, slo, shi) else null
         return Prepared(
             gen = gen, fc = fc, t0 = t0, prepMs = (System.nanoTime() - t0) / 1e6f,
-            raw = raw, dn = dn, shown = shown, history = pushHistory(shown, ow, oh),
-            rawHistory = pushRawHistory(raw),
+            raw = raw, dn = dn, shown = shown, history = before,
+            rawHistory = rawBefore,
             ow = ow, oh = oh, lo = slo, hi = shi,
             mn = mn, mx = mx, mnI = mnI, mxI = mxI,
-            fpa = sdk.sensorTemp()?.toLong(), emissivity = emissivity, picture = picture,
+            fpa = sdk.sensorTemp()?.toLong(), emissivity = emissivity, picture = picture, aligned = ready,
         )
     }
+    private val alignAhead by lazy { AlignAhead() }            // processing loop
 
     // Multi-frame SR history (processing loop): the last frames' upscaler inputs, newest
     // first. Every frame passes through here even when the render thread skips some, so a
@@ -1839,13 +1849,14 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The frame's thermal picture, upscaled and coloured (render thread; a reused buffer). */
     internal fun thermalPicture(p: Prepared, stream: Int = HdOut.LIVE): ArgbImage {
-        val hd = hdOut(p.ow, p.oh, stream, fresh = p.rawHistory.isEmpty())
+        val hd = hdOut(p.ow, p.oh, stream, fresh = p.rawHistory.isEmpty(), texture = !p.picture)
         // v8 takes the raw frames (it denoises across them itself), v8c also the denoised one
         // in front; with DDE on either gets the DDE picture alone, as a single-frame model
         // (the history planes = the current one, and for v8c the IIR frame too)
         val v8 = srAligned
         return when {
-            v8 && !detailEnhance -> render(p.raw, p.ow, p.oh, p.lo, p.hi, p.rawHistory, lead = p.dn, hd = hd)
+            v8 && !detailEnhance -> render(p.raw, p.ow, p.oh, p.lo, p.hi, p.rawHistory, lead = p.dn, hd = hd,
+                                            ready = p.aligned)
             v8 -> render(p.shown, p.ow, p.oh, p.lo, p.hi, hd = hd)
             else -> render(p.shown, p.ow, p.oh, p.lo, p.hi, p.history, hd = hd)
         }
@@ -1877,7 +1888,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
      */
     internal fun render(field: FloatArray, w: Int, h: Int, lo: Float, hi: Float,
                        history: List<FloatArray> = emptyList(),
-                       lut: IntArray = displayLut(), lead: FloatArray? = null, hd: HdOut? = null): ArgbImage {
+                       lut: IntArray = displayLut(), lead: FloatArray? = null, hd: HdOut? = null,
+                       ready: FloatArray? = null): ArgbImage {
         if (ncnnReload) {                  // a model was imported/removed: reopen it
             ncnnReload = false
             runCatching { ncnn?.close() }
@@ -1897,7 +1909,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
                                          else srTierLabel(it.tier)))
                     }
                 if (u != null) {
-                    val img = u.render(field, w, h, lo, hi, lut, history, lead, hd)
+                    val img = u.render(field, w, h, lo, hi, lut, history, lead, hd, ready)
                     noteSrTimings(u)
                     srRendered = true
                     showAccel(if (u.npu) "NPU" else if (u.gpu) "GPU" else "CPU")
@@ -2056,7 +2068,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             if (hdLeft) {
                 Log.w(TAG, "High quality %.0f ms/frame vs %d fps camera — step %d"
                     .format(srFrameMs, camFps, hdSteps + 1))
-                hdSteps++
+                // (a large sensor never has the doubled pixels: nothing to save there)
+                hdSteps = if (hdSteps == 0 && 4 * maxOf(sdk.width, sdk.height) <= HD_TWICE_MAX_SIDE) 1 else HD_STEPS
                 srCheckFrames = 0
                 notice = str(R.string.n_hd_down, srFrameMs)
                 return

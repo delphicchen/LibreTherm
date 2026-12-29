@@ -23,9 +23,10 @@ class Tap:
 def main():
     p = argparse.ArgumentParser(); p.add_argument('--pth', required=True); p.add_argument('--hr', required=True); p.add_argument('--out', required=True)
     p.add_argument('--iters', type=int, default=5000); p.add_argument('--batch', type=int, default=16); p.add_argument('--crop', type=int, default=256)
-    p.add_argument('--keep', type=float, default=0.8); p.add_argument('--lr', type=float, default=5e-5); p.add_argument('--hot', type=int, default=0, help='rest while the GPU is above this many °C'); a = p.parse_args()
+    p.add_argument('--keep', type=float, default=0.8); p.add_argument('--lr', type=float, default=5e-5); p.add_argument('--hot', type=int, default=0, help='rest while the GPU is above this many °C'); p.add_argument('--x3', action='store_true', help='for a network trained with --x3'); a = p.parse_args()
     dev = 'cuda' if torch.cuda.is_available() else 'cpu'; torch.manual_seed(0)
     opt = yaml.safe_load(open(ROOT / 'options/10_burst_iirch_x4.yml')); opt.pop('second_order', None)
+    if a.x3: opt.update(sensor_noise_c=[0.01, 0.10], sensor_stripe_c=[0.0, 0.03], sensor_map_c=[0.0, 0.02], grey_levels=[20, 250])      # train_v9.py's
     fs = sorted(f for f in glob.glob(a.hr + '/**/*', recursive=True) if f.lower().endswith(('png', 'bmp', 'jpg', 'jpeg')))
     P = 448; im = [y for f in fs for x in [cv2.imread(f, 0)] for y in (x[:P, :P], x[-P:, -P:]) if y.shape == (P, P)]
     data = torch.from_numpy(np.stack(im)); hold, data = data[::24], data[[i for i in range(len(im)) if i // 2 % 12]]; print(len(data), 'pictures,', len(hold), 'held out', flush=True)

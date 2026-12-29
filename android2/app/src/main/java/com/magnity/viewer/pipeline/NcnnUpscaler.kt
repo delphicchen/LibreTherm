@@ -267,9 +267,9 @@ class NcnnUpscaler private constructor() : AutoCloseable {
     ): Boolean
     private external fun nativePrepNhwc(
         handle: Long, field: FloatArray, planes: Int, w: Int, h: Int, lo: Float, hi: Float,
-        inChannels: Int, aligned: Int, dst: FloatArray,
+        inChannels: Int, aligned: Int, ready: FloatArray?, dst: FloatArray,
     ): Boolean
-    private external fun nativeHd(handle: Long, scale: Int, stream: Int, fresh: Boolean)
+    private external fun nativeHd(handle: Long, scale: Int, stream: Int, fresh: Boolean, texture: Boolean)
     private external fun nativePost(
         handle: Long, net: FloatArray, w: Int, h: Int, lut: IntArray, out: IntArray,
     ): Boolean
@@ -371,12 +371,14 @@ class NcnnUpscaler private constructor() : AutoCloseable {
      * it, and with fewer than it takes the current field stands in for the missing ones.
      * [lead]: a v8c model's IIR-denoised current field (default: [field]).
      * [hd]: finish the picture in HD ([HdOut]); null = the plain 4× one.
+     * [ready]: [field] and [history] as [AlignAhead] has aligned them, when it has (same range).
      */
     fun render(
         field: FloatArray, w: Int, h: Int, lo: Float, hi: Float, lut: IntArray,
         history: List<FloatArray> = emptyList(), lead: FloatArray? = null, hd: HdOut? = null,
+        ready: FloatArray? = null,
     ): ArgbImage {
-        nativeHd(handle, hd?.scale ?: 0, hd?.stream ?: 0, hd?.fresh ?: false)
+        nativeHd(handle, hd?.scale ?: 0, hd?.stream ?: 0, hd?.fresh ?: false, hd?.texture ?: true)
         val ow = w * 4 * (hd?.scale ?: 1)
         val oh = h * 4 * (hd?.scale ?: 1)
         if (out.size != ow * oh) out = IntArray(ow * oh)
@@ -399,7 +401,7 @@ class NcnnUpscaler private constructor() : AutoCloseable {
             try {
                 val ic = inChannels
                 if (nhwc.size != n * ic) nhwc = FloatArray(n * ic)
-                check(nativePrepNhwc(handle, input, planes, w, h, lo, hi, ic, alignMode, nhwc)) { "NPU input fill failed" }
+                check(nativePrepNhwc(handle, input, planes, w, h, lo, hi, ic, alignMode, ready, nhwc)) { "NPU input fill failed" }
                 val t0 = System.nanoTime()
                 val o = sr.run(nhwc, w, h)
                 npuNetMs = (System.nanoTime() - t0) / 1e6f
@@ -436,9 +438,11 @@ class NcnnUpscaler private constructor() : AutoCloseable {
  * How [NcnnUpscaler.render] finishes its picture in HD (cpp/sr_finish.h): averaged with the
  * frames before it, each moved onto this one, and [scale] (1 or 2) times the 4× size. Whose
  * average: [LIVE] or [PLAYBACK], which this frame joins ([fresh]: starting it again), or [LOOK],
- * the live one without joining it — a frame drawn again for a photo.
+ * the live one without joining it — a frame drawn again for a photo. [texture]: the faint detail the
+ * network smoothed away is averaged and added back; not for a camera's own 8-bit picture, where
+ * what is left out is mostly the steps between its greys.
  */
-class HdOut(val scale: Int, val stream: Int, val fresh: Boolean) {
+class HdOut(val scale: Int, val stream: Int, val fresh: Boolean, val texture: Boolean = true) {
     companion object { const val LIVE = 1; const val PLAYBACK = 2; const val LOOK = 3 }
 }
 

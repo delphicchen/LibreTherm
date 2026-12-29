@@ -59,9 +59,9 @@ class X3FramesTest {
 
     @Test
     fun roughDegreesMeetTheMakersApp() {
-        assertEquals(84f, X3Frames.rough(413.3f), 0.1f)
-        assertEquals(-9f, X3Frames.rough(74.5f), 0.1f)
-        assertTrue(X3Frames.rough(195.3f) in 20f..30f && X3Frames.rough(236.7f) in 30f..40f)   // a room, a hand
+        for ((answer, app) in listOf(165.8f to 9.3f, 212.8f to 24.9f, 267.0f to 42f, 338.1f to 63.5f, 413.3f to 84f))
+            assertEquals(app, X3Frames.rough(answer), 1.3f)
+        assertTrue(X3Frames.rough(74.5f) < X3Frames.ROUGH_FROM)          // the ice pack: said to be less sure
     }
 
     @Test

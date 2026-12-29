@@ -116,6 +116,7 @@
     <string name="min_span_hint">自动范围会把色板拉伸到画面中的温度范围。整个画面温差不到一度时，这样拉伸会把传感器本身的噪声画成斑块和假纹理（超分还会把它锐化）。自动范围不会窄于这个温宽；更平坦的场景会落在色板中段。想看非常细微的温差就调低；平坦的场景看起来斑驳就调高。手动范围不受此限制。</string>
     <string name="video_only">相机自己的画面——目前没有温度</string>
     <string name="video_only_rough">估计值：%1$s … %2$s（尚未校准）</string>
+    <string name="video_only_rough_cold">估计值：%1$s … %2$s（尚未校准；接近冰点时会偏低）</string>
     <string name="x3_raw_title">相机原始画面</string>
     <string name="x3_raw_hint">把 X3 自己的画面录 10 秒，存成 .zip 放在 Download/LibreTherm，用来改进它的 AI 超分。先拿稳 5 秒，再慢慢移动。收到文件的人看得到你拍的内容。</string>
     <string name="x3_raw_save">保存 10 秒</string>
