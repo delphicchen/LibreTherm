@@ -154,6 +154,9 @@ private fun MeasureCard(p: Player) {
     SettingsItem(S.report, info = S.reportHint) {
         SettingsButton(S.saveReport, enabled = d != null && p.exportProgress == null) { saveReport(p) }
     }
+    if (p.file != null) SettingsItem(S.exportVideoTitle, info = S.exportVideoHint) {
+        SettingsButton(S.exportVideo, enabled = d != null && p.exportProgress == null) { exportVideo(p) }
+    }
     SettingsItem(S.exportTitle) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SettingsButton(S.exportFrame, enabled = d != null) { saveCsv(csvName(p, "frame${d?.index ?: 0}"))?.let(p::exportFrameCsv) }

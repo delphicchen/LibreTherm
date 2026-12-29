@@ -439,6 +439,7 @@ private fun Messages(p: Player) {
     Row(Modifier.fillMaxWidth().background(Color(0xFF1C1C22)).padding(horizontal = 12.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically) {
         p.exportProgress?.let { Text(S.exporting(it), fontSize = 12.sp); Spacer(Modifier.width(16.dp)) }
+        p.exportCancel?.let { c -> TextButton(onClick = { c.set(true) }) { Text(S.cancel) } }
         err?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f)) }
         if (err == null) note?.let { Text(it, fontSize = 12.sp, color = Color(0xFF80D080), modifier = Modifier.weight(1f)) }
         TextButton(onClick = { p.error = null; p.notice = null }) { Text("×") }
@@ -778,6 +779,12 @@ internal fun saveCsv(name: String): java.io.File? = saveAs(name, S.exportTitle, 
 internal fun saveReport(p: Player) {
     if (p.shown == null) return
     saveAs(csvName(p, "report").removeSuffix(".csv") + ".html", S.saveReport, ".html")?.let(p::saveReport)
+}
+
+/** "Export video": asks where, then writes it. */
+internal fun exportVideo(p: Player) {
+    if (p.shown == null || p.file == null || p.exportProgress != null) return
+    saveAs(p.file!!.file.nameWithoutExtension + ".mp4", S.exportVideoTitle, ".mp4")?.let(p::exportVideo)
 }
 
 private fun saveAs(name: String, title: String, ext: String): java.io.File? {

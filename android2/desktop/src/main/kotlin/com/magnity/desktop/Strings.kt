@@ -289,6 +289,11 @@ object S {
     val snapshotFolderTitle get() = t("Where to save snapshots", "照片存放的資料夾", "照片保存的文件夹")
     val exportFrame get() = t("Export frame CSV…", "匯出這一幀 CSV…", "导出这一帧 CSV…")
     val exportSeries get() = t("Export every frame's readouts (CSV)…", "匯出每一幀的讀數（CSV）…", "导出每一帧的读数（CSV）…")
+    val exportVideoTitle get() = t("Video", "影片", "视频")
+    val exportVideo get() = t("Export as MP4…", "匯出 MP4…", "导出 MP4…")
+    val exportVideoHint get() = t("The whole recording, each picture as shown now: palette, Thermal SR, frame interpolation, marks and colour bar. No frame is left out, so it can take longer than playing it.",
+        "整段錄影，每張畫面都和現在顯示的一樣：色盤、超分、補幀、標記和色條。每一幀都會算完，所以可能比播放還久。",
+        "整段录像，每张画面都和现在显示的一样：色板、超分、补帧、标记和色条。每一帧都会算完，所以可能比播放还久。")
     val exportTitle get() = t("Save as CSV", "存成 CSV", "保存为 CSV")
     fun exporting(p: Float) = t("Exporting… %d %%", "匯出中… %d %%", "导出中… %d %%").format((p * 100).toInt())
 

@@ -26,6 +26,16 @@ class Interp {
         return if (nativeInterpolate(prevField, curField, w, h, lo, hi, prevPx, curPx, outW, outH, out, stats)) out else null
     }
 
+    /** The picture half-way from [a] to [b] with [b]'s readouts, its pixels its own; null where
+     *  there is none: another size, more than [MAX_GAP] ms apart, or too different. */
+    fun between(a: Rendered, b: Rendered): Rendered? {
+        if (a.pw != b.pw || a.ph != b.ph || a.w != b.w || a.h != b.h || b.tMs - a.tMs !in 1L..MAX_GAP) return null
+        return interpolate(a.field, b.field, b.w, b.h, b.lo, b.hi, a.argb, b.argb, b.pw, b.ph)
+            ?.let { b.picture(it.copyOf(), (a.tMs + b.tMs) / 2) }
+    }
+
+    companion object { const val MAX_GAP = 400L }
+
     private external fun nativeInterpolate(
         prevField: FloatArray, curField: FloatArray, w: Int, h: Int, lo: Float, hi: Float,
         prevPx: IntArray, curPx: IntArray, outW: Int, outH: Int, out: IntArray, stats: FloatArray,

@@ -89,6 +89,10 @@ fun main(args: Array<String>) {
         PipelineBench.compare(args.drop(1))
         return
     }
+    if (args.firstOrNull() == "--export-video") {
+        Snapshot.exportVideo(args.drop(1))
+        return
+    }
     if (args.firstOrNull() == "--export-test") {
         Snapshot.exportTest(args.drop(1))
         return
@@ -191,6 +195,7 @@ fun main(args: Array<String>) {
                     e.key == Key.O && e.isCtrlPressed -> { chooseFile(owner[0])?.let(player::open); true }
                     e.key == Key.S && e.isCtrlPressed -> { player.snapshot(); true }
                     e.key == Key.P && e.isCtrlPressed -> { saveReport(player); true }
+                    e.key == Key.E && e.isCtrlPressed -> { exportVideo(player); true }
                     e.key == Key.R && e.isCtrlPressed -> { player.toggleRecording(); true }
                     e.key == Key.Zero && e.isCtrlPressed -> { player.zoom = 1f; true }
                     e.key == Key.F11 -> { player.fullscreen = !player.fullscreen; true }

@@ -168,7 +168,7 @@ class Player(private val scope: CoroutineScope) {
         .asCoroutineDispatcher()
     /** A rendered frame for [present]; [motion]: part of a moving sequence (a camera, playback),
      *  not a still or a step — only those get in-between pictures. */
-    private class Ready(val rd: Rendered, val img: ImageBitmap, val from: Any, val motion: Boolean)
+    private class Ready(val rd: Rendered, val img: ImageBitmap, val from: Any, val motion: Boolean, val look: Look)
     private val ready = MutableStateFlow<Ready?>(null)
     private var prevShown: Rendered? = null
     private var prevFrom: Any? = null
@@ -186,7 +186,7 @@ class Player(private val scope: CoroutineScope) {
                 }
                 val (rd, img) = r.getOrElse { if (file === f) error = it.message ?: it.javaClass.simpleName; return@collect }
                 if (file !== f) return@collect
-                ready.value = Ready(rd, img, f, playing && i > last && i - last <= 4)
+                ready.value = Ready(rd, img, f, playing && i > last && i - last <= 4, l)
                 last = i
             }
         }
@@ -205,11 +205,7 @@ class Player(private val scope: CoroutineScope) {
                 }
                 val (rd, img) = r.getOrElse { error = it.message ?: it.javaClass.simpleName; return@collect }
                 if (live !== fr.src) return@collect
-                synchronized(recLock) { video }?.let { v ->
-                    v.add(rd, l, overlay())
-                    if (synchronized(recLock) { writer } == null) { val k = v.frames; scope.launch { recFrames = k } }
-                }
-                ready.value = Ready(rd, img, fr.src, true)
+                ready.value = Ready(rd, img, fr.src, true, l)
             }
         }
         // the second stage: in-between pictures, then on screen (the newest rendered frame)
@@ -246,6 +242,14 @@ class Player(private val scope: CoroutineScope) {
      */
     private suspend fun present(r: Ready) {
         val rd = r.rd
+        // a recording's video gets what goes on screen, the in-between picture first
+        fun record(vararg pics: Rendered) {
+            if (r.from !== live) return
+            val v = synchronized(recLock) { video } ?: return
+            val o = overlay()
+            pics.forEach { v.add(it, r.look, o) }
+            if (synchronized(recLock) { writer } == null) { val k = v.frames; scope.launch { recFrames = k } }
+        }
         val now = System.nanoTime()
         if (lastArrival != 0L) {
             val dt = (now - lastArrival) / 1e6f
@@ -258,21 +262,21 @@ class Player(private val scope: CoroutineScope) {
         val why = when {
             !look.interp -> null
             !r.motion -> ""
-            prev == null || gap !in 1L..400L -> S.interpWaiting
+            prev == null || gap !in 1L..Interp.MAX_GAP -> S.interpWaiting
             else -> "go"
         }
-        if (why != "go") { realLater?.cancel(); interpNote = why ?: ""; show(rd, r.img); return }
+        if (why != "go") { record(rd); realLater?.cancel(); interpNote = why ?: ""; show(rd, r.img); return }
         val mid = withContext(interpThread) {
             val t0 = System.nanoTime()
             runCatching {
-                interp.interpolate(prev!!.field, rd.field, rd.w, rd.h, rd.lo, rd.hi, prev.argb, rd.argb, rd.pw, rd.ph)
-                    ?.let { toImage(it, rd.pw, rd.ph) to interp.stats.copyOf() }
+                interp.between(prev!!, rd)?.let { Triple(it, toImage(it.argb, rd.pw, rd.ph), interp.stats.copyOf()) }
             }.also { prof.add(2, System.nanoTime() - t0) }
         }
         // the frame before's own picture, if still waiting, has had its turn: this one is newer
         realLater?.cancel(); realLater = null
-        val (pic, st) = mid.getOrElse { interpNote = S.interpFailed(it.message ?: it.javaClass.simpleName); show(rd, r.img); return }
-            ?: run { interpNote = S.interpCut; show(rd, r.img); return }
+        val (between, pic, st) = mid.getOrElse { record(rd); interpNote = S.interpFailed(it.message ?: it.javaClass.simpleName); show(rd, r.img); return }
+            ?: run { record(rd); interpNote = S.interpCut; show(rd, r.img); return }
+        record(between, rd)
         interpNote = S.interpOn(st[0] + st[1])
         show(rd, pic)
         val half = (arrivalMs / 2f).coerceIn(4f, 200f)
@@ -357,6 +361,26 @@ class Player(private val scope: CoroutineScope) {
             exportProgress = null
         }
     }
+
+    /** The open recording as a video, each picture as shown now ([Export.video]). */
+    fun exportVideo(to: File) {
+        val f = file ?: return
+        if (exportProgress != null) return
+        playing = false                              // the window's own drawing gives way
+        val l = look; val o = overlay(); val sr = renderer.srUsed
+        exportProgress = 0f; notice = null
+        val cancel = java.util.concurrent.atomic.AtomicBoolean().also { exportCancel = it }
+        exportEnd = java.util.concurrent.CountDownLatch(1)
+        scope.launch {
+            withContext(Dispatchers.IO) { runCatching { Export.video(to, f.file, l, o, sr, { v -> scope.launch { if (exportCancel === cancel) exportProgress = v } }, cancel::get) }.also { exportEnd.countDown() } }
+                .onSuccess { notice = S.saved(to.path) }
+                .onFailure { if (!cancel.get()) error = S.saveFailed(it.message ?: it.javaClass.simpleName) }
+            exportCancel = null; exportProgress = null
+        }
+    }
+    @Volatile private var exportEnd = java.util.concurrent.CountDownLatch(0)
+    /** Set by "Cancel" beside the progress; null when what is exported cannot be stopped. */
+    var exportCancel by mutableStateOf<java.util.concurrent.atomic.AtomicBoolean?>(null); private set
 
     /** The report of what is shown (Report), and it opened in the browser. */
     fun saveReport(to: File) {
@@ -658,8 +682,11 @@ class Player(private val scope: CoroutineScope) {
         recFile = null
     }
 
-    /** Before the app goes: the video just stopped, to its end. */
-    fun finishVideo() { ending?.join(5000) }
+    /** Before the app goes: the video just stopped, to its end; one being exported is given up. */
+    fun finishVideo() {
+        exportCancel?.let { it.set(true); exportEnd.await(5, java.util.concurrent.TimeUnit.SECONDS) }
+        ending?.join(5000)
+    }
 
     /** Length of the recording, ms. */
     fun durationMs(): Long = if (times.isEmpty()) 0 else times.last() - times.first()
