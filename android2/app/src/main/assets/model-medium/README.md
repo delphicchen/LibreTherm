@@ -26,5 +26,5 @@ MAG160 frames (edge contrast at v5's strongest 5 % gradients, fine detail; v5 = 
 |---|---|---|---|---|---|
 | 28.23 → **28.46** dB | 27.56 → **27.75** dB | 6.29 → 0.57 | 0.72 → 0.04 | 1.017 | 1.05 |
 
-`thermal_384x288_fp16` (48/10, 2.28-test4) serves frames above 320×240 up to 384×288: the Thermal Master X3's own medium model, v9
+`thermal_384x288_fp16` (48/10, 2.28-test4; weights of 2.28-test5: half of them trained on camera-sharpened pictures) serves frames above 320×240 up to 384×288: the Thermal Master X3's own medium model, v9
 input (25 planes with the averaged picture, `aligned_iir_state`). See `sr_train/MODEL_HISTORY.md`, "X3 專用版".

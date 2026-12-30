@@ -21,6 +21,8 @@ Full notes and the APK for each version are in
 - test4: **Thermal Master X3**: Medium and Lite are new models trained for this camera's kind of picture. In our simulated tests Medium comes close to Full
   for about 60 % of its work. The noise and lens blur they were trained with are estimates (#104).
 - test4: **Thermal Master X3**: "Raw camera pictures" saves 10 seconds of the camera's own pictures as a .zip, to train Thermal SR for it (#104).
+- test5: **Thermal Master X3**: Medium and Lite were trained further on pictures sharpened the way the camera does it, measured in a recording
+  from an X3. The dark band beside hot edges is narrower and Lite shows fewer steps on slanted lines; the picture is slightly softer (#104).
 - test5: **Thermal Master X3**: temperature calibration in Settings: give it one or two surfaces of known temperature and the estimate follows them (#104).
 - test5: **Thermal Master X3**: high quality eases off sooner when the phone cannot keep up, and the NPU is preferred when it is about as fast as the GPU (#104).
 
