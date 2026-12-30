@@ -961,7 +961,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     internal var afAnchor: FloatArray? = null    // the start of the current still stretch
     internal var afStillSince = 0L
 
-    internal val gainBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+    internal val gainQueue = com.magnity.viewer.pipeline.LatestOnly<Gain>()
     /** When the camera last changed gain (elapsedRealtime ms): AUTO waits after it. */
     @Volatile internal var gainSwitchedAt = 0L
     /** Since when AUTO's switch condition has held (stage A thread); 0 = it does not. */

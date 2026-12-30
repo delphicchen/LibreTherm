@@ -269,6 +269,7 @@
     <string name="gain_low_short">低</string>
     <string name="gain_auto_hint">超 %1$s 切低增益；低於 %2$s 切回（5 秒）</string>
     <string name="n_gain_set">%1$s：%2$s</string>
+    <string name="n_gain_wait">正在切換到%1$s…</string>
     <string name="n_gain_failed">增益切換失敗</string>
     <string name="n_location_unavailable">無法取得位置：%1$s</string>
     <string name="n_visible_failed">可見光相機失敗：%1$s</string>

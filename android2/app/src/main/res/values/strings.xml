@@ -270,6 +270,7 @@
     <string name="gain_low_short">Low</string>
     <string name="gain_auto_hint">&gt;%1$s → low gain; &lt;%2$s → high gain (5 s)</string>
     <string name="n_gain_set">%1$s: %2$s</string>
+    <string name="n_gain_wait">Switching to %1$s…</string>
     <string name="n_gain_failed">Gain change failed</string>
     <string name="n_location_unavailable">Location unavailable: %1$s</string>
     <string name="n_visible_failed">Visible camera failed: %1$s</string>

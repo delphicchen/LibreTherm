@@ -1,5 +1,6 @@
 package com.magnity.viewer.usb
 
+import com.magnity.viewer.pipeline.LatestOnly
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.test.Test
@@ -125,17 +126,41 @@ class HikFrmiTest {
         // #107: the range changed although 2031 answered with an error, or 2030 was silent for a while
         assertEquals(Hik4117Source.Companion.Switched(11, 2, 1), switch(2, 11, 3, 3, 2))
         assertEquals(Hik4117Source.Companion.Switched(-1, 2, 1), switch(2, -1, null, null, 2))
-        // refused for good: at once when the code is not taken, else after three tries
+        // refused for good: at once when the code is not taken, else after two or three tries
         assertEquals(Hik4117Source.Companion.Switched(4, 3, 1), switch(1, 4, 3))
-        assertEquals(Hik4117Source.Companion.Switched(11, 3, 3), switch(2, 11, 3))
+        assertEquals(Hik4117Source.Companion.Switched(11, 3, 2), switch(2, 11, 3))
+        assertEquals(Hik4117Source.Companion.Switched(0, 3, 3), switch(2, 0, 3))
         // no answer is not a success
         assertEquals(-1, switch(2, 0, null).now)
+    }
+
+    /** #108: after "protocol exception" the camera is left alone for a while, then asked once more. */
+    @Test
+    fun refusedSwitchIsLeftAlone() {
+        var t = 0L
+        var range = 3
+        val sentAt = ArrayList<Long>(); val askedAt = ArrayList<Long>()
+        val r = Hik4117Source.switchRange(2,
+            { sentAt += t; if (t < 6000) 11 else { range = 2; 1 } }, { askedAt += t; range },
+            quietMs = 5000, clock = { t }, sleep = { t += it })
+        assertEquals(Hik4117Source.Companion.Switched(1, 2, 2), r)
+        assertTrue(sentAt[1] - askedAt.last { it < sentAt[1] } >= 5000, "$sentAt $askedAt")
+    }
+
+    @Test
+    fun onlyTheNewestChoiceWaits() {
+        val q = LatestOnly<String>()
+        assertTrue(q.offer("low")); assertEquals("low", q.take())
+        assertTrue(!q.offer("high") && !q.offer("low") && q.waiting)
+        assertEquals("low", q.take()); assertTrue(q.busy && !q.waiting)
+        assertNull(q.take()); assertTrue(!q.busy)
+        assertTrue(q.offer("high")); q.clear(); assertTrue(!q.busy && !q.waiting)
     }
 
     @Test
     fun rangeLinesAreKept() {
         var log = ""
-        for (i in 1..20) log = Hik4117Source.keepLine(log, "line $i")
-        assertEquals((9..20).map { "line $it" }, log.lines())
+        for (i in 1..24) log = Hik4117Source.keepLine(log, "line $i")
+        assertEquals((5..24).map { "line $it" }, log.lines())
     }
 }

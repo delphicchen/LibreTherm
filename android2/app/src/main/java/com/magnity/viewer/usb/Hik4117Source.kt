@@ -216,12 +216,22 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         // selector 6's codes (HCUSBSDK's developer guide, appendix D)
         private const val ERR_BUSY = 1
         private const val ERR_LIMIT = 4         // a parameter the camera does not take
-        private const val SET_WAIT_MS = 2000L
+        private const val ERR_PROTOCOL = 11     // "protocol exception": 2031 refused, the range stays
+        /** How long 2031's own answer is awaited; a JS-P20 says "busy" for over 2 s although 2030
+         *  already names the new range (#108), so after this 2030 is asked. */
+        private const val SET_WAIT_MS = 500L
         /** How long the range in use is asked for after each 2031, the last time longest. */
-        private val RANGE_LOOK_MS = longArrayOf(1200, 1200, 3000)
-        private const val RANGE_LOOK_EVERY_MS = 150L
+        private val RANGE_LOOK_MS = longArrayOf(2700, 1200, 3000)
+        private const val RANGE_LOOK_EVERY_MS = 300L
+        /** No 2031 this soon after the last one: a JS-P20 refused 5 of 22 switches with
+         *  [ERR_PROTOCOL], three times in a row within 5 s, and took the next one (#108). Both
+         *  times are guesses until a report shows how long it needs. */
+        private const val RANGE_GAP_MS = 4000L
+        private const val RANGE_QUIET_MS = 5000L
+        /** At most this long for "busy" to end before the next 2031. */
+        private const val RANGE_BUSY_MS = 3000L
         private const val KEY_RANGE_LOG = "range_log"
-        private const val RANGE_LOG_LINES = 12
+        private const val RANGE_LOG_LINES = 20
 
         /** [switchRange]'s end: the last answer to 2031, the range the camera then named (−1 =
          *  it could not be read) and how often 2031 was sent. */
@@ -231,10 +241,11 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
          * One range change: [send] 2031 and take the camera's own word ([read], 2030; null = no
          * answer) for the result. Its error code is not enough: on a JS-P20 the range in use
          * changed while the switch was reported as failed (#107). It is sent again only after
-         * the camera has kept the other range all the time it was asked.
+         * the camera has kept the other range all the time it was asked; after [ERR_PROTOCOL]
+         * only once, [quietMs] later, with nothing asked in between.
          */
         internal fun switchRange(code: Int, send: () -> Int, read: () -> Int?,
-                                 lookMs: LongArray = RANGE_LOOK_MS, clock: () -> Long = System::currentTimeMillis,
+                                 lookMs: LongArray = RANGE_LOOK_MS, quietMs: Long = RANGE_QUIET_MS, clock: () -> Long = System::currentTimeMillis,
                                  sleep: (Long) -> Unit = Thread::sleep): Switched {
             var err = -1
             var now = -1
@@ -247,6 +258,10 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
                     if (err == ERR_LIMIT && now != -1) return Switched(err, now, i + 1)
                     if (clock() >= until) break
                     sleep(RANGE_LOOK_EVERY_MS)
+                }
+                if (err == ERR_PROTOCOL) {
+                    if (i > 0) return Switched(err, now, i + 1)
+                    sleep(quietMs)
                 }
             }
             return Switched(err, now, lookMs.size)
@@ -516,8 +531,8 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
 
     /** [say], and kept for the reports of later connections. */
     private fun sayRange(line: String) {
-        say(line)
         val t = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        say("$t $line")
         prefs?.let { p -> p.edit().putString(KEY_RANGE_LOG, keepLine(p.getString(KEY_RANGE_LOG, "") ?: "", "$t $line")).apply() }
     }
 
@@ -652,7 +667,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         epsRestore = null
         if (rangeWritten) {
             if (rangeNow != rangeAtConnect || autoAtConnect != 0)
-                sayRange("measuring range back to $rangeAtConnect: ${if (writeRange(rangeAtConnect, autoAtConnect)) "ok" else "failed"}")
+                sayRange("measuring range back to $rangeAtConnect: ${if (writeRange(rangeAtConnect, autoAtConnect, leaving = true)) "ok" else "failed"}")
             rangeNow = rangeAtConnect
             rangeWritten = false                            // [close] stops once more
         }
@@ -743,6 +758,13 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
 
     override val gainActual: Gain? get() = Gain.entries.firstOrNull { rangeOf(it)?.id == rangeNow }
 
+    /** When the last 2031 ended, [System.currentTimeMillis]; 0 = none yet. */
+    @Volatile private var rangeSentAt = 0L
+
+    override fun gainWaitMs(): Long =
+        if (ranges == null || rangeSentAt == 0L) 0L
+        else (rangeSentAt + RANGE_GAP_MS - System.currentTimeMillis()).coerceIn(0L, RANGE_GAP_MS)
+
     override fun setGain(g: Gain): Boolean {
         val want = rangeOf(g)?.id ?: return false
         return rangeNow == want || writeRange(want)
@@ -773,8 +795,14 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
 
     /** 2031 with only the range changed (and the camera's own switching: off, or back to [auto]);
      *  done when 2030 names the new one ([switchRange]). Each command takes [ep0] by itself, so
-     *  the temperatures go on in between. */
-    private fun writeRange(code: Int, auto: Int = 0): Boolean = runCatching {
+     *  the temperatures go on in between. [leaving] = the camera is being let go: no long waits. */
+    private fun writeRange(code: Int, auto: Int = 0, leaving: Boolean = false): Boolean = runCatching {
+        val since = if (rangeSentAt == 0L) "" else "%.1f s after the last, ".format(java.util.Locale.US, (System.currentTimeMillis() - rangeSentAt) / 1000f)
+        val busyFrom = System.currentTimeMillis()
+        val busyEnd = busyFrom + if (leaving) 0L else RANGE_BUSY_MS
+        var state = lastError()
+        while (state == ERR_BUSY && System.currentTimeMillis() < busyEnd) { Thread.sleep(200); state = lastError() }
+        val busyMs = System.currentTimeMillis() - busyFrom
         val b = simpleGet(3, 1)
         check(b.size > RANGE_AT) { "2030: ${b.size} B" }
         rangeWritten = true
@@ -784,11 +812,16 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
             sayRange("2031 own switching off: err=${setAndWait(withRange(b, from))}")
         val p = withRange(b, code, auto)
         var last: ByteArray? = null
-        val r = switchRange(code, send = { setAndWait(p) },
+        val sent = StringBuilder()
+        val r = switchRange(code, quietMs = if (leaving) 0L else RANGE_QUIET_MS,
+            send = {
+                val at = System.currentTimeMillis() - t0
+                setAndWait(p).also { rangeSentAt = System.currentTimeMillis(); sent.append(" $it@$at") }
+            },
             read = { runCatching { simpleGet(3, 1) }.getOrNull()?.takeIf { it.size > RANGE_AT }
                          ?.let { last = it; it[RANGE_AT].toInt() and 0xff } })
         rangeNow = r.now                                // −1 = unknown: the next choice is sent, whichever it is
-        sayRange("2031 measuring range $from → $code: err=${r.err}, sent ${r.sends}×, " +
+        sayRange("2031 measuring range $from → $code: ${since}before $state ($busyMs ms), err@ms$sent, " +
                  "${System.currentTimeMillis() - t0} ms, " +
                  (last?.takeIf { r.now >= 0 }?.let { "now ${rangeState(it)} · ${hex(it, 80)}" } ?: "2030 does not answer"))
         r.now == code

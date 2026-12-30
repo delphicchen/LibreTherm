@@ -375,31 +375,48 @@ fun ViewerViewModel.chooseGain(m: GainMode) {
 
 /** After a refused switch: the menu's tick back on the gain the camera is in; the saved choice stays. */
 private fun ViewerViewModel.tickActualGain() {
-    if (gainMode != GainMode.AUTO) gainMode = if (gainNow == Gain.LOW) GainMode.LOW else GainMode.HIGH
+    if (gainMode != GainMode.AUTO && !gainQueue.waiting) gainMode = if (gainNow == Gain.LOW) GainMode.LOW else GainMode.HIGH
 }
 
-private fun ViewerViewModel.applyGain(g: Gain) {
-    if (!connected || g == gainNow || !gainBusy.compareAndSet(false, true)) return
+/** To gain [to], after the switch still running and the camera's own pause ([ThermalSource.gainWaitMs]):
+ *  only the newest choice is sent, and none when it is the gain in use again. */
+private fun ViewerViewModel.applyGain(to: Gain) {
+    if (!connected || (to == gainNow && !gainQueue.busy)) return
+    if (!gainQueue.offer(to)) { notice = str(R.string.n_gain_wait, str(gainLabel(to))); return }
     viewModelScope.launch(Dispatchers.IO) {
         try {
-            if (sdk.setGain(g)) {
-                gainNow = g
-                gainSwitchedAt = android.os.SystemClock.elapsedRealtime()
-                // the new gain's frames are a different picture: start clean
-                temporalFilter.requestReset()
-                srHistoryReset = true
-                rangeGlide.snap()
-                reapplyModuleTnr()
-                loadFlatField()               // the ring is calibrated per gain
-                notice = str(R.string.n_gain_set, str(gainLabel(g)), gainSpanText(g))
-            } else {
-                notice = str(R.string.n_gain_failed)
-                sdk.gainActual?.let { gainNow = it }
-                tickActualGain()
+            while (true) {
+                while (connected && sdk.gainWaitMs() > 0) {
+                    val next = gainQueue.peek()?.takeIf { it != gainNow } ?: break
+                    notice = str(R.string.n_gain_wait, str(gainLabel(next)))
+                    kotlinx.coroutines.delay(100)
+                }
+                val g = gainQueue.take() ?: break
+                if (connected && g != gainNow) switchGain(g)
             }
-        } finally {
-            gainBusy.set(false)
+        } catch (t: Throwable) {
+            gainQueue.clear()                 // not after a normal end: a new worker may run already
+            throw t
         }
+    }
+}
+
+private fun ViewerViewModel.switchGain(g: Gain) {
+    notice = str(R.string.n_gain_wait, str(gainLabel(g)))
+    if (sdk.setGain(g)) {
+        gainNow = g
+        gainSwitchedAt = android.os.SystemClock.elapsedRealtime()
+        // the new gain's frames are a different picture: start clean
+        temporalFilter.requestReset()
+        srHistoryReset = true
+        rangeGlide.snap()
+        reapplyModuleTnr()
+        loadFlatField()               // the ring is calibrated per gain
+        notice = str(R.string.n_gain_set, str(gainLabel(g)), gainSpanText(g))
+    } else {
+        notice = str(R.string.n_gain_failed)
+        sdk.gainActual?.let { gainNow = it }
+        tickActualGain()
     }
 }
 
@@ -415,7 +432,7 @@ fun ViewerViewModel.gainSpanText(g: Gain): String =
  */
 internal fun ViewerViewModel.autoGainStep(above: Int, below: Int, n: Int) {
     val now = android.os.SystemClock.elapsedRealtime()
-    if (now - gainSwitchedAt < GAIN_HOLD_MS || gainBusy.get()) { gainCondSince = 0L; return }
+    if (now - gainSwitchedAt < GAIN_HOLD_MS || gainQueue.busy) { gainCondSince = 0L; return }
     val want = when (gainNow) {
         Gain.HIGH -> above >= n * GAIN_UP_SHARE
         Gain.LOW -> below >= n * GAIN_DOWN_SHARE

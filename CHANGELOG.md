@@ -27,6 +27,8 @@ Full notes and the APK for each version are in
 - test5: **Thermal Master X3**: high quality eases off sooner when the phone cannot keep up, and the NPU is preferred when it is about as fast as the GPU (#104).
 - test6: **Hikvision `2BDF:0102`** (JS-P20): switching between high and low gain was reported as failed although the range shown had changed. The app now
   asks the camera for a few seconds which range it is in, and the report keeps the switches of earlier connections (#107). Untested on a camera.
+- test7: **Hikvision `2BDF:0102`** (JS-P20): switches tapped in quick succession are spaced out, and only the last choice is sent; a refused one is tried
+  again after a pause. Copy report has the time of each switch (#108).
 
 ## 2.27 (test build) — 2026-12-29
 - **Thermal SR: out-of-focus edges** (Full and Full (light)): something close to the lens, such as a hand, could get a flat

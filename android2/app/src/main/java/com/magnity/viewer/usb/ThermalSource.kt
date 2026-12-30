@@ -84,6 +84,9 @@ interface ThermalSource {
      *  camera took it. Frames right after a switch may still be the old gain's. */
     fun setGain(g: Gain): Boolean = false
 
+    /** How long the camera still needs after its last gain switch before it takes another, ms. */
+    fun gainWaitMs(): Long = 0L
+
     /** The gain the camera says it is in, null when it does not say. */
     val gainActual: Gain? get() = null
 
