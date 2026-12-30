@@ -23,8 +23,10 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   (S1, S2 … up to 8), a click on it again removes it; *Box* — a
   drag draws a box (up to 8, mean / max / min each; a click on one removes it); *Profile line*
   — a drag draws the line A → B and opens its chart; pointing at the chart marks the place on
-  the line. **Charts** shows the frame's histogram and the profile under the picture. **Values
-  on the picture** lists max, min, centre, spots and boxes there, in snapshots too.
+  the line. **Charts** shows the frame's histogram and the profile under the picture. **Values table**
+  lists max, min, centre, spots and boxes: in the window a small table you can drag, in
+  snapshots, reports and videos a strip under the picture that also has each box's and the
+  line's mean, max and min. **Text size** is for the labels and the values.
 - **Save report…** (or **Ctrl+P**) writes one HTML file, and the picture as PNG beside it: the
   picture with its marks, what and where each spot, box and the line read, how they compare,
   and their trends over the recording (or since the camera was opened) with linear trend

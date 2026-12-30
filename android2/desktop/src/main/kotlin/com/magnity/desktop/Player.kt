@@ -61,12 +61,15 @@ class Player(private val scope: CoroutineScope) {
     var line by mutableStateOf<Line?>(null)
     /** The point of [line] under the pointer in its chart, 0 (A) … 1 (B). */
     var lineAt by mutableStateOf<Float?>(null)
-    /** The values box on the picture, also saved with it. */
+    /** The values box on the picture; saved pictures have them in a strip below. */
     var values by mutableStateOf(Settings.values)
+    /** Where it is, 0..1 of the room it has; the size of its text and the labels' ([TEXT_SIZES]). */
+    var valuesAt by mutableStateOf(Settings.valuesAt)
+    var textSize by mutableIntStateOf(Settings.textSize)
     /** Which of the maximum, minimum and centre are marked on it (MARK_MAX …). */
     var marks by mutableIntStateOf(Settings.marks); private set
     fun toggleMark(bit: Int) { marks = marks xor bit; Settings.marks = marks }
-    private fun overlay() = Overlay(spots.toList(), rois.toList(), line, values, marks)
+    private fun overlay() = Overlay(spots.toList(), rois.toList(), line, values, marks, TEXT_SIZES[textSize])
     /** The histogram / profile charts under the picture. */
     var charts by mutableStateOf(Settings.charts)
     /** The side panel: shown, the

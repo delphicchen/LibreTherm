@@ -58,7 +58,7 @@ object Snapshot {
         val rn = Renderer(); val t0 = System.nanoTime()
         val r = MgtFile(src).use { rn.render(it, 0, l) }
         val sr = rn.srUsed; rn.close()
-        val n = Export.video(to, src, l, Overlay(emptyList(), emptyList(), null, Settings.values, Settings.marks), sr, {}, { false })
+        val n = Export.video(to, src, l, Overlay(emptyList(), emptyList(), null, Settings.values, Settings.marks, TEXT_SIZES[Settings.textSize]), sr, {}, { false })
         println("$n pictures of ${r.pw}×${r.ph}, ${r.srNote.ifEmpty { "no SR" }}, %.1f s, ${to.length()} B".format((System.nanoTime() - t0) / 1e9))
     }
 

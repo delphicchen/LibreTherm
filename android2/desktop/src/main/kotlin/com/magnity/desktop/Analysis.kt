@@ -68,18 +68,28 @@ object Analysis {
         return Fit(k, my - k * mx, if (yy <= 1e-12) 0.0 else (xy * xy / (xx * yy)).coerceIn(0.0, 1.0))
     }
 
-    /** A line of the values box on the picture: [name], [text], the mark's colour. */
-    class Value(val name: String, val text: String, val rgb: Int)
+    /** One readout beside or under the picture: [name], [text], the mark's colour; [more]: a second line. */
+    class Value(val name: String, val text: String, val rgb: Int, val more: String = "")
 
-    /** What the values box says of frame [r] with the marks [o]. */
-    fun values(r: Rendered, o: Overlay): List<Value> = buildList {
+    /** What the values box says of frame [r] with the marks [o]: [points] and each box's mean. */
+    fun values(r: Rendered, o: Overlay): List<Value> = points(r, o) + o.rois.mapIndexed { i, b ->
+        Value("R${i + 1} ${S.mean}", TempUnit.fmt(stats(r.raw, r.w, r.h, b).mean, 1, space = true), ROI_COLOURS[i % ROI_COLOURS.size])
+    }
+
+    /** The boxes and the profile line: mean, and maximum and minimum as the second line. */
+    fun areas(r: Rendered, o: Overlay): List<Value> = buildList {
+        fun put(name: String, mean: Float, max: Float, min: Float, rgb: Int) =
+            add(Value(name, "${S.mean} ${TempUnit.fmt(mean, 1, space = true)}", rgb, "↑${TempUnit.num(max)} ↓${TempUnit.num(min)}"))
+        o.rois.forEachIndexed { i, b -> val s = stats(r.raw, r.w, r.h, b); put("R${i + 1}", s.mean, s.max, s.min, ROI_COLOURS[i % ROI_COLOURS.size]) }
+        o.line?.let { l -> val v = profile(r.raw, r.w, r.h, l); put("A→B", v.average().toFloat(), v.max(), v.min(), 0xFFFFFF) }
+    }
+
+    /** The whole picture's maximum and minimum, its centre and the spots. */
+    fun points(r: Rendered, o: Overlay): List<Value> = buildList {
         add(Value(S.max, TempUnit.fmt(r.max, 1, space = true), 0xFF5040))
         add(Value(S.min, TempUnit.fmt(r.min, 1, space = true), 0x40A0FF))
         add(Value(S.center, TempUnit.fmt(r.center(), 1, space = true), 0xFFFFFF))
         o.spots.forEachIndexed { i, (x, y) -> r.at(x, y)?.let { add(Value("S${i + 1}", TempUnit.fmt(it, 1, space = true), SPOT_COLOUR)) } }
-        o.rois.forEachIndexed { i, b ->
-            add(Value("R${i + 1} ${S.mean}", TempUnit.fmt(stats(r.raw, r.w, r.h, b).mean, 1, space = true), ROI_COLOURS[i % ROI_COLOURS.size]))
-        }
     }
 
     /** Temperatures along [l], every half pixel, bilinear between pixel centres. */

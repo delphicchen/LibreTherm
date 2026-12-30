@@ -155,6 +155,14 @@ object Settings {
         set(v) = p.putBoolean("window_max", v)
 
     /** The values box on the picture. */
+    /** Which of [TEXT_SIZES] the labels and values have. */
+    var textSize: Int
+        get() = p.getInt("text_size", 1).coerceIn(TEXT_SIZES.indices)
+        set(v) = p.putInt("text_size", v)
+    /** Where the values box is in the window's picture, 0..1 of the room it has across and down. */
+    var valuesAt: Pair<Float, Float>
+        get() = p.getFloat("values_x", 0f).coerceIn(0f, 1f) to p.getFloat("values_y", 1f).coerceIn(0f, 1f)
+        set(v) { p.putFloat("values_x", v.first); p.putFloat("values_y", v.second) }
     var values: Boolean
         get() = p.getBoolean("values", false)
         set(v) = p.putBoolean("values", v)

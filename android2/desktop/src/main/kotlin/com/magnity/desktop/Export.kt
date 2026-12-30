@@ -14,8 +14,10 @@ import java.util.Date
 import javax.imageio.ImageIO
 
 /** What the window shows on top of the picture, for a snapshot; [marks]: which of the maximum,
- *  minimum and centre are marked. */
-class Overlay(val spots: List<Pair<Int, Int>>, val rois: List<Roi>, val line: Line?, val values: Boolean = false, val marks: Int = MARKS)
+ *  minimum and centre are marked; [values]: all readouts in a strip under the picture; [text]:
+ *  the size of the labels and values, 1 = normal. */
+class Overlay(val spots: List<Pair<Int, Int>>, val rois: List<Roi>, val line: Line?, val values: Boolean = false, val marks: Int = MARKS,
+              val text: Float = 1f)
 
 internal const val MARK_MAX = 1
 internal const val MARK_MIN = 2
@@ -24,13 +26,25 @@ internal const val MARKS = 7
 
 /** Snapshots (PNG + a one-frame .mgt) and CSV files. */
 object Export {
-    private const val BAR = 74          // the colour bar's column right of the picture, px
+    private const val BAR = 86          // the colour bar's column right of the picture, px
+
+    /** The labels' and values' text on a picture [ph] px high. */
+    private fun textSize(ph: Int, o: Overlay) = maxOf(9, (maxOf(12, ph / 36) * o.text).toInt())
+
+    /** The strip a video keeps under its pictures, 0 = none; [live]: with room for more marks. */
+    internal fun videoStrip(r: Rendered, o: Overlay, scale: Int, live: Boolean): Int {
+        val w = r.pw * scale + BAR; val size = textSize(r.ph * scale, o)
+        return if (!o.values) 0 else if (live) Strip.liveHeight(r, o, w, size) else Strip.height(r, o, w, size)
+    }
 
     /** The picture as shown: markers, spot, boxes, profile line and the colour bar; each of its
-     *  pixels [scale] × [scale]. */
-    fun picture(r: Rendered, look: Look, o: Overlay, scale: Int = 1): BufferedImage {
+     *  pixels [scale] × [scale]. With [Overlay.values] the readouts under it, as high as they
+     *  need or [stripH]. */
+    fun picture(r: Rendered, look: Look, o: Overlay, scale: Int = 1, stripH: Int? = null): BufferedImage {
         val pw = r.pw * scale; val ph = r.ph * scale
-        val img = BufferedImage(pw + BAR, ph, BufferedImage.TYPE_INT_RGB)
+        val size = textSize(ph, o)
+        val strip = stripH ?: if (o.values) Strip.height(r, o, pw + BAR, size) else 0
+        val img = BufferedImage(pw + BAR, ph + strip, BufferedImage.TYPE_INT_RGB)
         val d = (img.raster.dataBuffer as java.awt.image.DataBufferInt).data
         for (y in 0 until ph) {
             val to = y * img.width
@@ -41,7 +55,7 @@ object Export {
         val g = img.createGraphics()
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
-        g.font = Font(Font.MONOSPACED, Font.BOLD, maxOf(12, ph / 36))
+        g.font = Font(Font.MONOSPACED, Font.BOLD, size)
         val sx = pw.toFloat() / r.w; val sy = ph.toFloat() / r.h
         fun px(x: Float) = (x * sx).toInt()
         fun py(y: Float) = (y * sy).toInt()
@@ -71,18 +85,7 @@ object Export {
             g.drawLine(px(l.ax), py(l.ay), px(l.bx), py(l.by))
             label(g, px(l.ax), py(l.ay), "A", pw); label(g, px(l.bx), py(l.by), "B", pw)
         }
-        if (o.values) {
-            // bottom left, as in the window
-            val rows = Analysis.values(r, o); val m = g.fontMetrics; val pad = 6
-            val kw = rows.maxOf { m.stringWidth(it.name) }; val vw = rows.maxOf { m.stringWidth(it.text) }
-            val bh = rows.size * m.height + 2 * pad; val bw = kw + vw + 14 + 2 * pad; val y0 = ph - bh - 8
-            g.color = Color(0, 0, 0, 170); g.fillRect(8, y0, bw, bh)
-            rows.forEachIndexed { i, v ->
-                val y = y0 + pad + m.ascent + i * m.height
-                g.color = Color(v.rgb); g.drawString(v.name, 8 + pad, y)
-                g.color = Color.WHITE; g.drawString(v.text, 8 + pad + kw + 14 + vw - m.stringWidth(v.text), y)
-            }
-        }
+        if (o.values && strip > 0) Strip.draw(g, r, o, ph, img.width, strip, size)
         // the colour bar
         val lut = Palettes.lut(look.palette, r.gamma)
         val bx = pw + 10; val top = 6; val bh = ph - 12

@@ -149,6 +149,13 @@ private fun MeasureCard(p: Player) {
         }
     }
     SettingsSwitch(S.valuesBox, p.values, { p.values = it; Settings.values = it }, info = S.valuesHint)
+    SettingsItem(S.textSize, info = S.textSizeHint) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            S.textSizes.forEachIndexed { i, name ->
+                SettingsButton(name, Modifier.weight(1f), strong = p.textSize == i) { p.textSize = i; Settings.textSize = i }
+            }
+        }
+    }
     SettingsSwitch(S.charts, p.charts, { p.charts = it })
     Emissivity(p)
     SettingsItem(S.report, info = S.reportHint) {
