@@ -52,6 +52,14 @@ class PictureTest {
         }
     }
 
+    @Test fun wordsWhereTheFontHasNoArrows() {
+        val o = Overlay(emptyList(), listOf(Roi(2, 2, 9, 9)), Line(2f, 20f, 30f, 25f), true)
+        assertTrue(Strip.areas(shown(1), o, true).all { "↑" in it.more && "↓" in it.more })
+        val words = Strip.areas(shown(1), o, false)
+        assertEquals(2, words.size); assertTrue(words.none { v -> "↑↓→".any { it in v.name + v.text + v.more } })
+        assertTrue(words.all { S.max in it.more && S.min in it.more })
+    }
+
     /** A video keeps its size when marks are added: the strip's text shrinks instead. */
     @Test fun aVideosStripKeepsItsHeight() {
         val r = shown(16)

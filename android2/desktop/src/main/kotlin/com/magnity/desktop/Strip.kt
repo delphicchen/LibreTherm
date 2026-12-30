@@ -23,6 +23,15 @@ internal object Strip {
     private fun font(size: Int) = Font(Font.MONOSPACED, Font.BOLD, size)
     private fun metrics(size: Int): FontMetrics = scratch.getFontMetrics(font(size))
 
+    /** Whether this computer's font has them (Java shows a box otherwise). */
+    private val arrows by lazy { font(12).canDisplayUpTo("↑↓→") < 0 }
+
+    /** [Analysis.areas], in words where there are no [arrows]. */
+    internal fun areas(r: Rendered, o: Overlay, arrows: Boolean): List<Analysis.Value> = Analysis.areas(r, o).map {
+        if (arrows) it
+        else Analysis.Value(it.name.replace("→", "-"), it.text, it.rgb, it.more.replace("↑", S.max + " ").replace("↓", S.min + " "))
+    }
+
     private fun rows(n: Int, cols: Int) = (n + cols - 1) / cols
     /** Of [points] rows and [areas] rows, two text lines each. */
     private fun height(m: FontMetrics, points: Int, areas: Int): Int {
@@ -42,7 +51,7 @@ internal object Strip {
 
     /** The height the values of [r] need under a picture [width] wide, in text of [size]. */
     fun height(r: Rendered, o: Overlay, width: Int, size: Int): Int =
-        Layout(metrics(size), width, Analysis.points(r, o), Analysis.areas(r, o)).height
+        Layout(metrics(size), width, Analysis.points(r, o), areas(r, o, arrows)).height
 
     /** The same for a camera being recorded, where marks may still be added: with room for a few. */
     fun liveHeight(r: Rendered, o: Overlay, width: Int, size: Int): Int =
@@ -50,7 +59,7 @@ internal object Strip {
 
     /** The values from [top] down, in text of [size], smaller where they need more than [room]. */
     fun draw(g: Graphics2D, r: Rendered, o: Overlay, top: Int, width: Int, room: Int, size: Int) {
-        val points = Analysis.points(r, o); val areas = Analysis.areas(r, o)
+        val points = Analysis.points(r, o); val areas = areas(r, o, arrows)
         var s = size
         var l = Layout(metrics(s), width, points, areas)
         while (l.height > room && s > SMALLEST) { s--; l = Layout(metrics(s), width, points, areas) }
