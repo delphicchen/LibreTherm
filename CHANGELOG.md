@@ -25,6 +25,8 @@ Full notes and the APK for each version are in
   from an X3. The dark band beside hot edges is narrower and Lite shows fewer steps on slanted lines; the picture is slightly softer (#104).
 - test5: **Thermal Master X3**: temperature calibration in Settings: give it one or two surfaces of known temperature and the estimate follows them (#104).
 - test5: **Thermal Master X3**: high quality eases off sooner when the phone cannot keep up, and the NPU is preferred when it is about as fast as the GPU (#104).
+- test6: **Hikvision `2BDF:0102`** (JS-P20): switching between high and low gain was reported as failed although the range shown had changed. The app now
+  asks the camera for a few seconds which range it is in, and the report keeps the switches of earlier connections (#107). Untested on a camera.
 
 ## 2.27 (test build) — 2026-12-29
 - **Thermal SR: out-of-focus edges** (Full and Full (light)): something close to the lens, such as a hand, could get a flat

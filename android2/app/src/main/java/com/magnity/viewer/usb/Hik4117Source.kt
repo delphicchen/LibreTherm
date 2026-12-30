@@ -215,9 +215,46 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
 
         // selector 6's codes (HCUSBSDK's developer guide, appendix D)
         private const val ERR_BUSY = 1
-        private const val ERR_PROTOCOL = 0x0b
+        private const val ERR_LIMIT = 4         // a parameter the camera does not take
         private const val SET_WAIT_MS = 2000L
-        private val RANGE_RETRY_MS = longArrayOf(200, 600)
+        /** How long the range in use is asked for after each 2031, the last time longest. */
+        private val RANGE_LOOK_MS = longArrayOf(1200, 1200, 3000)
+        private const val RANGE_LOOK_EVERY_MS = 150L
+        private const val KEY_RANGE_LOG = "range_log"
+        private const val RANGE_LOG_LINES = 12
+
+        /** [switchRange]'s end: the last answer to 2031, the range the camera then named (−1 =
+         *  it could not be read) and how often 2031 was sent. */
+        internal data class Switched(val err: Int, val now: Int, val sends: Int)
+
+        /**
+         * One range change: [send] 2031 and take the camera's own word ([read], 2030; null = no
+         * answer) for the result. Its error code is not enough: on a JS-P20 the range in use
+         * changed while the switch was reported as failed (#107). It is sent again only after
+         * the camera has kept the other range all the time it was asked.
+         */
+        internal fun switchRange(code: Int, send: () -> Int, read: () -> Int?,
+                                 lookMs: LongArray = RANGE_LOOK_MS, clock: () -> Long = System::currentTimeMillis,
+                                 sleep: (Long) -> Unit = Thread::sleep): Switched {
+            var err = -1
+            var now = -1
+            for ((i, ms) in lookMs.withIndex()) {
+                err = send()
+                val until = clock() + ms
+                while (true) {
+                    now = read() ?: -1
+                    if (now == code) return Switched(err, now, i + 1)
+                    if (err == ERR_LIMIT && now != -1) return Switched(err, now, i + 1)
+                    if (clock() >= until) break
+                    sleep(RANGE_LOOK_EVERY_MS)
+                }
+            }
+            return Switched(err, now, lookMs.size)
+        }
+
+        /** The kept range lines with [line] added, the oldest dropped. */
+        internal fun keepLine(log: String, line: String): String =
+            (log.lines().filter { it.isNotEmpty() } + line.replace('\n', ' ')).takeLast(RANGE_LOG_LINES).joinToString("\n")
 
         /** One measuring range the camera lists: the code 2031 takes, and its °C. */
         internal data class TempRange(val id: Int, val lowC: Int, val highC: Int)
@@ -469,7 +506,20 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
     private var speed = "?"
 
     /** What [open] / [start] / [runStreamTest] found, for the drawer and Copy report. */
-    override fun report(): String = synchronized(report) { report.toString() }
+    override fun report(): String = synchronized(report) { report.toString() } +
+        (if (earlierRanges.isEmpty()) "" else "range switches before this connection:\n" +
+            earlierRanges.lines().joinToString("") { "  $it\n" })
+
+    /** The range lines of earlier connections: the report starts anew with each one, and a switch
+     *  that failed is usually copied after plugging in again (#107). */
+    @Volatile private var earlierRanges = ""
+
+    /** [say], and kept for the reports of later connections. */
+    private fun sayRange(line: String) {
+        say(line)
+        val t = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        prefs?.let { p -> p.edit().putString(KEY_RANGE_LOG, keepLine(p.getString(KEY_RANGE_LOG, "") ?: "", "$t $line")).apply() }
+    }
 
     private fun say(line: String) {
         Log.i(TAG, line)
@@ -486,6 +536,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
     /** [open] past the system services: take over [c] and find the UVC interfaces. */
     internal fun attach(c: UsbDeviceConnection) {
         synchronized(report) { report.setLength(0) }
+        earlierRanges = if (readOnly) prefs?.getString(KEY_RANGE_LOG, "") ?: "" else ""
         formats.clear(); xuUnits.clear(); vcIf = null; vsIf = null; epIn = null
         payloads = 0; bytesIn = 0; badHeaders = 0; fullReads = 0; bulkErrors = 0
         videoFrames = 0; lastFrameLen = 0; lastFrameKind = "—"; videoFps = 0f; lastVideoNs = 0L
@@ -600,7 +651,8 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         }
         epsRestore = null
         if (rangeWritten) {
-            say("measuring range back to $rangeAtConnect: ${if (writeRange(rangeAtConnect, autoAtConnect)) "ok" else "failed"}")
+            if (rangeNow != rangeAtConnect || autoAtConnect != 0)
+                sayRange("measuring range back to $rangeAtConnect: ${if (writeRange(rangeAtConnect, autoAtConnect)) "ok" else "failed"}")
             rangeNow = rangeAtConnect
             rangeWritten = false                            // [close] stops once more
         }
@@ -719,33 +771,28 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         return err
     }
 
-    /** 2031 with only the range changed (and the camera's own switching: off, or back to [auto]),
-     *  then read back. Refused while that was on: off first, then the range. */
+    /** 2031 with only the range changed (and the camera's own switching: off, or back to [auto]);
+     *  done when 2030 names the new one ([switchRange]). Each command takes [ep0] by itself, so
+     *  the temperatures go on in between. */
     private fun writeRange(code: Int, auto: Int = 0): Boolean = runCatching {
-        ep0.withLock {
-            val b = simpleGet(3, 1)
-            check(b.size > RANGE_AT) { "2030: ${b.size} B" }
-            rangeWritten = true
-            var err = setAndWait(withRange(b, code, auto))
-            if (err != 0 && auto == 0 && b.size > AUTO_RANGE_AT && b[AUTO_RANGE_AT].toInt() != 0) {
-                val off = setAndWait(withRange(b, b[RANGE_AT].toInt() and 0xff))
-                val b2 = simpleGet(3, 1)
-                say("2031 range $code: err=$err · own switching off first: err=$off, ${rangeState(b2)}")
-                err = setAndWait(withRange(b2, code))
-            }
-            for (wait in RANGE_RETRY_MS) {                  // 11 = the camera stumbled over the request itself (#106)
-                if (err != ERR_PROTOCOL && err != -1) break
-                say("2031 range $code: err=$err, again in $wait ms")
-                Thread.sleep(wait)
-                err = setAndWait(withRange(b, code, auto))
-            }
-            rangeNow = code                                 // unless the camera says otherwise
-            val now = simpleGet(3, 1)
-            rangeNow = now[RANGE_AT].toInt() and 0xff
-            say("2031 measuring range $code: err=$err, now ${rangeState(now)} · ${hex(now, 80)}")
-            err == 0 && rangeNow == code
-        }
-    }.getOrElse { say("2031 measuring range $code: ${it.message}"); false }
+        val b = simpleGet(3, 1)
+        check(b.size > RANGE_AT) { "2030: ${b.size} B" }
+        rangeWritten = true
+        val t0 = System.currentTimeMillis()
+        val from = b[RANGE_AT].toInt() and 0xff
+        if (auto == 0 && b.size > AUTO_RANGE_AT && b[AUTO_RANGE_AT].toInt() != 0)
+            sayRange("2031 own switching off: err=${setAndWait(withRange(b, from))}")
+        val p = withRange(b, code, auto)
+        var last: ByteArray? = null
+        val r = switchRange(code, send = { setAndWait(p) },
+            read = { runCatching { simpleGet(3, 1) }.getOrNull()?.takeIf { it.size > RANGE_AT }
+                         ?.let { last = it; it[RANGE_AT].toInt() and 0xff } })
+        rangeNow = r.now                                // −1 = unknown: the next choice is sent, whichever it is
+        sayRange("2031 measuring range $from → $code: err=${r.err}, sent ${r.sends}×, " +
+                 "${System.currentTimeMillis() - t0} ms, " +
+                 (last?.takeIf { r.now >= 0 }?.let { "now ${rangeState(it)} · ${hex(it, 80)}" } ?: "2030 does not answer"))
+        r.now == code
+    }.getOrElse { sayRange("2031 measuring range $code: ${it.message}"); false }
 
     /**
      * 2025 manual correct (group 2 sub 4), the shutter FFC. The SDK sends it without a

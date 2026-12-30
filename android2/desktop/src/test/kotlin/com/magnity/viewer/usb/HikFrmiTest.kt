@@ -111,4 +111,31 @@ class HikFrmiTest {
         val ok = frame(pw, ph, 0, 1, 0, FloatArray(pw * ph) { 20f })
         assertNull(Hik4117Source.frmiTemps(ok, ok.size - 10, 7))                         // cut short
     }
+
+    /** A camera whose 2030 answers [reads] in turn (the last one for good), with 2031 answering [err]. */
+    private fun switch(code: Int, err: Int, vararg reads: Int?): Hik4117Source.Companion.Switched {
+        var n = 0
+        var t = 0L
+        return Hik4117Source.switchRange(code, { err }, { reads[minOf(n++, reads.size - 1)] }, clock = { t }, sleep = { t += it })
+    }
+
+    @Test
+    fun rangeSwitchTakesTheCamerasWord() {
+        assertEquals(Hik4117Source.Companion.Switched(0, 2, 1), switch(2, 0, 2))
+        // #107: the range changed although 2031 answered with an error, or 2030 was silent for a while
+        assertEquals(Hik4117Source.Companion.Switched(11, 2, 1), switch(2, 11, 3, 3, 2))
+        assertEquals(Hik4117Source.Companion.Switched(-1, 2, 1), switch(2, -1, null, null, 2))
+        // refused for good: at once when the code is not taken, else after three tries
+        assertEquals(Hik4117Source.Companion.Switched(4, 3, 1), switch(1, 4, 3))
+        assertEquals(Hik4117Source.Companion.Switched(11, 3, 3), switch(2, 11, 3))
+        // no answer is not a success
+        assertEquals(-1, switch(2, 0, null).now)
+    }
+
+    @Test
+    fun rangeLinesAreKept() {
+        var log = ""
+        for (i in 1..20) log = Hik4117Source.keepLine(log, "line $i")
+        assertEquals((9..20).map { "line $it" }, log.lines())
+    }
 }
