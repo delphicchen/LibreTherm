@@ -31,6 +31,7 @@
     <string name="sr_tier_lite">輕量</string>
     <string name="sr_tier_micro">微型</string>
     <string name="sr_tier_hint">越輕的模型越省電，細節略少。</string>
+    <string name="sr_size_hd">%1$s（高畫質 %2$s）</string>
     <string name="readout_rate">溫度數值更新頻率</string>
     <string name="readout_rate_hint">0.1 – 10 Hz。拍照與錄影不受影響。</string>
     <string name="auto_focus">自動對焦</string>
