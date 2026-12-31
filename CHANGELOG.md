@@ -32,6 +32,8 @@ Full notes and the APK for each version are in
 - test8: **Thermal SR: Medium, Lite and Micro** are new models of the same kind as Full, one of each for every camera (the X3 keeps its own Medium and
   Lite). In our simulated tests all three are closer to the original than before, most of all out of focus. In scenes with
   very small temperature differences, flat surfaces can look slightly grainier. Not yet timed on a phone.
+- test9: **Hikvision `2BDF:0102`** (JS-P20): switches between high and low gain are now at least 12 s apart (4 s was too short), and a refused one is
+  tried again after 6 s (#109).
 
 ## 2.27 (test build) — 2026-12-29
 - **Thermal SR: out-of-focus edges** (Full and Full (light)): something close to the lens, such as a hand, could get a flat

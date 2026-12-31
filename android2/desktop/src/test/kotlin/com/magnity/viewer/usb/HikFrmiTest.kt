@@ -147,6 +147,21 @@ class HikFrmiTest {
         assertTrue(sentAt[1] - askedAt.last { it < sentAt[1] } >= 5000, "$sentAt $askedAt")
     }
 
+    /** #109: "busy" at first and refused when sent again: that one is left alone and retried too. */
+    @Test
+    fun refusedAtTheSecondSendIsRetried() {
+        var t = 0L
+        var range = 2
+        val sentAt = ArrayList<Long>(); val askedAt = ArrayList<Long>()
+        val r = Hik4117Source.switchRange(3,
+            { sentAt += t; when (sentAt.size) { 1 -> 1; 2 -> 11; else -> { range = 3; 1 } } }, { askedAt += t; range },
+            quietMs = 6000, clock = { t }, sleep = { t += it })
+        assertEquals(Hik4117Source.Companion.Switched(1, 3, 3), r)
+        assertTrue(sentAt[2] - askedAt.last { it < sentAt[2] } >= 6000, "$sentAt $askedAt")
+        // #109: refused up to 7.8 s after the one before, never from 11 s on
+        assertTrue(Hik4117Source.RANGE_GAP_MS >= 11_000)
+    }
+
     @Test
     fun onlyTheNewestChoiceWaits() {
         val q = LatestOnly<String>()

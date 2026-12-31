@@ -223,11 +223,12 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         /** How long the range in use is asked for after each 2031, the last time longest. */
         private val RANGE_LOOK_MS = longArrayOf(2700, 1200, 3000)
         private const val RANGE_LOOK_EVERY_MS = 300L
-        /** No 2031 this soon after the last one: a JS-P20 refused 5 of 22 switches with
-         *  [ERR_PROTOCOL], three times in a row within 5 s, and took the next one (#108). Both
-         *  times are guesses until a report shows how long it needs. */
-        private const val RANGE_GAP_MS = 4000L
-        private const val RANGE_QUIET_MS = 5000L
+        /** No 2031 this soon after the last one: of 33 switches on a JS-P20 the 5 it refused with
+         *  [ERR_PROTOCOL] came 4.1…7.8 s after the one before, and all with 11 s or more between
+         *  them worked (#109). */
+        internal const val RANGE_GAP_MS = 12_000L
+        /** After a refusal it took the next one 5.7 s later at the soonest (#109). */
+        private const val RANGE_QUIET_MS = 6000L
         /** At most this long for "busy" to end before the next 2031. */
         private const val RANGE_BUSY_MS = 3000L
         private const val KEY_RANGE_LOG = "range_log"
@@ -241,14 +242,16 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
          * One range change: [send] 2031 and take the camera's own word ([read], 2030; null = no
          * answer) for the result. Its error code is not enough: on a JS-P20 the range in use
          * changed while the switch was reported as failed (#107). It is sent again only after
-         * the camera has kept the other range all the time it was asked; after [ERR_PROTOCOL]
-         * only once, [quietMs] later, with nothing asked in between.
+         * the camera has kept the other range all the time it was asked; after [ERR_PROTOCOL],
+         * whichever send that answered (#109: the second), only once, [quietMs] later, with
+         * nothing asked in between.
          */
         internal fun switchRange(code: Int, send: () -> Int, read: () -> Int?,
                                  lookMs: LongArray = RANGE_LOOK_MS, quietMs: Long = RANGE_QUIET_MS, clock: () -> Long = System::currentTimeMillis,
                                  sleep: (Long) -> Unit = Thread::sleep): Switched {
             var err = -1
             var now = -1
+            var refused = false
             for ((i, ms) in lookMs.withIndex()) {
                 err = send()
                 val until = clock() + ms
@@ -260,7 +263,8 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
                     sleep(RANGE_LOOK_EVERY_MS)
                 }
                 if (err == ERR_PROTOCOL) {
-                    if (i > 0) return Switched(err, now, i + 1)
+                    if (refused || i == lookMs.lastIndex) return Switched(err, now, i + 1)
+                    refused = true
                     sleep(quietMs)
                 }
             }
