@@ -1,4 +1,4 @@
-The bundled **medium** thermal SR model, **v9** since 2.28-test8 (`sr_train/PLAN_V9.md`, "v9g").
+The bundled **medium** thermal SR model, **v9** since 2.28 (`sr_train/PLAN_V9.md`, "v9g").
 
     thermal_160x120_fp16   48/10, for every camera but the X3; the graph has no fixed input shape
 

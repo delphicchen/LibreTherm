@@ -272,6 +272,7 @@
     <string name="gain_auto_hint">超 %1$s 切低增益；低于 %2$s 切回（5 秒）</string>
     <string name="n_gain_set">%1$s：%2$s</string>
     <string name="n_gain_wait">正在切换到%1$s…</string>
+    <string name="n_gain_countdown">相机准备中，%2$d 秒后切换到%1$s</string>
     <string name="n_gain_failed">增益切换失败</string>
     <string name="n_location_unavailable">无法获取位置：%1$s</string>
     <string name="n_visible_failed">可见光相机失败：%1$s</string>

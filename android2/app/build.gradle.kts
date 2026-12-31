@@ -18,8 +18,8 @@ android {
         applicationId = "io.github.delphicchen.openthermal"
         minSdk = 29
         targetSdk = 35
-        versionCode = 148
-        versionName = "2.28-test9"
+        versionCode = 149
+        versionName = "2.28"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             cmake { arguments += listOf("-DANDROID_STL=c++_shared") }

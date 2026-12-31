@@ -382,13 +382,13 @@ private fun ViewerViewModel.tickActualGain() {
  *  only the newest choice is sent, and none when it is the gain in use again. */
 private fun ViewerViewModel.applyGain(to: Gain) {
     if (!connected || (to == gainNow && !gainQueue.busy)) return
-    if (!gainQueue.offer(to)) { notice = str(R.string.n_gain_wait, str(gainLabel(to))); return }
+    if (!gainQueue.offer(to)) { gainWaitNotice(to); return }
     viewModelScope.launch(Dispatchers.IO) {
         try {
             while (true) {
                 while (connected && sdk.gainWaitMs() > 0) {
                     val next = gainQueue.peek()?.takeIf { it != gainNow } ?: break
-                    notice = str(R.string.n_gain_wait, str(gainLabel(next)))
+                    gainWaitNotice(next)
                     kotlinx.coroutines.delay(100)
                 }
                 val g = gainQueue.take() ?: break
@@ -399,6 +399,13 @@ private fun ViewerViewModel.applyGain(to: Gain) {
             throw t
         }
     }
+}
+
+/** "Switching to…", or the seconds left while the camera needs its pause: 12 s without a number
+ *  looked stuck (issue #110). */
+private fun ViewerViewModel.gainWaitNotice(to: Gain) {
+    val s = ((sdk.gainWaitMs() + 999) / 1000).toInt()
+    notice = if (s > 0) str(R.string.n_gain_countdown, str(gainLabel(to)), s) else str(R.string.n_gain_wait, str(gainLabel(to)))
 }
 
 private fun ViewerViewModel.switchGain(g: Gain) {

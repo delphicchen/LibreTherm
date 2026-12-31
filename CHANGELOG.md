@@ -5,35 +5,17 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
-## 2.28 (test build) — 2026-12-29
-- **Thermal Master X3** (testing): the picture is drawn in the palette you choose and goes through Thermal SR. Still no temperatures (#99, #104).
+## 2.28 — 2026-12-31
+- **Thermal SR: Medium, Lite and Micro** are new models of the same kind as Full (v9), for every camera. In our simulated tests all three are
+  closer to the original than before, most of all out of focus. In scenes with very small temperature differences, flat surfaces
+  can look slightly grainier. Not yet timed on a phone.
 - **Thermal SR: edges** (Full and Full (light)): trained further with lens blur like that of the real camera. The flat band along
-  edges is weaker again than in 2.27, but not gone. Very fine detail is slightly softer. Same speed.
+  the edges of close, out-of-focus things is weaker than in 2.26, but not gone. Very fine detail is slightly softer. Same speed.
+- **Thermal Master X3** (testing): live picture with your palette, Thermal SR and frame interpolation ×2. The coldest and hottest spot
+  are shown as an **estimate**, too cold near freezing; settings → temperature calibration lets it follow one or two known surfaces (#99, #104).
+- **Hikvision `2BDF:0102`** (JS-P20): switching between high and low gain works; 13 of 13 quick switches on a real one. The camera needs about 12 s
+  between two switches: the app counts down and sends only the last choice (#103, #105–#110).
 - **AI colouring removed**, and with it about 5 MB. Fusion and AI alignment stay.
-- test2: **Thermal SR on frames up to 384×288** can use the phone's NPU or the faster GPU engine; for the X3 it ran on the slower one (#104).
-- test2: **Hikvision `2BDF:0102`** (JS-P20): the high / low gain button appears on older camera firmware too, and the camera's own
-  range switching is turned off while you choose (#105). Untested on a camera.
-- test3: **Thermal Master X3**: Thermal SR does less work on the NPU and between frames, for the same picture. It starts at the Lite
-  size; pick another and it is remembered for the X3 alone. Under the picture: the coldest and hottest spot as an **estimate**, not calibrated (#104).
-- test3: **Hikvision `2BDF:0102`** (JS-P20): the high / low gain button sends the codes this camera uses and waits until it has finished (#106).
-- test4: **Thermal Master X3**: frame interpolation ×2 works on its picture; Full does less work outside the NPU; the temperature estimate uses
-  a new formula from five readings, within 1.2 °C of the maker's app from 9 to 84 °C on one camera, too cold near freezing (#104).
-- test4: **Thermal Master X3**: Medium and Lite are new models trained for this camera's kind of picture. In our simulated tests Medium comes close to Full
-  for about 60 % of its work. The noise and lens blur they were trained with are estimates (#104).
-- test4: **Thermal Master X3**: "Raw camera pictures" saves 10 seconds of the camera's own pictures as a .zip, to train Thermal SR for it (#104).
-- test5: **Thermal Master X3**: Medium and Lite were trained further on pictures sharpened the way the camera does it, measured in a recording
-  from an X3. The dark band beside hot edges is narrower and Lite shows fewer steps on slanted lines; the picture is slightly softer (#104).
-- test5: **Thermal Master X3**: temperature calibration in Settings: give it one or two surfaces of known temperature and the estimate follows them (#104).
-- test5: **Thermal Master X3**: high quality eases off sooner when the phone cannot keep up, and the NPU is preferred when it is about as fast as the GPU (#104).
-- test6: **Hikvision `2BDF:0102`** (JS-P20): switching between high and low gain was reported as failed although the range shown had changed. The app now
-  asks the camera for a few seconds which range it is in, and the report keeps the switches of earlier connections (#107). Untested on a camera.
-- test7: **Hikvision `2BDF:0102`** (JS-P20): switches tapped in quick succession are spaced out, and only the last choice is sent; a refused one is tried
-  again after a pause. Copy report has the time of each switch (#108).
-- test8: **Thermal SR: Medium, Lite and Micro** are new models of the same kind as Full, one of each for every camera (the X3 keeps its own Medium and
-  Lite). In our simulated tests all three are closer to the original than before, most of all out of focus. In scenes with
-  very small temperature differences, flat surfaces can look slightly grainier. Not yet timed on a phone.
-- test9: **Hikvision `2BDF:0102`** (JS-P20): switches between high and low gain are now at least 12 s apart (4 s was too short), and a refused one is
-  tried again after 6 s (#109).
 
 ## 2.27 (test build) — 2026-12-29
 - **Thermal SR: out-of-focus edges** (Full and Full (light)): something close to the lens, such as a hand, could get a flat
