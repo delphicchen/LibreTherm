@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep values/, values-zh-rTW/ and values-zh-rCN/ in step: same names, same format args.
-     Product and measurement terms (MIN/MAX/SPOT, FFC, ε, Anime4K, Thermal SR, Bicubic, MSX, IR, MEMC,
+     Product and measurement terms (MIN/MAX/SPOT, FFC, ε, Thermal SR, MSX, IR, MEMC,
      ncnn, SDK) stay in English in every language. Palette / upscaler names live in
      labels.xml: Chinese for zh-CN only (asked for by its users), English elsewhere. -->
 <resources>
@@ -19,16 +19,15 @@
     <string name="snap">Snap</string>
     <string name="rec">Rec</string>
     <string name="stop">Stop</string>
-    <string name="sr_mode_title">Upscaling</string>
     <string name="sr_mode_native">Native</string>
     <string name="sr_needs_model">Thermal SR needs a trained model — load a package below, or push the .param/.bin into\n%1$s</string>
     <string name="load_sr_model">Load SR model (.zip)…</string>
     <string name="use_builtin">Use built-in</string>
     <string name="sr_model_builtin">Thermal SR model: built-in</string>
     <string name="sr_model_imported">Thermal SR model: imported (%1$s)</string>
-    <string name="sr_tier">Thermal SR model size</string>
+    <string name="sr_tier">Model size</string>
     <string name="sr_tier_full">Full</string>
-    <string name="sr_tier_full_light">Full (light)</string>
+    <string name="sr_tier_max">Max</string>
     <string name="sr_tier_medium">Medium</string>
     <string name="sr_tier_lite">Lite</string>
     <string name="sr_tier_micro">Micro</string>
@@ -278,13 +277,12 @@
     <string name="n_export_failed">Export failed: %1$s</string>
     <string name="n_not_calib">Not a fusion calibration file</string>
     <string name="n_ncnn_loaded">ncnn model loaded (%1$s)</string>
-    <string name="n_no_ncnn">No ncnn model in %1$s/ — using Anime4K</string>
-    <string name="n_ncnn_failed">ncnn failed, using Anime4K: %1$s</string>
+    <string name="n_no_ncnn">No Thermal SR model in %1$s/ — showing the native picture</string>
+    <string name="n_ncnn_failed">Thermal SR failed, showing the native picture: %1$s</string>
     <string name="n_snapdragon_apk">This Snapdragon\'s NPU can speed up Thermal SR: install the Snapdragon APK (…-snapdragon.apk on GitHub Releases) over this one.</string>
-    <string name="n_sr_too_slow">Thermal SR too slow on this camera (%1$.0f ms/frame, ~%2$.0f fps) — switched to Anime4K. Pick Thermal SR again to keep it.</string>
+    <string name="n_sr_too_slow">Thermal SR too slow on this camera (%1$.0f ms/frame, ~%2$.0f fps) — switched to the native picture. Pick a size again to keep it.</string>
     <string name="n_hd_down">High quality is too slow on this phone (%1$.0f ms/frame) — using a lighter form. Turn it off and on to try again.</string>
     <string name="n_sr_tier_down">Thermal SR too slow on this camera (%1$.0f ms/frame, ~%2$.0f fps) — switched to the %3$s model. Pick a size again to keep it.</string>
-    <string name="n_anime4k_failed">Anime4K GPU failed, using bicubic: %1$s</string>
     <string name="n_sr_imported">SR model imported (%1$s) — select Thermal SR to use it</string>
     <string name="n_sr_import_failed">SR model import failed: %1$s</string>
     <string name="n_using_builtin">Using the built-in SR model</string>
@@ -333,6 +331,7 @@
     <!-- processor panel (the Accel tag) -->
     <string name="accel_title">Processors</string>
     <string name="accel_draw">Phone draw</string>
+    <string name="accel_time">Frame time</string>
     <string name="accel_battery_temp">Battery</string>
     <string name="accel_charging">charging</string>
     <string name="accel_off">off</string>

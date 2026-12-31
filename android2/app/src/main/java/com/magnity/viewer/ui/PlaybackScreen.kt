@@ -52,7 +52,7 @@ fun PlaybackPane(vm: ViewerViewModel, pb: ThermalPlayback) {
     val palette = vm.paletteName
     // decoding, denoise and upscaling happen in show(); this only asks for a frame, again
     // whenever a setting that changes the picture does
-    LaunchedEffect(pb, pb.index, palette, vm.displayGamma, vm.minSpan, vm.upscale, vm.upscaler,
+    LaunchedEffect(pb, pb.index, palette, vm.displayGamma, vm.minSpan, vm.upscale,
                    vm.srTier, vm.temporalDenoise, vm.temporalStrength) {
         pb.show(pb.index, vm)
     }

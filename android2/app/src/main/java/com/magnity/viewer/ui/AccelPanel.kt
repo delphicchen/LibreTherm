@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,7 +40,7 @@ internal class AccelStats(
     val irFps: Float,
     val shownFps: Float,
     /** Upscale + palette, ms per frame, and what drew the frame
-     *  ("Thermal SR …", "Anime4K …", "bicubic …"). */
+     *  ("Thermal SR 640×480", "native 160×120"). */
     val upMs: Float,
     val upPath: String,
     /** Frame interpolation: the motion search (CPU) and the CPU blend, ms per in-between
@@ -52,19 +53,18 @@ internal class AccelStats(
      *  battery's temperature (°C); NaN where it could not be read. */
     val drawHist: FloatArray,
     val tempHist: FloatArray,
+    /** [upMs] likewise. */
+    val upHist: FloatArray,
 )
 
 /**
- * The Accel tag's panel: the steps that can run on another processor, each with its time
- * per frame, and the whole phone's draw over them — pick one and watch the figures. Drawn
- * in the app's own window, not a dialog of its own: a new window would bring its own
- * refresh rate and undo the 60 Hz request while the panel is open.
+ * A panel over the main screen's lower part. Drawn in the app's own window, not a dialog of
+ * its own: a new window would bring its own refresh rate and undo the 60 Hz request while
+ * the panel is open.
  */
 @Composable
-internal fun AccelPanel(vm: ViewerViewModel, onClose: () -> Unit) {
+internal fun PanelSheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     BackHandler(onBack = onClose)
-    // leaving the screen (playback) closes it too: it should not come back by itself
-    DisposableEffect(Unit) { onDispose { vm.accelPanel = false } }
     val outside = remember { MutableInteractionSource() }
     val inside = remember { MutableInteractionSource() }
     Box(Modifier.fillMaxSize().background(Color(0x33000000))
@@ -77,23 +77,38 @@ internal fun AccelPanel(vm: ViewerViewModel, onClose: () -> Unit) {
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp).padding(top = 4.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Header(vm, onClose)
-            val st = vm.accelStats
-            SrRow(vm, st)
-            if (SrDevice.NPU in vm.srDevicesPresent) NpuModelRow(vm)
-            if (vm.frameInterp) InterpRow(vm, st)
-        }
+            verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
     }
 }
 
+/**
+ * The Accel tag's panel: the steps that can run on another processor, each with its time
+ * per frame, and the whole phone's draw over them — pick one and watch the figures.
+ */
 @Composable
-private fun Header(vm: ViewerViewModel, onClose: () -> Unit) {
-    val st = vm.accelStats
+internal fun AccelPanel(vm: ViewerViewModel, onClose: () -> Unit) {
+    // leaving the screen (playback) closes it too: it should not come back by itself
+    DisposableEffect(Unit) { onDispose { vm.accelPanel = false } }
+    PanelSheet(onClose) {
+        val st = vm.accelStats
+        PanelHeader(stringResource(R.string.accel_title), st, onClose) {
+            Chart(stringResource(R.string.accel_battery_temp), st?.load?.batteryC?.let { TempUnit.fmt(it) } ?: "…",
+                  st?.tempHist?.let { h -> FloatArray(h.size) { TempUnit.value(h[it]) } },
+                  TempUnit.delta(1f), WARM, it)
+        }
+        SrRow(vm, st)
+        if (SrDevice.NPU in vm.srDevicesPresent) NpuModelRow(vm)
+        if (vm.frameInterp) InterpRow(vm, st)
+    }
+}
+
+/** A panel's title, the phone's draw beside a [second] chart, and the frame rates and loads. */
+@Composable
+internal fun PanelHeader(title: String, st: AccelStats?, onClose: () -> Unit, second: @Composable (Modifier) -> Unit) {
     val l = st?.load
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.accel_title), color = FG, fontSize = 16.sp,
+            Text(title, color = FG, fontSize = 16.sp,
                  fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 4.dp))
             Text("✕", color = DIM, fontSize = 18.sp,
                  modifier = Modifier.clip(CircleShape).clickable(onClick = onClose).padding(horizontal = 12.dp, vertical = 4.dp))
@@ -108,9 +123,7 @@ private fun Header(vm: ViewerViewModel, onClose: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chart(stringResource(R.string.accel_draw), draw, st?.drawHist, 1f, ACCENT,
                   Modifier.weight(1f))
-            Chart(stringResource(R.string.accel_battery_temp), l?.batteryC?.let { TempUnit.fmt(it) } ?: "…",
-                  st?.tempHist?.let { h -> FloatArray(h.size) { TempUnit.value(h[it]) } },
-                  TempUnit.delta(1f), WARM, Modifier.weight(1f))
+            second(Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val w = Modifier.weight(1f)
@@ -126,13 +139,13 @@ private fun Header(vm: ViewerViewModel, onClose: () -> Unit) {
 }
 
 /** [ms] as a part of the time between two thermal frames. */
-private fun share(st: AccelStats?, ms: Float): Float? = st?.irFps?.takeIf { it > 1f }?.let { ms * it / 1000f }
+internal fun share(st: AccelStats?, ms: Float): Float? = st?.irFps?.takeIf { it > 1f }?.let { ms * it / 1000f }
 
 /** Thermal SR: Auto / NPU / GPU / CPU (the processors this phone lacks greyed out); beside
  *  its time, the processor at work (what Auto chose). */
 @Composable
 private fun SrRow(vm: ViewerViewModel, st: AccelStats?) {
-    val thermal = vm.srMode == ViewerViewModel.SrMode.THERMAL
+    val thermal = vm.thermalSrActive
     val devs = SrDevice.entries
     val drawing = st != null && st.upPath.startsWith("Thermal SR")
     AccelStep(
@@ -180,4 +193,4 @@ private fun InterpRow(vm: ViewerViewModel, st: AccelStats?) {
 
 private fun interpMs(st: AccelStats) = st.flowMs + if (st.warpGpu) 0f else st.warpMs
 
-private fun ms(v: Float) = "%.1f ms".format(v)
+internal fun ms(v: Float) = "%.1f ms".format(v)

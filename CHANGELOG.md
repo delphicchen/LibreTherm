@@ -5,6 +5,13 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## 2.29 — 2026-12-31
+- **Thermal SR panel**: the *Thermal SR* button opens a panel like the processors' one, with curves of the phone's power draw and
+  the time per frame, so the effect of another size shows at once.
+- **New names**: Max → Full → Medium → Lite → Micro → Native. On 160×120 cameras, "Full" is now **Max** and "Full (light)" is
+  now **Full**; the models and your choice stay the same.
+- **Removed**: Anime4K and Bicubic. If Thermal SR cannot run or is too slow, the native picture is shown.
+
 ## 2.28 — 2026-12-31
 - **Thermal SR: Medium, Lite and Micro** are new models of the same kind as Full (v9), for every camera. In our simulated tests all three are
   closer to the original than before, most of all out of focus. In scenes with very small temperature differences, flat surfaces

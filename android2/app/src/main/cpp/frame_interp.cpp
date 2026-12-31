@@ -3,7 +3,7 @@
 // The flow is estimated on the small thermal field (160×120 / 256×192, °C), not on the
 // upscaled picture: it is 16× fewer pixels, and the temperatures are what moved. The
 // in-between frame is then built from the two finished display frames (Thermal SR /
-// Anime4K output with the palette already applied), each sampled half-way along the
+// Thermal SR output with the palette already applied), each sampled half-way along the
 // flow, so the upscaler never runs on it.
 //
 // Flow: DIS-style patch inverse search (Kroeger et al. 2016) without the variational

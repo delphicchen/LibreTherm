@@ -93,7 +93,7 @@ permission — you're streaming.
 | 🎚️ **Adjustable emissivity** | Set ε from 0.10 to 1.00, with one-tap presets for skin, matte paint and wood. |
 | 🌡️ **°C or °F** | Show every temperature in Celsius or Fahrenheit; recordings stay in °C. |
 | 🚀 **4× AI super-resolution** | A thermal-tuned Real-ESRGAN model on the GPU via **LiteRT** or **ncnn + Vulkan** turns 160×120 into a crisp 640×480. |
-| ✨ **Anime4K GPU upscaling** | Sharp, clean display with a real-time CNN shader. |
+| 🎚️ **Thermal SR panel** | Tap *Thermal SR*: pick Max (160×120 cameras), Full, Medium, Lite, Micro or the native picture, with the phone's power draw and the time per frame as curves beside it, to see what each choice costs. |
 | 📸 **Snapshots** | One tap saves a PNG; with visible-light fusion on, three of the same moment: visible (colour), infrared and fused. |
 | 🎬 **Video recording** | Hardware **HEVC/H.265** encoding with automatic H.264 fallback. |
 | 🌡️ **Temperature captures** | Snapshots and recordings can also save a `.mgt` file holding every pixel's °C — reopen it in the app and read any position, in any frame, drawn with the same denoise and upscaling as the live view. |
@@ -119,7 +119,7 @@ the phone's temperature recordings and shows thermal cameras live.
 | 🎞️ **Play `.mgt` recordings** | The temperature files the phone saves next to a snapshot or recording: play, step, scrub at 0.25–4×, with the phone's palettes, display γ, auto or fixed range, temporal denoise and DDE. |
 | 🌡️ **Read any point** | Max / min / centre markers, the temperature under the pointer, a click pins a spot; the readouts sit right under the picture — always from the recorded temperatures. |
 | 📷 **Live cameras** | InfiRay Tiny1C / Tiny1B / Tiny2C through the system's own camera driver (nothing to install); the MAG160 through its factory SDK run in an emulator (you supply the SDK file — LibreTherm does not ship it); the HIK 4117 with the phone's own protocol code. Recorded to `.mgt`, and to an MP4 with the marks and colour bar that plays anywhere; an opened `.mgt` can be exported as an MP4 too, with Thermal SR and the in-between pictures as shown. **Tiny and HIK not yet tested on real units.** |
-| 🧠 **Thermal SR on the GPU** | The phone's super-resolution models (v9: lite, medium, full light, full) on Intel / AMD / NVIDIA through Vulkan, on Intel GPUs and NPUs through OpenVINO (several times faster), on AMD Ryzen AI 300+ NPUs and NVIDIA RTX 30+ through Windows ML (experimental, Windows 11 24H2, set up with a button), on NVIDIA GTX 16 / RTX 20+ through CUDA on Linux (an optional 1.2 GB download, by a button), or on the CPU; **Auto** times this computer once and takes the sharpest model that keeps up with the camera, on the faster device. Frame interpolation ×2 runs on its own thread and doubles the pictures shown. |
+| 🧠 **Thermal SR on the GPU** | The phone's super-resolution models (v9: Lite, Medium, Full, Max) on Intel / AMD / NVIDIA through Vulkan, on Intel GPUs and NPUs through OpenVINO (several times faster), on AMD Ryzen AI 300+ NPUs and NVIDIA RTX 30+ through Windows ML (experimental, Windows 11 24H2, set up with a button), on NVIDIA GTX 16 / RTX 20+ through CUDA on Linux (an optional 1.2 GB download, by a button), or on the CPU; **Auto** times this computer once and takes the sharpest model that keeps up with the camera, on the faster device. Frame interpolation ×2 runs on its own thread and doubles the pictures shown. |
 | 📐 **Analysis** | Up to 8 spots and 8 boxes (mean / max / min), a profile line with its curve, the histogram; snapshot (PNG + one-frame `.mgt`, Ctrl+S), with all values under the picture if you like; CSV of a frame's temperatures or of every frame's readouts. |
 | 📄 **Report** | One HTML file (Ctrl+P): the picture with its marks, spot / box / line analysis, how they compare, trends over time with trend lines; print it for a PDF. |
 | 🎯 **Emissivity** | Set ε and the reflected temperature; converted on the PC (8–14 µm band radiance), nothing written to the camera. |
@@ -217,7 +217,7 @@ What changed in every version: [`CHANGELOG.md`](CHANGELOG.md). Downloads and rel
 - [libseek-thermal](https://github.com/OpenThermal/libseek-thermal) (MIT) and [seek-thermal-documentation](https://github.com/lod/seek-thermal-documentation) — the
   Seek Thermal Compact / Compact PRO USB protocol.
 - Everyone who reported, tested and discussed on the issues, EEVblog and Reddit.
-- Open-source work this builds on: ncnn, Real-ESRGAN, Anime4K, LiteRT, Dynarmic, libusb, Compose
+- Open-source work this builds on: ncnn, Real-ESRGAN, LiteRT, Dynarmic, libusb, Compose
   Multiplatform; training data from FLIR ADAS and CIDIS — see
   [`THIRD_PARTY_NOTICES.md`](android2/THIRD_PARTY_NOTICES.md).
 

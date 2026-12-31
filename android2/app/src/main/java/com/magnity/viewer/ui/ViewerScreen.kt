@@ -115,10 +115,10 @@ private fun AccelTag(vm: ViewerViewModel, proc: String?, modifier: Modifier) {
     // that can move, with their times and the phone's draw
     Box(modifier.then(if (proc != null) Modifier.border(1.dp, Color(0xFF30363D), RoundedCornerShape(50))
                           .clip(RoundedCornerShape(50))
-                          .clickable { vm.findSrDevices(); vm.accelPanel = true }
+                          .clickable { vm.findSrDevices(); vm.srPanel = false; vm.accelPanel = true }
                       else Modifier),
         contentAlignment = Alignment.Center) {
-        val manual = vm.srDevice != SrDevice.AUTO && vm.srMode == ViewerViewModel.SrMode.THERMAL
+        val manual = vm.srDevice != SrDevice.AUTO && vm.thermalSrActive
         val label = stringResource(if (manual) R.string.accel_manual else R.string.accel)
         if (proc != null) Text(buildAnnotatedString {
             withStyle(SpanStyle(color = DIM, fontSize = 11.sp)) { append(label) }
@@ -174,6 +174,7 @@ fun ViewerScreen(vm: ViewerViewModel = viewModel()) {
         Box(Modifier.fillMaxSize()) {
             MainPane(vm, onMenu = { scope.launch { drawerState.open() } })
             if (vm.accelPanel) AccelPanel(vm) { vm.accelPanel = false }
+            if (vm.srPanel) SrPanelHere(vm)
         }
     }
 }
@@ -354,78 +355,21 @@ private fun ActionGlyph(g: Glyph, tint: Color, desc: String) {
     }
 }
 
+/** The Thermal SR panel for the picture on screen; a composable of its own: the frame is read
+ *  here, so a new one does not redraw the whole screen. */
 @Composable
-private fun srModeLabel(m: ViewerViewModel.SrMode): String = stringResource(when (m) {
-    ViewerViewModel.SrMode.THERMAL -> R.string.upscaler_ncnn
-    ViewerViewModel.SrMode.ANIME4K -> R.string.upscaler_anime4k
-    ViewerViewModel.SrMode.BICUBIC -> R.string.upscaler_bicubic
-    ViewerViewModel.SrMode.NATIVE -> R.string.sr_mode_native
-})
+private fun SrPanelHere(vm: ViewerViewModel) {
+    val grid by remember { derivedStateOf { vm.lastFrame?.let { it.w to it.h } } }
+    grid?.let { (w, h) -> SrPanel(vm, w, h) { vm.srPanel = false } }
+}
 
-/**
- * "Thermal SR ▾" at the bottom right: how the picture is upscaled — Thermal SR (the
- * default), Anime4K, bicubic, or not at all — each with the size it shows. Thermal SR's
- * model sizes sit under it when more than one is installed.
- */
+/** "Thermal SR ▾" at the bottom right ("Native ▾" while it is off): opens [SrPanel]. */
 @Composable
-private fun SrModeButton(vm: ViewerViewModel, w: Int, h: Int) {
-    var open by remember { mutableStateOf(false) }
-    val cur = vm.srMode
-    Box {
-        OutlinedButton(onClick = { open = true }, modifier = Modifier.height(ACTION_H),
-                       contentPadding = PaddingValues(horizontal = 6.dp)) {
-            Text(srModeLabel(cur) + " ▾", fontSize = 12.sp, maxLines = 1, softWrap = false,
-                 overflow = TextOverflow.Ellipsis)
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Text(stringResource(R.string.sr_mode_title), color = DIM, fontSize = 11.sp,
-                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-            ViewerViewModel.SrMode.entries.forEach { m ->
-                val k = if (m == ViewerViewModel.SrMode.NATIVE) 1 else 4
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(srModeLabel(m), color = if (cur == m) ACCENT else Color.Unspecified)
-                            Text("${w * k}×${h * k}", color = DIM, fontSize = 11.sp)
-                        }
-                    },
-                    leadingIcon = { Text(if (cur == m) "✓" else "", color = ACCENT) },
-                    onClick = { vm.chooseSrMode(m); open = false })
-                // model size: lighter = less work per frame, cooler; only installed sizes
-                // show (a greyed-out size read as broken). Picking one picks Thermal SR.
-                if (m == ViewerViewModel.SrMode.THERMAL && vm.srTiers.size > 1) {
-                    Column(Modifier.padding(start = 48.dp, end = 12.dp, bottom = 6.dp)
-                                .widthIn(max = 260.dp)) {
-                        Text(stringResource(R.string.sr_tier), color = DIM, fontSize = 10.sp)
-                        // 160×120 cameras: the full size also as the lighter network
-                        val lightToo = w * h == 160 * 120
-                        // the sizes share the width: four (with micro, 2.17.19) no longer fit
-                        // at their own width
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            SrTier.entries.filter { it in vm.srTiers }.forEach { t ->
-                                Chip(stringResource(srTierLabel(t)),
-                                     cur == ViewerViewModel.SrMode.THERMAL && vm.srTier == t &&
-                                         !(lightToo && vm.srLight && t == SrTier.FULL),
-                                     Modifier.weight(1f)) {
-                                    vm.chooseSrMode(ViewerViewModel.SrMode.THERMAL)
-                                    vm.chooseSrTier(t)
-                                    open = false
-                                }
-                            }
-                        }
-                        if (lightToo) Chip(stringResource(R.string.sr_tier_full_light),
-                             cur == ViewerViewModel.SrMode.THERMAL && vm.srTier == SrTier.FULL && vm.srLight,
-                             Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                            vm.chooseSrMode(ViewerViewModel.SrMode.THERMAL)
-                            vm.chooseSrTier(SrTier.FULL, light = true)
-                            open = false
-                        }
-                        Text(stringResource(R.string.sr_tier_hint), color = DIM, fontSize = 9.sp,
-                             lineHeight = 11.sp)
-                    }
-                }
-            }
-        }
+private fun SrModeButton(vm: ViewerViewModel) {
+    OutlinedButton(onClick = { vm.accelPanel = false; vm.srPanel = true }, modifier = Modifier.height(ACTION_H),
+                   contentPadding = PaddingValues(horizontal = 6.dp)) {
+        Text(stringResource(if (vm.thermalSrActive) R.string.upscaler_ncnn else R.string.sr_mode_native) + " ▾",
+             fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -681,12 +625,12 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                     Icon(IC_DEBUG, "Debug", Modifier.size(18.dp), tint = if (vm.debugOsd) ACCENT else FG)
                 }
                 val notice = vm.notice
-                // while a picture is shown: the SR button at the bottom right (its menu lists the
-                // output sizes; fps is by the readouts, notices over the picture, camera id, FPA
+                // while a picture is shown: the SR button at the bottom right (its panel has the
+                // model sizes; fps is by the readouts, notices over the picture, camera id, FPA
                 // and the loop's status in the Debug overlay); before that, the status
                 if (fr != null) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                        SrModeButton(vm, fr.w, fr.h)
+                        SrModeButton(vm)
                     }
                 } else {
                     Column(Modifier.weight(1f)) {

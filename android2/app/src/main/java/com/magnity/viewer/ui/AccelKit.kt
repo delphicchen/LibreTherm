@@ -57,14 +57,36 @@ internal fun <T> AccelStep(title: String, value: String?, share: Float?, options
                 Text(title, color = FG, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 value?.let { Text(it, color = ACCENT, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
             }
-            Segmented(options, selected, Modifier.weight(if (options.size > 2) 1.7f else 1.2f), enabled, flat = true, onPick)
+            Segmented(options, selected, Modifier.weight(if (options.size > 2) 1.7f else 1.2f), enabled, flat = true, onPick = onPick)
         }
-        share?.takeIf { it.isFinite() }?.let { v ->
-            val col = if (v < 0.7f) COLD else if (v <= 1f) WARM else HOT
-            Box(Modifier.fillMaxWidth().padding(end = 4.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(TRACK)) {
-                Box(Modifier.fillMaxWidth(v.coerceIn(0.01f, 1f)).fillMaxHeight().background(col))
-            }
+        ShareBar(share)
+    }
+}
+
+@Composable
+private fun ShareBar(share: Float?) {
+    share?.takeIf { it.isFinite() }?.let { v ->
+        val col = if (v < 0.7f) COLD else if (v <= 1f) WARM else HOT
+        Box(Modifier.fillMaxWidth().padding(end = 4.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(TRACK)) {
+            Box(Modifier.fillMaxWidth(v.coerceIn(0.01f, 1f)).fillMaxHeight().background(col))
         }
+    }
+}
+
+/** [AccelStep] with too many choices to stand beside the name: they take the whole width under
+ *  it, with a [hint] below. */
+@Composable
+internal fun <T> SizeStep(title: String, value: String?, share: Float?, hint: String, options: List<Pair<T, String>>,
+                          selected: T?, onPick: (T) -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(TILE_BG).padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+           verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = FG, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, modifier = Modifier.weight(1f))
+            value?.let { Text(it, color = ACCENT, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
+        }
+        Segmented(options, selected, byLength = true, onPick = onPick)
+        ShareBar(share)
+        Text(hint, color = DIM, fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.padding(horizontal = 4.dp))
     }
 }
 

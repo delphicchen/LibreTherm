@@ -29,7 +29,6 @@ import com.magnity.viewer.media.ThermalStream
 import com.magnity.viewer.media.VideoRecorder
 import com.magnity.viewer.pipeline.AlignAhead
 import com.magnity.viewer.pipeline.LiteRtSr
-import com.magnity.viewer.pipeline.Anime4kGpu
 import com.magnity.viewer.pipeline.ArgbImage
 import com.magnity.viewer.pipeline.GpuWarp
 import com.magnity.viewer.pipeline.FlatField
@@ -297,9 +296,10 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         private const val HD_TWICE_MAX_SIDE = 720
     }
 
-    enum class Upscaler { BICUBIC, ANIME4K, NCNN }
-    /** The SR button's choices: an [Upscaler] at 4×, or [NATIVE] = the sensor's own grid. */
-    enum class SrMode { THERMAL, ANIME4K, BICUBIC, NATIVE }
+    /** The Thermal SR panel's choices, heaviest first: [MAX] the deep network only 160×120
+     *  cameras have, [FULL]…[MICRO] the same ones for every camera ([SrTier]), [NATIVE] = the
+     *  sensor's own grid. */
+    enum class SrSize { MAX, FULL, MEDIUM, LITE, MICRO, NATIVE }
 
     /** The connected camera's source; swapped in [connect] when another kind is plugged in. */
     @Volatile var sdk: ThermalSource = MagDeviceWrapper(); internal set
@@ -396,15 +396,10 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     // default = camera plugged straight into the phone's USB-C port, portrait UI
     var rotation by pref("rotation", 90)            // 0/90/180/270 clockwise
     var mirror by pref("mirror", true)
-    var upscale by pref("upscale", 4)               // display upscale 1/2/4 (4 → 640×480)
-    var upscaler by Persisted(prefs, "upscaler", Upscaler.NCNN,
-        { k, d -> runCatching { Upscaler.valueOf(getString(k, d.name)!!) }.getOrDefault(d) },
-        { k, v -> putString(k, v.name) },
-        // picking Thermal SR again after the speed guard switched it off = keep it, slow or not
-        onSet = { if (it == Upscaler.NCNN && srSwitchedForSpeed) srKeepSlow = true })
+    var upscale by pref("upscale", 4)               // 4 = Thermal SR, 1 = the sensor's own grid
     /** The user chose Thermal SR over frame rate; the speed guard stays out of it. */
     var srKeepSlow by pref("sr_keep_slow", false)
-    /** Thermal SR model size the user picked ([chooseSrTier]); a lighter one runs cooler.
+    /** Thermal SR model size the user picked ([chooseSrSize]); a lighter one runs cooler.
      *  When none of that size is installed, the full model runs. */
     var srTier by Persisted(prefs, "sr_tier", SrTier.FULL,
         { k, d -> runCatching { SrTier.valueOf(getString(k, d.name)!!) }.getOrDefault(d) },
@@ -489,62 +484,76 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The processor menu's pick. A fresh start for the speed guard, which may have stepped
-     *  down or switched to Anime4K for the old processor: the full v7 model again (a size
+     *  down or switched Thermal SR off for the old processor: the full model again (a size
      *  picked by hand stays). The menu is Thermal SR's, so it turns Thermal SR on. */
     fun chooseSrDevice(d: SrDevice) {
         if (d == srDevice) return
         if (srSteppedForSpeed) srTier = startTier()
         srSteppedForSpeed = false
-        srSwitchedForSpeed = false          // before chooseSrMode: not "Thermal SR kept slow"
+        srSwitchedForSpeed = false
         srFullV6 = false
         srDeviceNoted = false
         srDevice = d                        // reloads the model
-        if (srMode != SrMode.THERMAL) chooseSrMode(SrMode.THERMAL)
+        upscale = 4
     }
 
-    /** The SR button's current choice ([upscale] 1 = [SrMode.NATIVE]). */
-    val srMode: SrMode get() = if (upscale <= 1) SrMode.NATIVE else when (upscaler) {
-        Upscaler.NCNN -> SrMode.THERMAL
-        Upscaler.ANIME4K -> SrMode.ANIME4K
-        Upscaler.BICUBIC -> SrMode.BICUBIC
+    /** Only 160×120 cameras have the deep network ([SrSize.MAX]). */
+    private fun hasMax(w: Int, h: Int) = w * h == 160 * 120
+
+    /** What a model size is called on a w×h camera, in the panel and in notices. */
+    private fun sizeOf(t: SrTier, light: Boolean, w: Int, h: Int): SrSize = when (t) {
+        SrTier.FULL -> if (hasMax(w, h) && !light) SrSize.MAX else SrSize.FULL
+        SrTier.MEDIUM -> SrSize.MEDIUM
+        SrTier.LITE -> SrSize.LITE
+        SrTier.MICRO -> SrSize.MICRO
     }
 
-    fun chooseSrMode(m: SrMode) {
-        when (m) {
-            SrMode.THERMAL -> upscaler = Upscaler.NCNN
-            SrMode.ANIME4K -> upscaler = Upscaler.ANIME4K
-            SrMode.BICUBIC -> upscaler = Upscaler.BICUBIC
-            SrMode.NATIVE -> {}
+    /** The sizes a w×h camera can pick from: the installed ones, and native. */
+    fun srSizes(w: Int, h: Int): List<SrSize> = SrSize.entries.filter { z ->
+        when (z) {
+            SrSize.NATIVE -> true
+            SrSize.MAX -> hasMax(w, h) && SrTier.FULL in srTiers
+            else -> SrTier.valueOf(z.name) in srTiers
         }
-        upscale = if (m == SrMode.NATIVE) 1 else 4
     }
 
-    /** The SR menu's pick; after the speed guard stepped down a size, picking again = keep it. */
-    fun chooseSrTier(t: SrTier, light: Boolean = false) {
-        if (srSteppedForSpeed) srKeepSlow = true
-        if (srLight != light) srLight = light
-        srFullV6 = false              // full is v7 again, kept as picked
+    /** The size in use; [srFullV6]: the speed guard's own step from the deep network. */
+    fun srSize(w: Int, h: Int): SrSize =
+        if (!thermalSrActive) SrSize.NATIVE else sizeOf(srTier, srLight || srFullV6, w, h)
+
+    /** The Thermal SR panel's pick; after the speed guard stepped down or switched Thermal SR
+     *  off, picking a size again = keep it. */
+    fun chooseSrSize(z: SrSize, w: Int, h: Int) {
+        if (z == SrSize.NATIVE) { upscale = 1; return }
+        if (srSteppedForSpeed || srSwitchedForSpeed) srKeepSlow = true
+        if (hasMax(w, h) && (z == SrSize.MAX || z == SrSize.FULL)) (z == SrSize.FULL).let { if (srLight != it) srLight = it }
+        srFullV6 = false              // the deep network again, if that is the one picked
         hdSteps = 0                   // and its high quality is measured afresh
-        srTier = t
+        srTier = if (z == SrSize.MAX) SrTier.FULL else SrTier.valueOf(z.name)
+        upscale = 4
     }
     var spatialDenoise by pref("spatial_denoise", true)
     /**
      * The thermal SR model was trained on noisy, FPN-degraded input and denoises on its
      * own; a bilateral pass in front of it only removes detail the model reconstructs from
      * and costs frame time. Spatial denoise is skipped while this is true — the saved
-     * setting is untouched, so it comes back with Anime4K / bicubic. Temporal denoise
+     * setting is untouched, so it comes back with the native picture. Temporal denoise
      * stays: a single-frame model cannot remove frame-to-frame flicker.
      */
-    val thermalSrActive: Boolean get() = upscaler == Upscaler.NCNN && upscale > 1
+    val thermalSrActive: Boolean get() = upscale > 1
     var temporalDenoise by pref("temporal_denoise", true)   // display only — readouts stay per-frame
     /** Display frame interpolation ×2 (see [presentNow]); display only. */
     var frameInterp by pref("frame_interp", false)
     /** Frame interpolation's warp on the GPU (Android 13+, [GpuWarp]) rather than the CPU:
      *  the Debug-only switch for A/B tests. Its one-off check can still turn it off. */
     var interpGpu by pref("interp_gpu", true)
-    /** The processor panel ([AccelPanel]) is open: the render thread takes its figures. */
+    /** The processor panel ([AccelPanel]) is open. */
     var accelPanel by mutableStateOf(false)
-    /** The panel's figures, about once a second while it is open. */
+    /** The Thermal SR panel ([SrPanel]) is open. */
+    var srPanel by mutableStateOf(false)
+    /** One of them is: the render thread takes their figures. */
+    private val panelOpen: Boolean get() = accelPanel || srPanel
+    /** The panels' figures, about once a second while one is open. */
     internal var accelStats by mutableStateOf<AccelStats?>(null); private set
     var temporalStrength by pref("temporal_strength", 0.85f)
     /** The Tiny1C / 1B module's own temporal filter: −1 = leave it as the module starts,
@@ -1115,10 +1124,10 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         recExec.shutdown()
         thermalExec.shutdown()
         playback?.close(); playback = null
-        // ncnn and Anime4K belong to the render thread: close them there, after whatever
+        // ncnn belongs to the render thread: close it there, after whatever
         // frame it is still finishing
         streamGen++
-        runCatching { renderExec.execute { anime4k?.close(); ncnn?.close() } }
+        runCatching { renderExec.execute { ncnn?.close() } }
         renderExec.shutdown()
         runCatching { alignExec.execute { alignNet?.close(); alignNet = null; alignNpu?.close(); alignNpu = null; alignNpuWide?.close(); alignNpuWide = null } }
         alignExec.shutdown()
@@ -1229,7 +1238,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
                     tickFps()
                     status = frameStatus(vs, t0) + " · video only"
                     if (debugOsd) updateDebugInfo()
-                    if (accelPanel) updateAccelStats()
+                    if (panelOpen) updateAccelStats()
                     publishPending()                                   // no show() here
                     sdk.report()?.let { sdkLog = it }
                     continue
@@ -1258,8 +1267,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile internal var streamGen = 0
 
     /**
-     * Stage B of the pipeline: Thermal SR / Anime4K, fusion and the frame's Bitmap. One
-     * thread, so ncnn, Anime4K and the fusion state are only ever touched from here; the
+     * Stage B of the pipeline: Thermal SR, fusion and the frame's Bitmap. One
+     * thread, so ncnn and the fusion state are only ever touched from here; the
      * processing loop (stage A) hands each frame over through [renderSlot] and goes on
      * with the next. Throughput is then the slower stage's, not the sum of both.
      */
@@ -1294,7 +1303,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             tickFps()
             status = frameStatus(p.fc, p.t0)
             if (debugOsd) updateDebugInfo()
-            if (accelPanel) updateAccelStats()
+            if (panelOpen) updateAccelStats()
             sdk.report()?.let { sdkLog = it }
         } catch (e: Throwable) {
             Log.e(TAG, "display error", e)
@@ -1331,7 +1340,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The GPU warp for a w×h field shown as bw×bh frames, or null for the CPU's (present
      *  thread). Made and checked against the CPU warp the first time. Not while the picture
-     *  itself is made on the GPU ([accel]: Thermal SR on Vulkan, Anime4K) — the warp would queue behind that model, the slow part there. */
+     *  itself is made on the GPU ([accel]: Thermal SR on it) — the warp would queue behind that model, the slow part there. */
     private fun gpuWarpNow(w: Int, h: Int, bw: Int, bh: Int): GpuWarp? {
         if (android.os.Build.VERSION.SDK_INT < 33 || !interpGpu || gpuWarpOk == false) return null
         if (accel == "GPU") return null
@@ -1910,18 +1919,15 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { ncnn?.close() }
             ncnn = null; ncnnSize = 0 to 0
         }
-        val k = upscale.coerceIn(1, 4)
         srRendered = false
-        if (k > 1 && upscaler == Upscaler.NCNN) {
+        if (thermalSrActive) {
             try {
                 // one model per input size: the exported graph has a static shape
                 val u = ncnn?.takeIf { ncnnSize == w to h }
                     ?: openSr(w, h)?.also {
                         ncnn?.close(); ncnn = it; ncnnSize = w to h
                         notice = str(R.string.n_ncnn_loaded,
-                                     srBackend(it) + " · " + str(
-                                         if (srLight && it.tier == SrTier.FULL && w * h == 160 * 120) R.string.sr_tier_full_light
-                                         else srTierLabel(it.tier)))
+                                     srBackend(it) + " · " + str(srSizeLabel(sizeOf(it.tier, srLight || srFullV6, w, h))))
                     }
                 if (u != null) {
                     val img = u.render(field, w, h, lo, hi, lut, history, lead, hd, ready)
@@ -1931,45 +1937,31 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
                     renderPath = "Thermal SR ${img.w}×${img.h}"
                     return img
                 }
-                upscaler = Upscaler.ANIME4K
+                upscale = 1
                 notice = str(R.string.n_no_ncnn, NcnnUpscaler.modelDir(getApplication()).name)
             } catch (e: Throwable) {
-                Log.e(TAG, "ncnn failed — falling back to Anime4K", e)
+                Log.e(TAG, "ncnn failed — native picture", e)
                 runCatching { ncnn?.close() }
                 ncnn = null
-                upscaler = Upscaler.ANIME4K
+                upscale = 1
                 notice = str(R.string.n_ncnn_failed, e.message ?: "")
             }
         }
-        if (k > 1 && upscaler == Upscaler.ANIME4K) {
-            try {
-                val gpu = anime4k ?: Anime4kGpu(getApplication()).also { anime4k = it }
-                return gpu.render(field, w, h, lo, hi, if (k >= 4) 2 else 1, lut)
-                    .also { renderPath = "Anime4K ${it.w}×${it.h}"; showAccel("GPU") }
-            } catch (e: Throwable) {
-                Log.e(TAG, "Anime4K GPU failed — falling back to bicubic", e)
-                runCatching { anime4k?.close() }
-                anime4k = null
-                upscaler = Upscaler.BICUBIC
-                notice = str(R.string.n_anime4k_failed, e.message ?: "")
-            }
-        }
-        val src = if (k > 1) ImageOps.resizeBicubic(field, w, h, w * k, h * k) else field
         val pal = lut
-        if (pixBuf.size != src.size) pixBuf = IntArray(src.size)
+        if (pixBuf.size != field.size) pixBuf = IntArray(field.size)
         val img = pixBuf
         val inv = 255f / (hi - lo)
-        for (i in src.indices) {
-            var t = (src[i] - lo) * inv
+        for (i in field.indices) {
+            var t = (field[i] - lo) * inv
             if (t < 0f) t = 0f else if (t > 255f) t = 255f
             img[i] = pal[(t + 0.5f).toInt()]
         }
-        renderPath = "bicubic ${w * k}×${h * k}"
+        renderPath = "native ${w}×$h"
         showAccel("CPU")
-        return ArgbImage(img, w * k, h * k)
+        return ArgbImage(img, w, h)
     }
 
-    /** Bicubic-path display pixels, reused per frame. */
+    /** The native picture's display pixels, reused per frame. */
     private var pixBuf = IntArray(0)
 
     // debug overlay: which path drew the frame, and the mean per-pixel change since the
@@ -1991,6 +1983,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     /** The panel's charts, the last minute (render thread). */
     private val drawHist = ArrayDeque<Float>()
     private val tempHist = ArrayDeque<Float>()
+    private val upHist = ArrayDeque<Float>()
 
     /** The Debug text and the panel's figures waiting to go on screen. */
     private fun publishPending() {
@@ -2002,17 +1995,18 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     private fun updateAccelStats() {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - accelAt < 1000) return
-        if (now - accelAt > 3000) { drawHist.clear(); tempHist.clear() }   // reopened: a fresh chart
+        if (now - accelAt > 3000) { drawHist.clear(); tempHist.clear(); upHist.clear() }   // reopened: a fresh chart
         accelAt = now
         val load = systemLoad.sample()
-        for ((h, v) in listOf(drawHist to load.drawW, tempHist to load.batteryC)) {
+        for ((h, v) in listOf(drawHist to load.drawW, tempHist to load.batteryC, upHist to stageMs[ST_UP])) {
             h.addLast(v ?: Float.NaN)
             while (h.size > CHART_SECONDS) h.removeFirst()
         }
         accelPending.set(AccelStats(
             irFps = fps, shownFps = displayFps, upMs = stageMs[ST_UP], upPath = renderPath,
             flowMs = interpMs[0], warpMs = interpMs[1], warpGpu = interpWarpGpu,
-            load = load, drawHist = drawHist.toFloatArray(), tempHist = tempHist.toFloatArray()))
+            load = load, drawHist = drawHist.toFloatArray(), tempHist = tempHist.toFloatArray(),
+            upHist = upHist.toFloatArray()))
     }
 
     /** The debug overlay's text, at most every [DEBUG_EVERY_MS] (handed to [show], which puts
@@ -2033,7 +2027,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     internal var frameDiffC = 0f
 
     /** The tag next to FFC: the processor that made the picture on screen — "NPU", "GPU" or
-     *  "CPU" (Thermal SR's backend, Anime4K, or the plain bicubic path); null
+     *  "CPU" (Thermal SR's backend, or the native picture's CPU); null
      *  before the first frame. Render thread; written only when it changes. */
     var accel by mutableStateOf<String?>(null); private set
 
@@ -2064,7 +2058,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
      * the MAG160's) can take longer than the camera's frame period — and the serial loop
      * then runs at that rate (12–15 fps reported on a Tiny2C). When SR keeps the loop under
      * [SR_MIN_RATE_SHARE] of the camera's rate, step to the next lighter model size that is
-     * installed (measured afresh), and past the lightest switch to Anime4K once; each time
+     * installed (measured afresh), and past the lightest switch Thermal SR off once; each time
      * say why. Picking Thermal SR or a size again sets [srKeepSlow] and the guard stays off
      * from then on.
      */
@@ -2103,7 +2097,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
                 srFullV6 = true
                 ncnnReload = true           // the next frame reopens it as v6
                 srCheckFrames = 0
-                notice = str(R.string.n_sr_tier_down, srFrameMs, 1000f / srFrameMs, str(R.string.sr_tier_full_light))
+                notice = str(R.string.n_sr_tier_down, srFrameMs, 1000f / srFrameMs, str(R.string.sr_tier_full))
                 return
             }
             val cur = ncnn?.tier ?: srTier
@@ -2118,10 +2112,10 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
                              str(srTierLabel(lighter)))
                 return
             }
-            Log.w(TAG, "Thermal SR %.0f ms/frame vs %d fps camera — switching to Anime4K"
+            Log.w(TAG, "Thermal SR %.0f ms/frame vs %d fps camera — switching it off"
                 .format(srFrameMs, camFps))
             srSwitchedForSpeed = true
-            upscaler = Upscaler.ANIME4K
+            upscale = 1
             notice = str(R.string.n_sr_too_slow, srFrameMs, 1000f / srFrameMs)
         }
     }
@@ -2140,7 +2134,6 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun srBackend(u: NcnnUpscaler) = if (u.npu) "NPU ${u.npuModel}" else if (u.liteGpu) "GPU LiteRT ${u.npuModel}" else if (u.vulkan) "Vulkan" else "CPU"
 
-    private var anime4k: Anime4kGpu? = null
     private var ncnn: NcnnUpscaler? = null
     /** The open SR model is a v8 one (sr_train/PLAN_V8.md): it takes the unfiltered fields. */
     internal val srAligned: Boolean get() = ncnn?.aligned == true
@@ -2388,4 +2381,15 @@ fun srTierLabel(t: SrTier): Int = when (t) {
     SrTier.MEDIUM -> R.string.sr_tier_medium
     SrTier.LITE -> R.string.sr_tier_lite
     SrTier.MICRO -> R.string.sr_tier_micro
+}
+
+/** The Thermal SR panel's name for a size. */
+@StringRes
+fun srSizeLabel(z: ViewerViewModel.SrSize): Int = when (z) {
+    ViewerViewModel.SrSize.MAX -> R.string.sr_tier_max
+    ViewerViewModel.SrSize.FULL -> R.string.sr_tier_full
+    ViewerViewModel.SrSize.MEDIUM -> R.string.sr_tier_medium
+    ViewerViewModel.SrSize.LITE -> R.string.sr_tier_lite
+    ViewerViewModel.SrSize.MICRO -> R.string.sr_tier_micro
+    ViewerViewModel.SrSize.NATIVE -> R.string.sr_mode_native
 }

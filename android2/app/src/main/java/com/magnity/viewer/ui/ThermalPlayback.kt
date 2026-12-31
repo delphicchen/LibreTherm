@@ -25,7 +25,7 @@ import kotlinx.coroutines.withContext
  * costs one frame of memory, not the whole file.
  *
  * The picture goes the live view's way: temporal denoise (when it is on) and the upscaler
- * the live view uses (Thermal SR with the frames before, Anime4K, bicubic or native). The
+ * the live view uses (Thermal SR with the frames before, or native). The
  * numbers stay the recorded ones. Stepping on by one frame continues the filter; any other
  * jump first runs the [WARM_FRAMES] frames before it through, so a frame looks the same
  * however it was reached.

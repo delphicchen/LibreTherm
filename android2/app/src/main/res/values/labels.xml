@@ -14,9 +14,7 @@
     <string name="palette_rainbow">rainbow</string>
     <string name="palette_nipy_spectral">nipy_spectral</string>
 
-    <string name="upscaler_anime4k">Anime4K</string>
     <string name="upscaler_ncnn">Thermal SR</string>
-    <string name="upscaler_bicubic">Bicubic</string>
 
     <string name="ffc">FFC</string>
 </resources>

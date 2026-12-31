@@ -370,8 +370,8 @@ object S {
     }
     fun accelOtherSize(w: Int, h: Int) = t("not set up for $w×$h yet: the automatic device runs", "還沒有為 $w×$h 設定，目前用自動選的裝置", "还没有为 $w×$h 设置，目前用自动选的设备")
     fun srModelName(name: String) = when (name) {
-        "full" -> t("Full — sharpest", "完整 — 最清晰", "完整 — 最清晰")
-        "light" -> t("Full (light)", "完整（精簡）", "完整（精简）")
+        "full" -> t("Max — sharpest", "極致 — 最清晰", "极致 — 最清晰")
+        "light" -> t("Full", "完整", "完整")
         "medium" -> t("Medium", "中量", "中量")
         "lite" -> t("Lite — fastest", "輕量 — 最快", "轻量 — 最快")
         else -> name

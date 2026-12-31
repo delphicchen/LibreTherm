@@ -36,7 +36,7 @@ import java.util.zip.ZipInputStream
  * (sr_train/PLAN_V6.md). They are told apart by their input blob, `frames` instead of
  * `data` — the frame count alone would look like the first release's RGB input.
  *
- * Like [Anime4kGpu], inference runs on whatever thread calls [render]; ncnn has no
+ * Inference runs on whatever thread calls [render]; ncnn has no
  * per-thread context of its own, and the ViewModel's render thread is the only caller.
  *
  * With an NPU ([open]'s `useNpu`; android2/PLAN_NPU_SR.md) the bundled model runs there

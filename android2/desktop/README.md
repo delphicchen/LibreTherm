@@ -110,8 +110,9 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   The picture follows the window, in proportion or stretched (**Display**). The language is
   the system's or picked under **Settings** (English, 繁體中文, 简体中文), switched at once.
 - **Thermal SR**: the phone's v9 networks (ncnn, `native/sr/`; `models/v9`, sr_train/PLAN_V9.md), each for
-  every camera — **Lite** (32 channels), **Medium** (48), **Full (light)** (64) and **Full** (64, 24
-  layers: the sharpest, about 2.4 times the light one's work). They take the denoised frame, three
+  every camera — **Lite** (32 channels), **Medium** (48), **Full** (64) and **Max** (64, 24
+  layers: the sharpest, about 2.4 times Full's work; up to 0.3.24 these two were called Full (light) and Full,
+  and the options and logs below still say `light` and `full`). They take the denoised frame, three
   raw ones aligned by the phone's own code (`v8_align.h`) and the picture averaged over the frames so far
   (`sr_accum.h`, `sr_finish.h`): that average starts again after a jump in a recording, a turned picture
   or a changed setting. **Auto** (model and
@@ -148,7 +149,7 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   picture upright and turned. AMD's compiler is slow (HX 370, the float models: 23–29 minutes
   each), so there the user picks the models first.
 - **int8 for AMD's NPU**: it turns a float model into bfloat16 (HX 370, 256×192, 0.3.23: light 39 ms,
-  full 76 ms). Full (light) also comes quantised as on the phones, int16 activations and int8 weights
+  full 76 ms). `light` also comes quantised as on the phones, int16 activations and int8 weights
   (`src/main/resources/sr`, made by `sr_train/scripts/export_onnx_a16w8.py` from the same
   checkpoint), and is tried first; the float one, its PReLU written as Mul + Max, follows if the
   engine refuses it. On ONNX Runtime's CPU: at most 8 of 255 from the float picture, 0.4 on

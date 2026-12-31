@@ -85,7 +85,7 @@ https://github.com/user-attachments/assets/e746394e-5896-42d5-a722-6e5bf1a623f8
 | 🎚️ **發射率可調** | ε 0.10–1.00 自由設定，皮膚、霧面塗漆、木材一鍵套用。 |
 | 🌡️ **°C 或 °F** | 所有溫度可用攝氏或華氏顯示；錄影檔仍存攝氏。 |
 | 🚀 **4× AI 超解析** | 針對熱影像微調的 Real-ESRGAN 模型，透過 **LiteRT** 或 **ncnn + Vulkan** 在 GPU 上執行，把 160×120 變成清晰的 640×480。 |
-| ✨ **Anime4K GPU 放大** | 即時 CNN shader，畫面銳利乾淨。 |
+| 🎚️ **Thermal SR 面板** | 點「Thermal SR」：在極致（160×120 相機）、完整、中量、輕量、微型、原生之間切換，旁邊就是整機耗電和每幀時間的曲線，馬上看出每個選擇的代價。 |
 | 📸 **拍照** | 一鍵存成 PNG；開著可見光融合時，一次存下同一瞬間的可見光（彩色）、紅外、融合三張。 |
 | 🎬 **錄影** | 硬體 **HEVC/H.265** 編碼，不支援時自動改用 H.264。 |
 | 🌡️ **溫度碼流** | 拍照與錄影可另存 `.mgt` 溫度檔，記下每個像素的 °C；事後在 App 內開啟，任一幀、任一點都能讀出溫度，畫面套用與即時畫面相同的降噪與超分。 |
@@ -111,7 +111,7 @@ https://github.com/user-attachments/assets/e746394e-5896-42d5-a722-6e5bf1a623f8
 | 🎞️ **播放 `.mgt` 溫度檔** | 手機拍照或錄影時一起存的溫度檔：播放、逐幀、拖曳、0.25–4 倍速，色盤、顯示 γ、自動或手動範圍、時域降噪、DDE 都和手機一樣。 |
 | 🌡️ **任意點讀溫度** | 最高 / 最低 / 中心標記，游標所在點的溫度，點一下固定測點；讀數列就在畫面正下方——讀數一律來自原始溫度。 |
 | 📷 **即時影像** | InfiRay Tiny1C / Tiny1B / Tiny2C 走系統內建的鏡頭驅動（不用裝驅動）；MAG160 用模擬器執行原廠 SDK（SDK 檔要自備，LibreTherm 不附）；HIK 4117 沿用手機版協定。都可以錄成 `.mgt`，也能同時錄成帶有標記和色條的 MP4，任何播放器都能開；開啟的 `.mgt` 也能匯出成 MP4，超解析和補幀照畫面存下來。**Tiny 和 HIK 還沒在實機上測過。** |
-| 🧠 **GPU 超解析** | 手機版的超解析模型（v9：輕量、中量、完整精簡、完整），透過 Vulkan 跑在 Intel / AMD / NVIDIA 顯卡，Intel 內顯和 NPU 另用 OpenVINO（快好幾倍），AMD Ryzen AI 300 以後的 NPU 和 NVIDIA RTX 30 以後的顯示卡可用 Windows ML（實驗性，需 Windows 11 24H2，按一次按鈕設定），Linux 上的 NVIDIA GTX 16／RTX 20 以後可另外下載 CUDA（1.2 GB，按一次按鈕），或跑在 CPU；「自動」會先量這台電腦的速度，挑跟得上相機幀率的最清晰模型和最快的裝置。補幀 ×2 在自己的執行緒上跑，顯示幀率加倍。 |
+| 🧠 **GPU 超解析** | 手機版的超解析模型（v9：輕量、中量、完整、極致），透過 Vulkan 跑在 Intel / AMD / NVIDIA 顯卡，Intel 內顯和 NPU 另用 OpenVINO（快好幾倍），AMD Ryzen AI 300 以後的 NPU 和 NVIDIA RTX 30 以後的顯示卡可用 Windows ML（實驗性，需 Windows 11 24H2，按一次按鈕設定），Linux 上的 NVIDIA GTX 16／RTX 20 以後可另外下載 CUDA（1.2 GB，按一次按鈕），或跑在 CPU；「自動」會先量這台電腦的速度，挑跟得上相機幀率的最清晰模型和最快的裝置。補幀 ×2 在自己的執行緒上跑，顯示幀率加倍。 |
 | 📐 **分析工具** | 最多 8 個測點和 8 個框（平均 / 最高 / 最低）、剖面線和曲線、直方圖；拍照（PNG + 單幀 `.mgt`，Ctrl+S），可在畫面下方附上所有數值；匯出單幀溫度或整段錄影讀數的 CSV。 |
 | 📄 **報告** | 一個 HTML 檔（Ctrl+P）：影像和標記、點／面／線分析、相對統計、時間趨勢和趨勢線；列印可轉成 PDF。 |
 | 🎯 **發射率** | 設定 ε 和反射溫度，在電腦上換算（8–14 µm 波段輻射），不寫入熱像儀。 |
@@ -196,7 +196,7 @@ Magnity **MAG-Mx / MAG-Cx** USB 熱像儀（VID `0x833C`）硬體很好，但原
 - [libseek-thermal](https://github.com/OpenThermal/libseek-thermal)（MIT）與 [seek-thermal-documentation](https://github.com/lod/seek-thermal-documentation)：
   Seek Thermal Compact / Compact PRO 的 USB 協定。
 - 每一位在 issue、EEVblog、Reddit 回報、測試和討論的人。
-- 本專案用到的開源成果：ncnn、Real-ESRGAN、Anime4K、LiteRT、Dynarmic、libusb、Compose Multiplatform；
+- 本專案用到的開源成果：ncnn、Real-ESRGAN、LiteRT、Dynarmic、libusb、Compose Multiplatform；
   訓練資料來自 FLIR ADAS 和 CIDIS——詳見 [`THIRD_PARTY_NOTICES.md`](android2/THIRD_PARTY_NOTICES.md)。
 
 ## 📜 授權

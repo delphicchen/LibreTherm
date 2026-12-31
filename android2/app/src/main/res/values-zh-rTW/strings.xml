@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep values/, values-zh-rTW/ and values-zh-rCN/ in step: same names, same format args.
-     Product and measurement terms (MIN/MAX/SPOT, FFC, ε, Anime4K, Thermal SR, Bicubic, MSX, IR, MEMC,
+     Product and measurement terms (MIN/MAX/SPOT, FFC, ε, Thermal SR, MSX, IR, MEMC,
      ncnn, SDK) stay in English in every language. -->
 <resources>
     <string name="language">語言</string>
@@ -18,16 +18,15 @@
     <string name="snap">拍照</string>
     <string name="rec">錄影</string>
     <string name="stop">停止</string>
-    <string name="sr_mode_title">超分模式</string>
-    <string name="sr_mode_native">原始解析度</string>
+    <string name="sr_mode_native">原生</string>
     <string name="sr_needs_model">Thermal SR 需要訓練好的模型 —— 從下方載入模型包，或把 .param/.bin 放到\n%1$s</string>
     <string name="load_sr_model">載入 SR 模型（.zip）…</string>
     <string name="use_builtin">改用內建</string>
     <string name="sr_model_builtin">Thermal SR 模型：內建</string>
     <string name="sr_model_imported">Thermal SR 模型：已匯入（%1$s）</string>
-    <string name="sr_tier">超分模型大小</string>
+    <string name="sr_tier">模型大小</string>
     <string name="sr_tier_full">完整</string>
-    <string name="sr_tier_full_light">完整（省電）</string>
+    <string name="sr_tier_max">極致</string>
     <string name="sr_tier_medium">中量</string>
     <string name="sr_tier_lite">輕量</string>
     <string name="sr_tier_micro">微型</string>
@@ -277,13 +276,12 @@
     <string name="n_export_failed">匯出失敗：%1$s</string>
     <string name="n_not_calib">不是融合校正檔</string>
     <string name="n_ncnn_loaded">ncnn 模型已載入（%1$s）</string>
-    <string name="n_no_ncnn">%1$s/ 裡沒有 ncnn 模型 —— 改用 Anime4K</string>
-    <string name="n_ncnn_failed">ncnn 失敗，改用 Anime4K：%1$s</string>
+    <string name="n_no_ncnn">%1$s/ 裡沒有超分模型 —— 改為顯示原生畫面</string>
+    <string name="n_ncnn_failed">Thermal SR 失敗，改為顯示原生畫面：%1$s</string>
     <string name="n_snapdragon_apk">這支驍龍手機的 NPU 可以加速超分：到 GitHub Releases 下載驍龍版（…-snapdragon.apk）直接覆蓋安裝。</string>
-    <string name="n_sr_too_slow">Thermal SR 在這台相機太慢（每幀 %1$.0f ms，約 %2$.0f fps）—— 已改用 Anime4K。再選一次 Thermal SR 就會保留。</string>
+    <string name="n_sr_too_slow">Thermal SR 在這台相機太慢（每幀 %1$.0f ms，約 %2$.0f fps）—— 已改為原生畫面。再選一次大小就會保留。</string>
     <string name="n_hd_down">高畫質在這支手機太慢（每幀 %1$.0f ms）—— 已改用較輕的做法。關掉再打開就會重試。</string>
     <string name="n_sr_tier_down">Thermal SR 在這台相機太慢（每幀 %1$.0f ms，約 %2$.0f fps）—— 已改用%3$s模型。再選一次大小就會保留。</string>
-    <string name="n_anime4k_failed">Anime4K GPU 失敗，改用 Bicubic：%1$s</string>
     <string name="n_sr_imported">SR 模型已匯入（%1$s）—— 選 Thermal SR 即可使用</string>
     <string name="n_sr_import_failed">SR 模型匯入失敗：%1$s</string>
     <string name="n_using_builtin">已改用內建 SR 模型</string>
@@ -326,6 +324,7 @@
     <!-- processor panel (the Accel tag) -->
     <string name="accel_title">處理器設定</string>
     <string name="accel_draw">整機耗電</string>
+    <string name="accel_time">每幀時間</string>
     <string name="accel_battery_temp">電池溫度</string>
     <string name="accel_charging">充電中</string>
     <string name="accel_off">未開啟</string>

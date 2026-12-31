@@ -8,7 +8,7 @@ one for every other size.
 
 Produced by sr_train/ (see sr_train/README.md and docs/THERMAL_SR_MODEL.md). The app
 works without them — the Thermal SR upscaler simply reports that no model is installed
-and falls back to Anime4K. A model in the app's external files dir overrides a bundled
+and shows the native picture. A model in the app's external files dir overrides a bundled
 one, which is how to test a new model without rebuilding: in the drawer, **Load SR model
 (.zip)…** imports a package — a zip of the `thermal_<w>x<h>_fp16.param/.bin` files, as the
 Colab export produces — and **Use built-in** removes it again. `adb push` into

@@ -1,6 +1,6 @@
 // ncnn + Vulkan bridge for the thermal super-resolution model.
 //
-// Same contract as the Anime4K path: in goes the scalar temperature field (before
+// The contract: in goes the scalar temperature field (before
 // colouring), out comes palette-mapped ARGB at 4x. Doing the normalisation, the network
 // and the palette lookup in one call keeps the per-frame JNI traffic to two arrays.
 //

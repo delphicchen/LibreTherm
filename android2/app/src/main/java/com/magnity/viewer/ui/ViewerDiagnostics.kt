@@ -57,17 +57,13 @@ internal fun ViewerViewModel.debugText(): String {
     perf.refreshHz = systemLoad.refreshHz            // "late" is against the rate shown now
     sb.append("\n").append(perf.text())
     // this app's GPU share, from its own GPU stage time × frame rate: there whatever the
-    // phone lets an app read (Vulkan SR: the net time; Anime4K: the upscale stage)
-    val gpuMs = when {
-        srFrame && srVulkan -> srMs[1]
-        renderPath.startsWith("Anime4K") -> stageMs[ST_UP]
-        else -> null
-    }
+    // phone lets an app read (Vulkan SR: the net time)
+    val gpuMs = if (srFrame && srVulkan) srMs[1] else null
     gpuMs?.let { sb.append(" · app GPU ≈%.0f%%".format(minOf(100f, it * fps / 10f))) }
     srFrame = false
     // what the frame is made of: enough to tell a frozen or flat stream from a
     // display problem in a user's screenshot
-    sb.append("\n$paletteName γ%.2f${if (autoGamma) " AUTO" else ""} · ${upscaler.name}".format(shownGamma) + " ×$upscale → $renderPath")
+    sb.append("\n$paletteName γ%.2f${if (autoGamma) " AUTO" else ""} ".format(shownGamma) + " · $renderPath")
     lastFrame?.let {
         sb.append("\nT %.2f..%.2f °C · scale %.2f..%.2f · Δ %.3f °C"
             .format(it.tempMin, it.tempMax, it.scaleLoC, it.scaleHiC, frameDiffC))
