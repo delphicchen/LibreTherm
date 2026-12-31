@@ -5,7 +5,7 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
-## 2.30 — not released yet
+## 2.30 — 2026-12-31
 - **Detail enhancement (DDE) redone**: it now works on the finished Thermal SR picture. The old one took faint texture for noise and
   wiped most of it; this one brings it out, with hardly any extra flicker. Its switch moved to the *Thermal SR* panel.
 - **Thermal SR panel**: the model's picture size and the High quality one are shown apart.
