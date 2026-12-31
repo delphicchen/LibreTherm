@@ -4,6 +4,7 @@
 // Run: sh run.sh   (BENCH=1 also times it)
 #include "../../../app/src/main/cpp/fusion_hd.h"
 #include "../../../app/src/main/cpp/row_pool.h"
+#include "../../../app/src/main/cpp/sr_detail.h"
 #include "../../../app/src/main/cpp/sr_finish.h"
 
 #include <chrono>
@@ -388,8 +389,56 @@ static void shownAverage() {
     CHECK(with >= 20 && without >= 2, "v9 planes: %d frames with an average, %d without", with, without);
 }
 
+/** Detail enhancement (sr_detail.h): faint texture gets stronger, bare noise and a hard edge do not. */
+static void detail() {
+    std::mt19937 rng(5);
+    std::normal_distribution<float> N(0.f, 1.f);
+    const float noise = 0.02f;                       // the sensor's; an averaged picture keeps a fifth of it
+    srdetail::State s; srdetail::Work k;
+    srmotion::Motion still;
+    // left third: texture ±0.02; middle: nothing; right: a step of 0.5 (kept clear of the ends)
+    auto truth = [](float x) { return x < W / 3.f ? 0.4f + 0.02f * std::sin(0.45f * x) : x < W * 0.8f ? 0.4f : 0.9f; };
+    Vec before, added(16 * (size_t)w * h), last;
+    for (int f = 0; f < 12; f++) {
+        Vec p(16 * (size_t)w * h), raw((size_t)w * h), calm((size_t)w * h);
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) p[(size_t)y * W + x] = truth(x);
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            const size_t i = (size_t)y * w + x;
+            calm[i] = truth(4 * x + 1.5f); raw[i] = calm[i] + noise * N(rng);
+            const float e = 0.2f * noise * N(rng);
+            for (int j = 0; j < 16; j++) p[(size_t)(4 * y + j / 4) * W + 4 * x + j % 4] += e;
+        }
+        before = p;
+        srdetail::enhance(s, k, f ? &still : nullptr, p.data(), raw.data(), calm.data(), w, h, 20, 30, true, 4, par);
+        last = p;
+        for (size_t i = 0; i < p.size(); i++) added[i] = p[i] - before[i];
+    }
+    auto spread = [&](const Vec& v, int x0, int x1) {
+        double a = 0, b = 0; int c = 0;
+        for (int y = 40; y < H - 40; y++) for (int x = x0; x < x1; x++) { const double q = v[(size_t)y * W + x]; a += q; b += q * q; c++; }
+        return std::sqrt(b / c - a / c * a / c);
+    };
+    const double t0 = spread(before, 20, W / 3 - 40), t1 = spread(last, 20, W / 3 - 40);
+    const double q0 = spread(before, W / 3 + 60, W * 8 / 10 - 60), q1 = spread(last, W / 3 + 60, W * 8 / 10 - 60);
+    CHECK(std::fabs(s.noise - 10 * noise) < 1.5f * noise, "detail: noise %g, want %g", s.noise, 10 * noise);
+    CHECK(t1 > 1.5 * t0, "detail: texture x%.2f", t1 / t0);
+    CHECK(q1 < 1.5 * q0, "detail: noise x%.2f", q1 / q0);
+    float over = 0;
+    for (int y = 40; y < H - 40; y++) for (int x = W * 8 / 10 - 30; x < W * 8 / 10 + 30; x++) over = std::max(over, std::fabs(added[(size_t)y * W + x]));
+    CHECK(over < 0.05f, "detail: %g added beside an edge", over);
+    // the same on one thread, and nothing carried over what is not the same scene
+    srdetail::State a, b; srdetail::Work ka, kb;
+    Vec raw((size_t)w * h, 0.4f), p = before, q = before;
+    srdetail::enhance(a, ka, nullptr, p.data(), raw.data(), raw.data(), w, h, 0, 1, true, 4, par);
+    srdetail::enhance(b, kb, nullptr, q.data(), raw.data(), raw.data(), w, h, 0, 1, true, 1, par);
+    double worst = 0;
+    for (size_t i = 0; i < p.size(); i++) worst = std::max(worst, (double)std::fabs(p[i] - q[i]));
+    CHECK(worst < 1e-4, "detail: bands differ by %g", worst);
+    std::printf("detail: texture x%.2f, noise x%.2f, beside an edge %.3f\n", t1 / t0, q1 / q0, over);
+}
+
 int main(int argc, char** argv) {
-    shownAverage(); averaging(); turning(); fastPan(); movingObject(); finish(); badNumbers(); fusion(); cameraFrame();
+    detail(); shownAverage(); averaging(); turning(); fastPan(); movingObject(); finish(); badNumbers(); fusion(); cameraFrame();
     if (argc > 1 && std::string(argv[1]) == "bench") {
         std::mt19937 rng(1); sraccum::State s; double t = 0;
         for (int k = 0; k < 20; k++) {

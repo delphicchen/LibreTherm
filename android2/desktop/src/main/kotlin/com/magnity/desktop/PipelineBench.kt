@@ -45,7 +45,7 @@ object PipelineBench {
                 val ow = h; val oh = w
                 val s = lap("denoise") { dn.apply(o, 0).copyOf() }
                 val (lo, hi) = lap("autoRange") { ImageOps.autoRange(s, 1f) }
-                val d = lap("DDE") { dde.apply(s, ow, oh, lo, hi) }
+                val d = lap("DDE") { dde.apply(s, o, ow, oh, lo, hi) }
                 if (pass == 1) for (v in d) ddeHash = 31 * ddeHash + v.toRawBits()
                 val g = lap("AUTO γ") { ag.update(d, lo, hi) }
                 val lut = lap("palette LUT") { Palettes.lut("ironbow", g) }

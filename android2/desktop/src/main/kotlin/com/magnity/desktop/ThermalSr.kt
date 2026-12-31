@@ -262,14 +262,14 @@ object ThermalSr {
 
         /** [field] (°C) and the fields before it, newest first → palette-mapped ARGB at ×4,
          *  this session's buffer, valid until the next call. [lead]: the denoised current field for
-         *  a model that takes one (default: [field]). */
+         *  a model that takes one (default: [field]). [detail]: with detail enhancement (sr_detail.h). */
         fun run(field: FloatArray, history: List<FloatArray>, w: Int, hh: Int, lo: Float, hi: Float, lut: IntArray,
-                lead: FloatArray? = null, next: Next = Next.FRESH): IntArray {
+                lead: FloatArray? = null, next: Next = Next.FRESH, detail: Boolean = false): IntArray {
             val n = w * hh
             if (wm && w < hh) {
                 // Windows ML's models are compiled lying down, once for both ways to hold a camera
                 fun lie(f: FloatArray) = if (f.size == n) FloatArray(n).also { t -> turn(w, hh) { from, to -> t[to] = f[from] } } else f
-                val r = run(lie(field), history.map(::lie), hh, w, lo, hi, lut, lead?.let(::lie), next)
+                val r = run(lie(field), history.map(::lie), hh, w, lo, hi, lut, lead?.let(::lie), next, detail)
                 if (upright.size != r.size) upright = IntArray(r.size)
                 return upright.also { u -> turn(hh * 4, w * 4) { from, to -> u[to] = r[from] } }
             }
@@ -293,15 +293,16 @@ object ThermalSr {
                 stack
             }
             val wk = worker
-            if (wk != null) wk.run(input, ld + 1 + past.size, lo, hi, lut, out, t, next)
-            else runRaw(input, ld + 1 + past.size, w, hh, lo, hi, lut, out, next)
+            if (wk != null) wk.run(input, ld + 1 + past.size, lo, hi, lut, out, t, next, detail)
+            else runRaw(input, ld + 1 + past.size, w, hh, lo, hi, lut, out, next, detail)
             if (firstRun) { firstRun = false; if (opener == null) WinMl.survived() }
             return out
         }
 
         /** The stacked fields as the network takes them ([run]) into [argb]. */
-        internal fun runRaw(input: FloatArray, count: Int, w: Int, hh: Int, lo: Float, hi: Float, lut: IntArray, argb: IntArray, next: Next) {
-            nativeNext(h, next.ordinal)
+        internal fun runRaw(input: FloatArray, count: Int, w: Int, hh: Int, lo: Float, hi: Float, lut: IntArray, argb: IntArray, next: Next,
+                            detail: Boolean) {
+            nativeNext(h, next.ordinal, detail)
             check(nativeRun(h, input, count, w, hh, lo, hi, lut, model.inCh, argb)) { nativeLastError() }
             nativeTimings(h, t)
         }
@@ -459,7 +460,7 @@ object ThermalSr {
     private external fun nativeInit(param: String, bin: String, gpu: Int, threads: Int): Long
     internal fun release(h: Long) = nativeRelease(h)
     private external fun nativeRelease(h: Long)
-    private external fun nativeNext(h: Long, next: Int)
+    private external fun nativeNext(h: Long, next: Int, detail: Boolean)
     private external fun nativeTimings(h: Long, out: FloatArray)
     private external fun nativeRun(h: Long, field: FloatArray, planes: Int, w: Int, hh: Int, lo: Float, hi: Float,
                                    lut: IntArray, inCh: Int, out: IntArray): Boolean

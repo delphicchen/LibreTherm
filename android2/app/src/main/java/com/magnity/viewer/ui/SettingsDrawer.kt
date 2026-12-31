@@ -163,8 +163,6 @@ private fun PictureSettings(vm: ViewerViewModel) {
     SettingsSwitch(stringResource(R.string.spatial_denoise), vm.spatialDenoise && !vm.thermalSrActive,
                    { vm.spatialDenoise = it }, enabled = !vm.thermalSrActive,
                    hint = if (vm.thermalSrActive) stringResource(R.string.spatial_off_sr) else null)
-    SettingsSwitch(stringResource(R.string.detail_enhance), vm.detailEnhance, { vm.detailEnhance = it },
-                   hint = stringResource(R.string.detail_enhance_hint))
     // auto range floor: what it is and which way to turn it behind its ⓘ
     SettingsItem(stringResource(R.string.min_span), TempUnit.fmtDelta(vm.minSpan),
                  stringResource(R.string.min_span_hint)) {

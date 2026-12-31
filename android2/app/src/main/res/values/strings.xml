@@ -31,7 +31,6 @@
     <string name="sr_tier_medium">Medium</string>
     <string name="sr_tier_lite">Lite</string>
     <string name="sr_tier_micro">Micro</string>
-    <string name="sr_tier_hint">Lighter = cooler phone, slightly less detail.</string>
     <string name="sr_size_hd">%1$s (HQ %2$s)</string>
     <string name="readout_rate">Readout refresh</string>
     <string name="readout_rate_hint">0.1 – 10 Hz. Snapshots and recordings unaffected.</string>
@@ -137,8 +136,8 @@
     <string name="hd_picture_hint">averages frames against noise; finer visible detail and lines</string>
     <string name="temporal_denoise">Temporal denoise</string>
     <string name="spatial_denoise">Spatial denoise</string>
-    <string name="detail_enhance">Detail enhancement (DDE)</string>
-    <string name="detail_enhance_hint">display only — colours no longer scale with °C</string>
+    <string name="detail_enhance">DDE detail</string>
+    <string name="detail_enhance_hint">DDE: colours no longer match °C exactly</string>
     <string name="frame_interp_hint">display only — smoother motion, half a frame later; readouts use real frames</string>
     <string name="module_tnr">Module temporal filter (TNR)</string>
     <string name="module_tnr_hint">The camera\'s own noise filter: lower it if moving things trail. Default turns it off on a Tiny1C in low gain, where it trails. Not saved in the camera, a replug without the app brings its default back.</string>

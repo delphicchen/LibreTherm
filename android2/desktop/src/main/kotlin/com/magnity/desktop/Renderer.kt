@@ -103,13 +103,12 @@ class Renderer {
     private var srFailedFor = ""
     private val srHistory = ArrayDeque<FloatArray>()
     private val rawHistory = ArrayDeque<FloatArray>()
-    private var srHistoryDde = false           // [srHistory] holds DDE's fields
     private var srLast = -2
     /** What the last frame's field depended on, and whether Thermal SR drew it: its average of
      *  pictures goes on only with the same. */
     private var drawnAs: Any? = null
     private var onScreen = false
-    private fun fieldLook(l: Look) = listOf(l.emisCustom, l.emissivity, l.reflected, l.denoise, l.dde)
+    private fun fieldLook(l: Look) = listOf(l.emisCustom, l.emissivity, l.reflected, l.denoise)
     private var srFrom: Any? = null
 
     /** AUTO device, checked on live frames: [ThermalSr.timedAuto] times it once, idle, but in a
@@ -145,11 +144,11 @@ class Renderer {
         val seek = idx != srLast + 1 || f !== srFrom || turned
         val filterGap = look.denoise && (idx != filteredUpTo + 1 || f !== filteredFrom)
         if (filterGap || turned || idx != srLast + 1 || f !== srFrom) {
-            denoise.reset(); dde.reset(); clearHistory()
+            denoise.reset(); clearHistory()
             for (j in maxOf(0, idx - (if (look.denoise) WARM_FRAMES else SR_HISTORY)) until idx) {
                 val t = orient(withEmissivity(f.frame(j).temps, f.emissivity, look), f.width, f.height, look)
                 val shown = filter(t, look)
-                pushHistory(t, if (look.dde) null else shown, look)
+                pushHistory(t, shown)
             }
             srFrom = f; srLast = idx - 1
         }
@@ -164,7 +163,7 @@ class Renderer {
      *  runs on from the frame before. */
     fun renderLive(source: Any, t: FloatArray, w: Int, h: Int, n: Int, tMs: Long, look: Look, baseEmissivity: Float = 1f): Rendered {
         val turned = orientationChanged(look)
-        if (source !== filteredFrom || !look.denoise || filteredUpTo < 0 || turned) { denoise.reset(); dde.reset() }
+        if (source !== filteredFrom || !look.denoise || filteredUpTo < 0 || turned) denoise.reset()
         filteredUpTo = if (look.denoise) n else -2
         filteredFrom = source
         val (ow, oh) = orientedSize(w, h, look)
@@ -190,14 +189,11 @@ class Renderer {
     private fun filter(t: FloatArray, look: Look): FloatArray =
         if (look.denoise) denoise.apply(t, 0).copyOf().also { if (denoise.lastSceneCut) clearHistory() } else t
 
-    /** A frame joins the SR history: [raw], and [disp] as drawn (null: not known). DDE on / off
-     *  changes what the drawn fields are, so they never mix. */
-    private fun pushHistory(raw: FloatArray, disp: FloatArray?, look: Look) {
-        if (srHistoryDde != look.dde) { srHistory.clear(); srHistoryDde = look.dde }
+    /** A frame joins the SR history: [raw], and [shown], denoised. */
+    private fun pushHistory(raw: FloatArray, shown: FloatArray) {
         rawHistory.addFirst(raw.copyOf())
         while (rawHistory.size > SR_HISTORY) rawHistory.removeLast()
-        if (disp == null) return
-        srHistory.addFirst(disp.copyOf())
+        srHistory.addFirst(shown.copyOf())
         while (srHistory.size > SR_HISTORY) srHistory.removeLast()
     }
 
@@ -305,28 +301,25 @@ class Renderer {
             rangeGlide.snap()
             look.lo to maxOf(look.hi, look.lo + 0.1f)
         }
-        val disp = if (look.dde) dde.apply(shown, w, h, lo, hi) else shown
         val gamma = if (look.autoGamma) {
             if (from !== gammaFrom) { autoGamma.reset(); gammaFrom = from }
-            autoGamma.update(disp, lo, hi)
+            autoGamma.update(shown, lo, hi)
         } else look.gamma
         val lut0 = Palettes.lut(look.palette, gamma)
         var srNote = ""
         val rawBefore = rawHistory.toList()
-        val drawnBefore = if (srHistoryDde == look.dde) srHistory.toList() else emptyList()
-        pushHistory(t, disp, look)
+        val drawnBefore = srHistory.toList()
+        pushHistory(t, shown)
         val follows = next ?: if (rawBefore.isEmpty() || !onScreen || fieldLook(look) != drawnAs) ThermalSr.Next.FRESH else ThermalSr.Next.ON
         drawnAs = fieldLook(look); onScreen = false
         if (look.sr) {
             val session = srSession(look, w, h)
             if (session != null) {
                 val c0 = System.nanoTime()
-                // v8 takes the unfiltered fields (and the denoised one in front); with DDE the
-                // drawn field alone, standing in for the others, as on the phone
-                val v8 = session.model.aligned
+                // v8 takes the unfiltered fields (and the denoised one in front)
                 val out = runCatching {
-                    if (v8 && !look.dde) session.run(t, rawBefore, w, h, lo, hi, lut0, lead = shown, next = follows)
-                    else session.run(disp, if (v8) emptyList() else drawnBefore, w, h, lo, hi, lut0, next = follows)
+                    if (session.model.aligned) session.run(t, rawBefore, w, h, lo, hi, lut0, lead = shown, next = follows, detail = look.dde)
+                    else session.run(shown, drawnBefore, w, h, lo, hi, lut0, next = follows, detail = look.dde)
                 }
                 out.onSuccess { argb ->
                     onScreen = true
@@ -335,7 +328,7 @@ class Renderer {
                                     "SR ${session.model.name} · ${session.device}" +
                                         (if (session.threads > 0) " ${session.threads}T" else "") +
                                         " · %.1f ms".format(session.netMs()), emis,
-                                    disp.copyOf(), gamma)
+                                    shown.copyOf(), gamma)
                 }.onFailure { e -> session.close(); sr = null
                     // the next frame goes to AUTO's device
                     if (session.gpu >= WinMl.FIRST) { wmFailed += session.gpu; System.err.println("SR on ${session.device}: ${e.message}") }
@@ -343,6 +336,7 @@ class Renderer {
             }
             srNote = srFailed ?: ""
         }
+        val disp = if (look.dde) dde.apply(shown, t, w, h, lo, hi) else shown      // without Thermal SR
         val s = if (look.smooth) SCALE else 1
         val up = if (s > 1) ImageOps.resizeBicubic(disp, w, h, w * s, h * s) else disp
         val lut = lut0

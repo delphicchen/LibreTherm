@@ -74,9 +74,9 @@ private fun ShareBar(share: Float?) {
 }
 
 /** [AccelStep] with too many choices to stand beside the name: they take the whole width under
- *  it, with a [hint] below. */
+ *  it. */
 @Composable
-internal fun <T> SizeStep(title: String, value: String?, share: Float?, hint: String, options: List<Pair<T, String>>,
+internal fun <T> SizeStep(title: String, value: String?, share: Float?, options: List<Pair<T, String>>,
                           selected: T?, onPick: (T) -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(TILE_BG).padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
            verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -86,7 +86,6 @@ internal fun <T> SizeStep(title: String, value: String?, share: Float?, hint: St
         }
         Segmented(options, selected, byLength = true, onPick = onPick)
         ShareBar(share)
-        Text(hint, color = DIM, fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.padding(horizontal = 4.dp))
     }
 }
 

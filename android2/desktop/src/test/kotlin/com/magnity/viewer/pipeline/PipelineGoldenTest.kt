@@ -37,7 +37,7 @@ class PipelineGoldenTest {
             "median3x3" to crc(ImageOps.median3x3(f, w, h)),
             "bilateral" to crc(ImageOps.bilateral(f, w, h, 5, 0.3f, 2f)),
             "bicubic" to crc(ImageOps.resizeBicubic(f, w, h, w * 2, h * 2)),
-            "dde" to crc(DetailEnhance().apply(f, w, h, lo, hi)),
+            "dde" to crc(DetailEnhance().apply(t, field(47), w, h, lo, hi)),
             "ironbow" to crc(Palettes.lut("ironbow")),
             "ironbow_g0.7" to crc(Palettes.lut("ironbow", 0.7f)),
             "autorange" to crc(floatArrayOf(lo, hi)),
@@ -53,13 +53,13 @@ class PipelineGoldenTest {
     }
 
     private companion object {
-        /** 2026-12-13, android 2.17.9 / desktop 0.3.6. */
+        /** 2026-12-13, android 2.17.9 / desktop 0.3.6; dde 2026-12-31. */
         val GOLDEN: Map<String, Long> = mapOf(
             "temporal" to 353980270L,
             "median3x3" to 3146064803L,
             "bilateral" to 2770291552L,
             "bicubic" to 3891778452L,
-            "dde" to 975593415L,
+            "dde" to 1738083891L,
             "ironbow" to 3193641058L,
             "ironbow_g0.7" to 987676939L,
             "autorange" to 3716293778L,

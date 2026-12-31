@@ -61,8 +61,8 @@ object S {
     val useCurrent get() = t("Use current", "用目前範圍", "用当前范围")
     val denoise get() = t("Temporal denoise", "時域降噪", "时域降噪")
     val dde get() = t("Detail enhancement (DDE)", "細節增強（DDE）", "细节增强（DDE）")
-    val ddeHint get() = t("display only — colours no longer scale with °C", "只影響畫面 — 顏色不再與溫度成正比",
-                    "仅影响画面 — 颜色不再与温度成正比")
+    val ddeHint get() = t("display only — colours no longer match °C exactly", "只影響畫面 — 顏色不再精確對應溫度",
+                    "仅影响画面 — 颜色不再精确对应温度")
     val smooth get() = t("Smooth ×4 (bicubic)", "平滑 ×4（雙三次）", "平滑 ×4（双三次）")
     val flatField get() = t("Flat field (lens ring)", "平場校正（鏡頭鍋蓋）", "平场校正（镜头锅盖）")
     val flatHint get() = t("For a bigger or add-on lens whose edge reads colder than the centre: hold something matte, flat and not shiny (cardboard, a book cover, a wall) close in front of the lens so it fills the view — near, not touching — click Calibrate and hold still for a few seconds; best after the camera has run 5–10 minutes. Kept per camera; nothing is written to the camera.",

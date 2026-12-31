@@ -102,14 +102,16 @@ internal fun AccelPanel(vm: ViewerViewModel, onClose: () -> Unit) {
     }
 }
 
-/** A panel's title, the phone's draw beside a [second] chart, and the frame rates and loads. */
+/** A panel's title ([beside] it, before the ✕: a switch), the phone's draw beside a [second] chart, and
+ *  the frame rates and loads. */
 @Composable
-internal fun PanelHeader(title: String, st: AccelStats?, onClose: () -> Unit, second: @Composable (Modifier) -> Unit) {
+internal fun PanelHeader(title: String, st: AccelStats?, onClose: () -> Unit, beside: @Composable () -> Unit = {}, second: @Composable (Modifier) -> Unit) {
     val l = st?.load
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = FG, fontSize = 16.sp,
                  fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 4.dp))
+            beside()
             Text("✕", color = DIM, fontSize = 18.sp,
                  modifier = Modifier.clip(CircleShape).clickable(onClick = onClose).padding(horizontal = 12.dp, vertical = 4.dp))
         }

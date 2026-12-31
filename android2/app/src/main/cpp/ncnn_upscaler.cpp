@@ -40,6 +40,7 @@
 #include "net.h"
 #include "row_pool.h"
 #include "sr_core.h"
+#include "sr_detail.h"
 #include "sr_finish.h"
 #include "v8_align.h"
 
@@ -66,11 +67,14 @@ struct Session {
     int hdStream = 0;               // whose average: 0 none, 1 live, 2 playback, 3 live's, left as it is
     bool hdFresh = false;           // the average starts again with this frame
     bool hdTexture = true;          // sraccum::detail: what the network left out, averaged and added back
+    bool hdDetail = false;          // detail enhancement (sr_detail.h)
     float lo = 0.f, hi = 1.f;       // NPU path: the display range of the last prep
     const float* raw = nullptr;     // the current field as raw as the model gets it, 0..1
     srfinish::Buffers hd;
     sraccum::State live, play;
     sraccum::State look;            // hdStream 3's copy of live, from the prep to the picture (v9)
+    srdetail::State detLive, detPlay, detOnce;   // detOnce: a picture that joins no average
+    srdetail::Work det;
     int ready = -1;                 // v9: sraccum::recall's answer for this frame, 0 or 1; −1 = not a v9 model
 };
 
@@ -135,6 +139,13 @@ void postHd(Session* s, const float* o0, const float* o1, const float* o2, int w
         P.keep = sraccum::KEEP_V9;
     }
     srfinish::picture(s, s->hd, acc, o0, o1, o2, s->raw, s->c0.data(), w, h, lo, hi, POST_BANDS, onPool, P, s->ready);
+    if (s->hdStream == 3) s->detOnce = s->detLive;
+    else if (s->hdStream == 0) s->detOnce.reset();
+    srdetail::State& det = s->hdStream == 1 ? s->detLive : s->hdStream == 2 ? s->detPlay : s->detOnce;
+    if (s->hdDetail)
+        srdetail::enhance(det, s->det, acc && acc->kept >= srdetail::SAME ? &acc->m : nullptr, s->hd.sharp.data(),
+                          s->raw, s->c0.data(), w, h, lo, hi, acc != nullptr, POST_BANDS, onPool);
+    else det.reset();
     srfinish::colour(s->hd, w, h, s->hdScale, lut, argb, POST_BANDS, onPool);
     if (s->hdStream == 3) s->look = {};
 }
@@ -468,14 +479,16 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativePost(
 /**
  * How the next nativeRun / nativePost finishes its picture: [scale] 0 = the range guard and the
  * palette, 4w × 4h; 1 or 2 = averaged over time as well (sr_finish.h), 4w·scale × 4h·scale.
- * [stream], [fresh] and [texture]: Session::hdStream, hdFresh, hdTexture.
+ * [stream], [fresh], [texture] and [detail]: Session::hdStream, hdFresh, hdTexture, hdDetail.
  */
 extern "C" JNIEXPORT void JNICALL
 Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativeHd(
-        JNIEnv*, jobject, jlong handle, jint scale, jint stream, jboolean fresh, jboolean texture) {
+        JNIEnv*, jobject, jlong handle, jint scale, jint stream, jboolean fresh, jboolean texture,
+        jboolean detail) {
     auto* s = reinterpret_cast<Session*>(handle);
     if (s == nullptr) return;
     s->hdScale = scale; s->hdStream = stream; s->hdFresh = fresh == JNI_TRUE; s->hdTexture = texture == JNI_TRUE;
+    s->hdDetail = detail == JNI_TRUE;
 }
 
 /** The last nativeRun's split in ms: {input fill, network, palette + copy-out}. */

@@ -428,12 +428,14 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
      *  pixels only while they show: not inside wide search's smaller inset, and not when the CPU
      *  makes the in-between frames (its warp's time goes with the pixels). */
     internal fun hdOut(w: Int, h: Int, stream: Int, fresh: Boolean, texture: Boolean = true): HdOut? {
-        if (!hdPicture || hdSteps >= HD_STEPS) return null
+        val detail = detailEnhance && stream != HdOut.PLAYBACK
+        if (!hdPicture || hdSteps >= HD_STEPS)
+            return if (detail) HdOut(1, HdOut.ONCE, fresh, detail = true) else null
         val cpuWarp = frameInterp && (android.os.Build.VERSION.SDK_INT < 33 || !interpGpu ||
             gpuWarpOk == false || accel == "GPU")
         val twice = hdSteps == 0 && 4 * maxOf(w, h) <= HD_TWICE_MAX_SIDE &&
             (stream != HdOut.LIVE || !(cpuWarp || fusionOn && fusionMode == Fusion.Mode.SEARCH))
-        return HdOut(if (twice) 2 else 1, stream, fresh, texture)
+        return HdOut(if (twice) 2 else 1, stream, fresh, texture, detail)
     }
 
     /** The full size at 160×120 as the lighter network the bigger cameras run: less work for
@@ -639,7 +641,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().remove(flatKey()).apply()
         flatField = null
     }
-    /** DDE on the display ([DetailEnhance]); palette no longer linear in °C while on. */
+    /** DDE on the display, after Thermal SR (cpp/sr_detail.h; without it [DetailEnhance]); palette no
+     *  longer linear in °C while on. */
     var detailEnhance by pref("detail_enhance", false)
     var showMaxRoi by pref("show_max", true)
     /** How long the on-screen MIN / MAX / CTR / ROI numbers hold, in ms: 500 / 1000 / 2000
@@ -1753,15 +1756,15 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         // changes. A copy: the temporal filter hands back its own buffer, and the render
         // thread reads this one while the next frame is being prepared.
         val dn = if (oriented === raw) raw else oriented.copyOf()
-        val shown = if (detailEnhance) detailFilter.apply(dn, ow, oh, slo, shi) else dn
-        if (autoGamma) updateAutoGamma(shown, slo, shi)
+        val shown = if (detailEnhance && !thermalSrActive) detailFilter.apply(dn, raw, ow, oh, slo, shi) else dn
+        if (autoGamma) updateAutoGamma(dn, slo, shi)
 
         lap(ST_RNG, t)
         val before = pushHistory(shown, ow, oh)
         val rawBefore = pushRawHistory(raw)
         // the largest frames: their alignment here, beside the frame the NPU is drawing
         val u = ncnn
-        val ready = if (largeFrame && !detailEnhance && u != null && u.npu && u.aligned)
+        val ready = if (largeFrame && u != null && u.npu && u.aligned)
             alignAhead.of(raw, rawBefore, u.frames, ow, oh, slo, shi) else null
         return Prepared(
             gen = gen, fc = fc, t0 = t0, prepMs = (System.nanoTime() - t0) / 1e6f,
@@ -1787,9 +1790,9 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The history before [shown] (newest first), then [shown] joins it. */
     private fun pushHistory(shown: FloatArray, ow: Int, oh: Int): List<FloatArray> {
-        // DDE on/off changes what the fields are (°C vs. a remapped picture): never mix them
+        // the native picture's DDE changes what the fields are: never mix them
         val key = (((ow * 31 + oh) * 31 + rotation) * 2 + (if (mirror) 1 else 0)) * 2 +
-            (if (detailEnhance) 1 else 0)
+            (if (detailEnhance && !thermalSrActive) 1 else 0)
         if (srHistoryReset || key != srHistoryKey) {
             srHistoryReset = false
             srHistoryKey = key
@@ -1874,16 +1877,9 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     /** The frame's thermal picture, upscaled and coloured (render thread; a reused buffer). */
     internal fun thermalPicture(p: Prepared, stream: Int = HdOut.LIVE): ArgbImage {
         val hd = hdOut(p.ow, p.oh, stream, fresh = p.rawHistory.isEmpty(), texture = !p.picture)
-        // v8 takes the raw frames (it denoises across them itself), v8c also the denoised one
-        // in front; with DDE on either gets the DDE picture alone, as a single-frame model
-        // (the history planes = the current one, and for v8c the IIR frame too)
-        val v8 = srAligned
-        return when {
-            v8 && !detailEnhance -> render(p.raw, p.ow, p.oh, p.lo, p.hi, p.rawHistory, lead = p.dn, hd = hd,
-                                            ready = p.aligned)
-            v8 -> render(p.shown, p.ow, p.oh, p.lo, p.hi, hd = hd)
-            else -> render(p.shown, p.ow, p.oh, p.lo, p.hi, p.history, hd = hd)
-        }
+        // v8 takes the raw frames (it denoises across them itself), v8c also the denoised one in front
+        return if (srAligned) render(p.raw, p.ow, p.oh, p.lo, p.hi, p.rawHistory, lead = p.dn, hd = hd, ready = p.aligned)
+               else render(p.shown, p.ow, p.oh, p.lo, p.hi, p.history, hd = hd)
     }
 
     /** [ThermalSource.videoFrame] turned the way the thermal grid would be (rotation, then
@@ -2136,7 +2132,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
 
     private var ncnn: NcnnUpscaler? = null
     /** The open SR model is a v8 one (sr_train/PLAN_V8.md): it takes the unfiltered fields. */
-    internal val srAligned: Boolean get() = ncnn?.aligned == true
+    internal val srAligned: Boolean get() = thermalSrActive && ncnn?.aligned == true
     private var ncnnSize = 0 to 0
 
     // ---- wide search's AI 對齊 + colouring (functions: WideAlign.kt) ------------------

@@ -274,7 +274,7 @@ class NcnnUpscaler private constructor() : AutoCloseable {
         handle: Long, field: FloatArray, planes: Int, w: Int, h: Int, lo: Float, hi: Float,
         inChannels: Int, aligned: Int, ready: FloatArray?, dst: FloatArray,
     ): Boolean
-    private external fun nativeHd(handle: Long, scale: Int, stream: Int, fresh: Boolean, texture: Boolean)
+    private external fun nativeHd(handle: Long, scale: Int, stream: Int, fresh: Boolean, texture: Boolean, detail: Boolean)
     private external fun nativePost(
         handle: Long, net: FloatArray, w: Int, h: Int, lut: IntArray, out: IntArray,
     ): Boolean
@@ -384,7 +384,7 @@ class NcnnUpscaler private constructor() : AutoCloseable {
         history: List<FloatArray> = emptyList(), lead: FloatArray? = null, hd: HdOut? = null,
         ready: FloatArray? = null,
     ): ArgbImage {
-        nativeHd(handle, hd?.scale ?: 0, hd?.stream ?: 0, hd?.fresh ?: false, hd?.texture ?: true)
+        nativeHd(handle, hd?.scale ?: 0, hd?.stream ?: 0, hd?.fresh ?: false, hd?.texture ?: true, hd?.detail ?: false)
         val ow = w * 4 * (hd?.scale ?: 1)
         val oh = h * 4 * (hd?.scale ?: 1)
         if (out.size != ow * oh) out = IntArray(ow * oh)
@@ -446,10 +446,12 @@ class NcnnUpscaler private constructor() : AutoCloseable {
  * average: [LIVE] or [PLAYBACK], which this frame joins ([fresh]: starting it again), or [LOOK],
  * the live one without joining it — a frame drawn again for a photo. [texture]: the faint detail the
  * network smoothed away is averaged and added back; not for a camera's own 8-bit picture, where
- * what is left out is mostly the steps between its greys.
+ * what is left out is mostly the steps between its greys. [detail]: detail enhancement (cpp/sr_detail.h);
+ * with [ONCE] on a picture that is not averaged at all.
  */
-class HdOut(val scale: Int, val stream: Int, val fresh: Boolean, val texture: Boolean = true) {
-    companion object { const val LIVE = 1; const val PLAYBACK = 2; const val LOOK = 3 }
+class HdOut(val scale: Int, val stream: Int, val fresh: Boolean, val texture: Boolean = true,
+            val detail: Boolean = false) {
+    companion object { const val LIVE = 1; const val PLAYBACK = 2; const val LOOK = 3; const val ONCE = 0 }
 }
 
 /**
