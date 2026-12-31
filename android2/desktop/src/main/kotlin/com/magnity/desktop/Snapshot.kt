@@ -30,7 +30,7 @@ object Snapshot {
      * MAG160 — its SDK file taken first when given) or a recording replayed as one, the way the
      * window does — optionally recording them — and draws the last.
      */
-    /** LIBRETHERM_SR=off | cpu | <GPU index>, LIBRETHERM_SR_MODEL=auto | v8 | v8t | v6m | v6l (or a
+    /** LIBRETHERM_SR=off | cpu | <GPU index>, LIBRETHERM_SR_MODEL=auto | full | light | medium | lite (or a
      *  model's path without .param) and
      *  LIBRETHERM_EMIS=<ε>: the Thermal SR and emissivity settings for a test run;
      *  LIBRETHERM_ROT=<0|90|180|270>, LIBRETHERM_MIRROR=1, LIBRETHERM_AUTOGAMMA=1 likewise. */
@@ -58,7 +58,7 @@ object Snapshot {
         val rn = Renderer(); val t0 = System.nanoTime()
         val r = MgtFile(src).use { rn.render(it, 0, l) }
         val sr = rn.srUsed; rn.close()
-        val n = Export.video(to, src, l, Overlay(emptyList(), emptyList(), null, Settings.values, Settings.marks), sr, {}, { false })
+        val n = Export.video(to, src, l, Overlay(emptyList(), emptyList(), null, Settings.values, Settings.marks, TEXT_SIZES[Settings.textSize]), sr, {}, { false })
         println("$n pictures of ${r.pw}×${r.ph}, ${r.srNote.ifEmpty { "no SR" }}, %.1f s, ${to.length()} B".format((System.nanoTime() - t0) / 1e9))
     }
 

@@ -156,7 +156,7 @@ object WinMl {
         val floatEnds = SrOnnx.floatEnds(form)
         val steps = if (int8 != null && !floatEnds) SrOnnx.steps(int8) else 0f to 0f
         val s = nativeInit(f.path, compiled.path, e.ep, e.kind, ThermalSr.paramChannels(text), w, h,
-                           if (model.iirLead) 2 else if (model.aligned) 1 else 0, steps.first, steps.second, !floatEnds, compile)
+                           model.mode, steps.first, steps.second, !floatEnds, compile)
         // the two ends may run on the CPU, nothing else: it would pass for the NPU
         if (s != 0L && floatEnds && e.kind != "cpu") {
             val left = if (compiled.isFile) SrOnnx.ops(compiled.readBytes()) - setOf("EPContext", "QuantizeLinear", "DequantizeLinear") else mapOf("everything" to 1)
@@ -167,7 +167,7 @@ object WinMl {
 
     /** The quantised version of a bundled model, where there is one (sr_train/scripts/export_onnx_a16w8.py). */
     private fun int8(model: String, perTensor: Boolean): ByteArray? =
-        ThermalSr.MODELS[model]?.let { WinMl::class.java.getResourceAsStream("/sr/${it.replace(Regex("_\\d+x.*"), "")}_a16w8${if (perTensor) "_t" else ""}.onnx") }
+        ThermalSr.MODELS[model]?.let { WinMl::class.java.getResourceAsStream("/sr/${it}_a16w8${if (perTensor) "_t" else ""}.onnx") }
             ?.use { it.readBytes() }
 
     /** The forms to try, in this order, until one runs. AMD's NPU computes int16 × int8 faster

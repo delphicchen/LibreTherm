@@ -9,8 +9,7 @@ import kotlin.test.assertTrue
 class WinMlOnnxTest {
     @Test fun modelsConvert() {
         val out = System.getenv("LIBRETHERM_ONNX_OUT")?.let(::File)
-        for (m in listOf("models/v8c/thermal_160x120_fp16", "models/v8c/thermal_256x192_fp16", "$APK/model-medium/thermal_160x120_fp16",
-                         "$APK/model-lite/thermal_160x120_fp16")) for (form in 0 until 3) {
+        for (m in ThermalSr.MODELS.values.map { "models/v9/$it" }) for (form in 0 until 3) {
             val bin = File("$m.bin").readBytes()
             val f = SrOnnx.onnx(File("$m.param").readText(), bin, 160, 120, form)
             assertTrue(f.size > bin.size)            // half floats written as floats

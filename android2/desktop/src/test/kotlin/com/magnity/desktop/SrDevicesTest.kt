@@ -40,8 +40,8 @@ class SrDevicesTest {
     }
 
     @Test fun note() {
-        val s = srState("SR v8 · NVIDIA · CUDA · 10.8 ms")!!
-        assertEquals("v8", s.model); assertEquals("NVIDIA · CUDA", s.device); assertEquals(10.8f, s.ms)
+        val s = srState("SR full · NVIDIA · CUDA · 10.8 ms")!!
+        assertEquals("full", s.model); assertEquals("NVIDIA · CUDA", s.device); assertEquals(10.8f, s.ms)
         assertNull(srState("no Vulkan"))
     }
 }

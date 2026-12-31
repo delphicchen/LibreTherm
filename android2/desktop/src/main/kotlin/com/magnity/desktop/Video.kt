@@ -48,17 +48,22 @@ internal class Mp4(file: File, private val w: Int, private val h: Int) : AutoClo
 }
 
 /** An MP4 of pictures as a snapshot has them ([Export.picture]): each with its marks and colour
- *  bar. Its size is the first picture's. One thread at a time. */
-internal class VideoFile(private val file: File) : AutoCloseable {
+ *  bar. Its size is the first picture's; [live]: marks may still be added, the strip of values
+ *  has room for them. One thread at a time. */
+internal class VideoFile(private val file: File, private val live: Boolean = false) : AutoCloseable {
     private var out: Mp4? = null
     private var canvas: BufferedImage? = null
     private var last = Long.MIN_VALUE
+    private var strip = 0
 
     /** False: no later than the one before, left out. */
     fun add(r: Rendered, look: Look, o: Overlay): Boolean {
         if (r.tMs <= last) return false
         last = r.tMs
-        val pic = Export.picture(r, look, o, VideoWriter.scaleFor(r))
+        val scale = VideoWriter.scaleFor(r)
+        if (canvas == null) strip = Export.videoStrip(r, o, scale, live)
+        // the values switched on only later: the picture makes room for them (fit)
+        val pic = Export.picture(r, look, o, scale, if (strip == 0 && o.values) null else strip)
         val c = canvas ?: BufferedImage(pic.width + 1 and -2, pic.height + 1 and -2, BufferedImage.TYPE_INT_RGB).also { canvas = it }
         val v = out ?: Mp4(file, c.width, c.height).also { out = it }
         VideoWriter.fit(pic, c)
@@ -99,7 +104,7 @@ class VideoWriter(val file: File, private val onFail: (Throwable) -> Unit = {}) 
     override fun close() { finish(); join() }
 
     private fun work() {
-        val out = VideoFile(file)
+        val out = VideoFile(file, live = true)
         try {
             while (true) {
                 val it = queue.poll(100, TimeUnit.MILLISECONDS) ?: if (ending) break else continue

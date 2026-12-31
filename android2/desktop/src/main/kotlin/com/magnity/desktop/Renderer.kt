@@ -33,7 +33,7 @@ data class Look(
     /** The device for [sr]: ThermalSr.AUTO, ThermalSr.CPU or a Vulkan GPU's index. */
     val srGpu: Int = ThermalSr.AUTO,
     /** Which model: ThermalSr.AUTO_MODEL — the sharpest that keeps up ([Renderer.srBudgetMs]) —
-     *  or one of ThermalSr.MODELS (v8 sharpest … v6l lightest). */
+     *  or one of ThermalSr.MODELS (full sharpest … lite lightest). */
     val srModel: String = ThermalSr.AUTO_MODEL,
     /** Read at [emissivity] (and [reflected] °C surroundings) instead of the file's or the
      *  camera's own ε — converted here, nothing is sent to the camera (Emissivity). */
@@ -105,11 +105,16 @@ class Renderer {
     private val rawHistory = ArrayDeque<FloatArray>()
     private var srHistoryDde = false           // [srHistory] holds DDE's fields
     private var srLast = -2
+    /** What the last frame's field depended on, and whether Thermal SR drew it: its average of
+     *  pictures goes on only with the same. */
+    private var drawnAs: Any? = null
+    private var onScreen = false
+    private fun fieldLook(l: Look) = listOf(l.emisCustom, l.emissivity, l.reflected, l.denoise, l.dde)
     private var srFrom: Any? = null
 
     /** AUTO device, checked on live frames: [ThermalSr.timedAuto] times it once, idle, but in a
      *  live view an integrated GPU shares the chip's power with the busy CPU and can fall well
-     *  behind it (UHD 620, v6l: 42 ms timed idle, 105–123 ms live, the CPU 61). When a model's
+     *  behind it (UHD 620, lite: 42 ms timed idle, 105–123 ms live, the CPU 61). When a model's
      *  live time runs well past its timed one, the other device gets a turn, and the faster
      *  one live is kept — and remembered in place of the idle timing. Once per model a run. */
     private var liveCheck: LiveCheck? = null
@@ -135,6 +140,9 @@ class Renderer {
         val idx = index.coerceIn(0, f.frameCount - 1)
         val fr = f.frame(idx)
         val turned = orientationChanged(look)
+        // the frame on screen once more, in other colours: its picture's average goes back one
+        val again = idx == srLast && f === srFrom && !turned && onScreen && fieldLook(look) == drawnAs
+        val seek = idx != srLast + 1 || f !== srFrom || turned
         val filterGap = look.denoise && (idx != filteredUpTo + 1 || f !== filteredFrom)
         if (filterGap || turned || idx != srLast + 1 || f !== srFrom) {
             denoise.reset(); dde.reset(); clearHistory()
@@ -149,7 +157,7 @@ class Renderer {
         filteredFrom = f
         val (ow, oh) = orientedSize(f.width, f.height, look)
         return draw(orient(withEmissivity(fr.temps, f.emissivity, look), f.width, f.height, look), ow, oh, look, idx, fr.tMs, f, f.emissivity,
-                    glide = false)
+                    glide = false, next = if (again) ThermalSr.Next.AGAIN else if (seek) ThermalSr.Next.FRESH else null)
     }
 
     /** Frame [n] of a live [source] (its temperatures read at [baseEmissivity]): the denoiser
@@ -273,7 +281,8 @@ class Renderer {
 
     /** [glide]: a camera's auto range moves smoothly (τ 0.4 s) as the phone's live view does;
      *  a recording's is each frame's own, as the phone's playback. */
-    private fun draw(t: FloatArray, w: Int, h: Int, look: Look, idx: Int, tMs: Long, from: Any, base: Float, glide: Boolean): Rendered {
+    private fun draw(t: FloatArray, w: Int, h: Int, look: Look, idx: Int, tMs: Long, from: Any, base: Float, glide: Boolean,
+                     next: ThermalSr.Next? = null): Rendered {
         val emis = if (look.emisCustom) look.emissivity else base
         var mn = Float.MAX_VALUE; var mx = -Float.MAX_VALUE; var mnI = 0; var mxI = 0
         for (p in t.indices) {
@@ -306,6 +315,8 @@ class Renderer {
         val rawBefore = rawHistory.toList()
         val drawnBefore = if (srHistoryDde == look.dde) srHistory.toList() else emptyList()
         pushHistory(t, disp, look)
+        val follows = next ?: if (rawBefore.isEmpty() || !onScreen || fieldLook(look) != drawnAs) ThermalSr.Next.FRESH else ThermalSr.Next.ON
+        drawnAs = fieldLook(look); onScreen = false
         if (look.sr) {
             val session = srSession(look, w, h)
             if (session != null) {
@@ -314,10 +325,11 @@ class Renderer {
                 // drawn field alone, standing in for the others, as on the phone
                 val v8 = session.model.aligned
                 val out = runCatching {
-                    if (v8 && !look.dde) session.run(t, rawBefore, w, h, lo, hi, lut0, lead = shown)
-                    else session.run(disp, if (v8) emptyList() else drawnBefore, w, h, lo, hi, lut0)
+                    if (v8 && !look.dde) session.run(t, rawBefore, w, h, lo, hi, lut0, lead = shown, next = follows)
+                    else session.run(disp, if (v8) emptyList() else drawnBefore, w, h, lo, hi, lut0, next = follows)
                 }
                 out.onSuccess { argb ->
+                    onScreen = true
                     checkLive(look, session, (System.nanoTime() - c0) / 1e6f, w, h)
                     return Rendered(idx, tMs, t, w, h, argb.copyOf(), w * 4, h * 4, lo, hi, mn, mx, mnI, mxI,
                                     "SR ${session.model.name} · ${session.device}" +

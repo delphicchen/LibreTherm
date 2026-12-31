@@ -34,6 +34,46 @@ class PictureTest {
         assertEquals(h * 4, img.height); assertTrue(img.width > w * 4)
     }
 
+    /** Issue #96: the values are under the picture and leave it alone. */
+    @Test fun valuesAreUnderThePicture() {
+        val r = shown(16)
+        val spots = List(8) { 3 + it * 4 to 5 }; val boxes = listOf(Roi(2, 2, 9, 9), Roi(20, 12, 30, 20))
+        fun o(n: Int, values: Boolean, text: Float = 1f) = Overlay(spots.take(n), boxes, Line(2f, 20f, 30f, 25f), values, text = text)
+        fun top(o: Overlay) = Export.picture(r, Look(), o).getRGB(0, 0, r.pw, r.ph, null, 0, r.pw)
+        assertTrue(top(o(8, false)).contentEquals(top(o(8, true))))
+        val few = Export.picture(r, Look(), o(1, true)); val many = Export.picture(r, Look(), o(8, true)); val large = Export.picture(r, Look(), o(8, true, 1.3f))
+        assertEquals(r.ph, Export.picture(r, Look(), o(8, false)).height)
+        assertTrue(r.ph < few.height && few.height <= many.height && many.height < large.height, "${few.height} ${many.height} ${large.height}")
+        // something is written, and nothing runs out of the strip
+        fun lit(img: BufferedImage, y: Int) = (0 until img.width).count { x -> img.getRGB(x, y) and 0xFFFFFF != 0 }
+        for (img in listOf(few, many, large)) {
+            assertTrue((r.ph until img.height).sumOf { lit(img, it) } > 500)
+            assertEquals(0, lit(img, img.height - 1)); assertEquals(0, (r.ph until img.height).count { y -> img.getRGB(img.width - 1, y) and 0xFFFFFF != 0 })
+        }
+    }
+
+    @Test fun wordsWhereTheFontHasNoArrows() {
+        val o = Overlay(emptyList(), listOf(Roi(2, 2, 9, 9)), Line(2f, 20f, 30f, 25f), true)
+        assertTrue(Strip.areas(shown(1), o, true).all { "↑" in it.more && "↓" in it.more })
+        val words = Strip.areas(shown(1), o, false)
+        assertEquals(2, words.size); assertTrue(words.none { v -> "↑↓→".any { it in v.name + v.text + v.more } })
+        assertTrue(words.all { S.max in it.more && S.min in it.more })
+    }
+
+    /** A video keeps its size when marks are added: the strip's text shrinks instead. */
+    @Test fun aVideosStripKeepsItsHeight() {
+        val r = shown(16)
+        val h = Export.videoStrip(r, Overlay(emptyList(), emptyList(), null, true), 1, live = true)
+        assertTrue(h > 0); assertEquals(0, Export.videoStrip(r, Overlay(emptyList(), emptyList(), null), 1, live = true))
+        // exporting a recording: only what its marks need
+        assertTrue(Export.videoStrip(r, Overlay(emptyList(), emptyList(), null, true), 1, live = false) < h)
+        val all = Overlay(List(8) { 3 + it * 4 to 5 }, List(8) { Roi(it, it, it + 9, it + 9) }, Line(2f, 20f, 30f, 25f), true)
+        val img = Export.picture(r, Look(), all, 1, h)
+        assertEquals(r.ph + h, img.height)
+        assertEquals(0, (0 until img.width).count { x -> img.getRGB(x, img.height - 1) and 0xFFFFFF != 0 })
+        assertEquals(r.ph + h, Export.picture(r, Look(), Overlay(emptyList(), emptyList(), null), 1, h).height)
+    }
+
     @Test fun anotherSizeIsFittedIntoTheVideo() {
         fun plain(w: Int, h: Int, c: Int) = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB).apply { for (y in 0 until h) for (x in 0 until w) setRGB(x, y, c) }
         val c = plain(200, 100, 0x00FF00)

@@ -11,7 +11,7 @@ plugins {
 }
 
 group = "io.github.delphicchen.openthermal"
-version = "0.3.22"
+version = "0.3.23"
 
 /** The phone app's sources: only the platform-free pipeline files below are compiled here. */
 val phoneSrc = "../app/src/main/java"
@@ -140,26 +140,9 @@ val winMlFetch = tasks.register<Exec>("winMlFetch") {
 val nativeLinux = nativeTask("linux") { jdkLinux }
 val nativeWindows = nativeTask("windows") { jdkWindows }
 sourceSets["main"].resources.srcDir(layout.buildDirectory.dir("native-res"))
-/** Thermal SR, into the jar under /sr/ (ThermalSr): v8, v8c's full model for 160×120; v8t, the one
- *  for 256×192 (the graphs take any size) — the phone's until 2.25, models/v8c; it runs v9 since,
- *  which needs the averaged picture as well — and v6's medium / lite versions from the phone's APK. */
+/** Thermal SR, into the jar under /sr/ (ThermalSr): the phone's networks (sr_train/PLAN_V9.md). */
 val srModels = tasks.register<Sync>("srModels") {
-    from("models/v8c") {
-        include("thermal_160x120_fp16.param", "thermal_160x120_fp16.bin")
-        rename("thermal_(.*)", "thermal_v8_$1")
-    }
-    from("models/v8c") {
-        include("thermal_256x192_fp16.param", "thermal_256x192_fp16.bin")
-        rename("thermal_(.*)", "thermal_v8t_$1")
-    }
-    from("../app/src/main/assets/model-medium") {
-        include("thermal_160x120_fp16.param", "thermal_160x120_fp16.bin")
-        rename("thermal_(.*)", "thermal_v6medium_$1")
-    }
-    from("../app/src/main/assets/model-lite") {
-        include("thermal_160x120_fp16.param", "thermal_160x120_fp16.bin")
-        rename("thermal_(.*)", "thermal_v6lite_$1")
-    }
+    from("models/v9") { include("*.param", "*.bin") }
     into(layout.buildDirectory.dir("sr-res/sr"))
 }
 sourceSets["main"].resources.srcDir(layout.buildDirectory.dir("sr-res"))

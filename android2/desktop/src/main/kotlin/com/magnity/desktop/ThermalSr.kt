@@ -7,10 +7,9 @@ import java.io.File
  * guard): on a Vulkan GPU — Intel, AMD or NVIDIA — or on the CPU; on an Intel GPU or NPU also
  * through OpenVINO ([OpenVino]), which is several times faster; on AMD NPUs and NVIDIA RTX GPUs
  * through Windows ML ([WinMl]) once the user has set that up. In the jar under /sr/:
- * v8c (sr_train/PLAN_V8.md, models/v8c; the phone runs v9 since 2.26), its full model for
- * 160×120 (v8) and the one for 256×192 (v8t: 40 % of the work), and v6's medium and lite
- * versions, from the phone APK (app/src/main/assets/model*). v8c takes the denoised field and
- * three raw ones, aligned natively.
+ * the phone's own networks (sr_train/PLAN_V9.md, models/v9): full, light (40 % of its work),
+ * medium and lite, each for every camera. v9 takes the denoised field, three raw ones, aligned
+ * natively, and its own pictures averaged so far ([Next]).
  */
 object ThermalSr {
     class Gpu(val index: Int, val name: String, val kind: String)
@@ -47,7 +46,7 @@ object ThermalSr {
     const val AUTO_MODEL = "auto"
 
     /** The models from the lightest to the sharpest, for [autoModel]. */
-    val LIGHT_FIRST = listOf("v6l", "v6m", "v8t", "v8")
+    val LIGHT_FIRST = listOf("lite", "medium", "light", "full")
 
     /** Set while [autoModel] or [cpuThreads] is timing the models (shown in the status bar). */
     @Volatile var timing = false; private set
@@ -64,7 +63,7 @@ object ThermalSr {
         val key = "threads|$n"
         Settings.srTimed(key)?.toIntOrNull()?.let { return@lazy it }
         val fallback = (n / 2).coerceIn(1, 4)
-        val m = model("v6l").getOrNull() ?: return@lazy fallback
+        val m = model("lite").getOrNull() ?: return@lazy fallback
         timing = true
         try {
             val best = listOf(1, 2, 4, 6, (n - 1).coerceIn(1, 8)).distinct().filter { it <= n }
@@ -119,7 +118,7 @@ object ThermalSr {
 
     /** [timedAuto]'s remembered result for [name] on this machine's set of devices. */
     private fun autoKey(name: String) =
-        "auto4|$name|" + own.joinToString("|") { it.name } + "|${Runtime.getRuntime().availableProcessors()}"
+        "auto5|$name|" + own.joinToString("|") { it.name } + "|${Runtime.getRuntime().availableProcessors()}"
 
     /** [Renderer]'s check on live frames found [name]'s better AUTO device and time ([t]):
      *  it replaces the idle timing, here and in the remembered one. */
@@ -175,30 +174,39 @@ object ThermalSr {
         return true
     }
 
-    /** [frames]: fields it takes, current first; [aligned]: v8 / v8c, which wants them raw;
-     *  [iirLead]: v8c, which also takes the denoised current one. */
+    /** [frames]: fields it takes, current first; [aligned]: v8 and later, which wants them raw;
+     *  [iirLead]: v8c and v9, which also takes the denoised current one; [state]: v9, which sees
+     *  the average of its pictures. */
     class Model(val name: String, val param: File, val bin: File, val frames: Int, val inCh: Int,
-                val aligned: Boolean = false, val iirLead: Boolean = false)
+                val aligned: Boolean = false, val iirLead: Boolean = false, val state: Boolean = false) {
+        /** The native side's number for its kind of input (v8align::leadOf). */
+        val mode get() = if (state) 3 else if (iirLead) 2 else if (aligned) 1 else 0
+    }
 
-    /** [Look.srModel]'s values and their files' base names, sharpest (and slowest) first: the
-     *  phone's v8c for 160×120 (64 / 24) and for 256×192 (64 / 10), then v6's medium (48) and
-     *  lite (32) versions. */
-    val MODELS = linkedMapOf("v8" to "thermal_v8_160x120_fp16", "v8t" to "thermal_v8t_256x192_fp16",
-                             "v6m" to "thermal_v6medium_160x120_fp16", "v6l" to "thermal_v6lite_160x120_fp16")
+    /** How a frame follows the last one a session drew: a v9 model's average of its pictures starts
+     *  again, goes on, or — the same frame once more, in other colours — is taken back to before it. */
+    enum class Next { FRESH, ON, AGAIN }
+
+    /** [Look.srModel]'s values and their files' base names, sharpest (and slowest) first:
+     *  64 channels / 24 layers, 64 / 10, 48 / 10 and 32 / 10. */
+    val MODELS = linkedMapOf("full" to "thermal_full", "light" to "thermal_light",
+                             "medium" to "thermal_medium", "lite" to "thermal_lite")
 
     private val models = HashMap<String, Result<Model>>()
 
-    /** What [Look.srModel] was called before v8c (settings from 0.3.7 and older). */
-    fun currentName(name: String) = when (name) { "v7" -> "v8"; "v6" -> "v8t"; else -> name }
+    /** What [Look.srModel] was called up to 0.3.23, after the models' versions. */
+    fun currentName(name: String) = when (name) {
+        "v7", "v8" -> "full"; "v6", "v8t" -> "light"; "v6m" -> "medium"; "v6l" -> "lite"; else -> name
+    }
 
-    /** A bundled model ([MODELS]; v8t for an unknown name), on disk for ncnn — or, to try
+    /** A bundled model ([MODELS]; light for an unknown name), on disk for ncnn — or, to try
      *  another one (LIBRETHERM_SR_MODEL), the path of its files without .param / .bin. */
     @Synchronized
     fun model(name: String): Result<Model> {
         if (name !in MODELS && File("$name.param").isFile) return models.getOrPut(name) {
             runCatching { describe(File(name).name, File("$name.param"), File("$name.bin")) }
         }
-        val key = if (name in MODELS) name else "v8t"
+        val key = if (name in MODELS) name else "light"
         return models.getOrPut(key) { load(key, MODELS.getValue(key)) }
     }
 
@@ -222,7 +230,7 @@ object ThermalSr {
         val frames = paramFrames(text)
         val input = paramInput(text)
         return Model(name, param, bin, frames, if (frames > 1) paramChannels(text) else 3,
-                     input.startsWith("aligned"), input == "aligned_iir")
+                     input.startsWith("aligned"), input.startsWith("aligned_iir"), input == "aligned_iir_state")
     }
 
     /** One model on one device; [run] from one thread. */
@@ -253,15 +261,15 @@ object ThermalSr {
         init { if (h == 0L && ov == null && !wm) throw IllegalStateException(nativeLastError()) }
 
         /** [field] (°C) and the fields before it, newest first → palette-mapped ARGB at ×4,
-         *  this session's buffer, valid until the next call. [lead]: a v8c model's denoised
-         *  current field (default: [field]). */
+         *  this session's buffer, valid until the next call. [lead]: the denoised current field for
+         *  a model that takes one (default: [field]). */
         fun run(field: FloatArray, history: List<FloatArray>, w: Int, hh: Int, lo: Float, hi: Float, lut: IntArray,
-                lead: FloatArray? = null): IntArray {
+                lead: FloatArray? = null, next: Next = Next.FRESH): IntArray {
             val n = w * hh
             if (wm && w < hh) {
                 // Windows ML's models are compiled lying down, once for both ways to hold a camera
                 fun lie(f: FloatArray) = if (f.size == n) FloatArray(n).also { t -> turn(w, hh) { from, to -> t[to] = f[from] } } else f
-                val r = run(lie(field), history.map(::lie), hh, w, lo, hi, lut, lead?.let(::lie))
+                val r = run(lie(field), history.map(::lie), hh, w, lo, hi, lut, lead?.let(::lie), next)
                 if (upright.size != r.size) upright = IntArray(r.size)
                 return upright.also { u -> turn(hh * 4, w * 4) { from, to -> u[to] = r[from] } }
             }
@@ -285,14 +293,15 @@ object ThermalSr {
                 stack
             }
             val wk = worker
-            if (wk != null) wk.run(input, ld + 1 + past.size, lo, hi, lut, out, t)
-            else runRaw(input, ld + 1 + past.size, w, hh, lo, hi, lut, out)
+            if (wk != null) wk.run(input, ld + 1 + past.size, lo, hi, lut, out, t, next)
+            else runRaw(input, ld + 1 + past.size, w, hh, lo, hi, lut, out, next)
             if (firstRun) { firstRun = false; if (opener == null) WinMl.survived() }
             return out
         }
 
         /** The stacked fields as the network takes them ([run]) into [argb]. */
-        internal fun runRaw(input: FloatArray, count: Int, w: Int, hh: Int, lo: Float, hi: Float, lut: IntArray, argb: IntArray) {
+        internal fun runRaw(input: FloatArray, count: Int, w: Int, hh: Int, lo: Float, hi: Float, lut: IntArray, argb: IntArray, next: Next) {
+            nativeNext(h, next.ordinal)
             check(nativeRun(h, input, count, w, hh, lo, hi, lut, model.inCh, argb)) { nativeLastError() }
             nativeTimings(h, t)
         }
@@ -326,8 +335,8 @@ object ThermalSr {
             val m = mr.getOrNull() ?: run { println("$name: ${mr.exceptionOrNull()?.message}"); null } ?: continue
             runCatching {
                 Session(m, dev).use { s ->
-                    repeat(3) { s.run(f, hist, w, h, 20f, 30f, lut) }
-                    val t = FloatArray(runs) { s.run(f, hist, w, h, 20f, 30f, lut); s.timings().sum() }.sorted()
+                    repeat(3) { s.run(f, hist, w, h, 20f, 30f, lut, next = Next.ON) }
+                    val t = FloatArray(runs) { s.run(f, hist, w, h, 20f, 30f, lut, next = Next.ON); s.timings().sum() }.sorted()
                     println("%-4s %-34s median %6.1f ms  p90 %6.1f ms".format(name, s.device, t[runs / 2], t[(runs * 9) / 10]))
                 }
             }.onFailure { println("$name on $dev: ${it.message}") }
@@ -362,8 +371,10 @@ object ThermalSr {
             22f + x * 0.02f + (if ((x - w / 2) * (x - w / 2) + (y - h / 2) * (y - h / 2) < h * h / 16) 5f else 0f) + (i * 7919 % 97) / 500f
         }
         val f = field(2); val hist = listOf(field(1), field(0)); val gray = IntArray(256) { it }
-        val a = Session(model, CPU).use { it.run(f, hist, w, h, 20f, 30f, gray).copyOf() }
-        val b = other().use { it.run(f, hist, w, h, 20f, 30f, gray).copyOf() }
+        val f2 = field(3); val hist2 = listOf(f, field(1))
+        fun two(s: Session) = s.run(f, hist, w, h, 20f, 30f, gray).copyOf() + s.run(f2, hist2, w, h, 20f, 30f, gray, next = Next.ON)
+        val a = Session(model, CPU).use(::two)
+        val b = other().use(::two)
         val d = IntArray(a.size) { kotlin.math.abs((a[it] and 255) - (b[it] and 255)) }
         return Diff(d.max(), d.average().toFloat())
     }
@@ -397,8 +408,8 @@ object ThermalSr {
         val f = FloatArray(w * h) { i -> 20f + (i * 7919 % 97) / 10f }
         val hist = benchHistory(f)
         val lut = IntArray(256) { it }
-        repeat(2) { s.run(f, hist, w, h, 20f, 30f, lut) }
-        val t = FloatArray(if (pause > 0) 20 else 8) { if (pause > 0) Thread.sleep(pause); s.run(f, hist, w, h, 20f, 30f, lut); s.timings().sum() }.sorted()
+        repeat(2) { s.run(f, hist, w, h, 20f, 30f, lut, next = Next.ON) }
+        val t = FloatArray(if (pause > 0) 20 else 8) { if (pause > 0) Thread.sleep(pause); s.run(f, hist, w, h, 20f, 30f, lut, next = Next.ON); s.timings().sum() }.sorted()
         return if (pause > 0) t[t.size / 2] else t[1]
     }
 
@@ -411,9 +422,12 @@ object ThermalSr {
         val c = paramChannels(param)
         // v8: F frames + 2(F−1) shift planes; v8c: + the denoised frame in front
         return when (paramInput(param)) {
-            "frames" -> c; "aligned" -> (c + 2) / 3; "aligned_iir" -> (c + 1) / 3; else -> 1
+            "frames" -> c; "aligned" -> (c + 2) / 3; "aligned_iir" -> (c + 1) / 3; "aligned_iir_state" -> (c - STATE + 1) / 3; else -> 1
         }.coerceIn(1, 8)
     }
+
+    /** A v9 model's planes that show it the average (sr_accum.h). */
+    private const val STATE = 17
 
     /** The input blob's name. */
     internal fun paramInput(param: String): String =
@@ -436,6 +450,7 @@ object ThermalSr {
     private external fun nativeInit(param: String, bin: String, gpu: Int, threads: Int): Long
     internal fun release(h: Long) = nativeRelease(h)
     private external fun nativeRelease(h: Long)
+    private external fun nativeNext(h: Long, next: Int)
     private external fun nativeTimings(h: Long, out: FloatArray)
     private external fun nativeRun(h: Long, field: FloatArray, planes: Int, w: Int, hh: Int, lo: Float, hi: Float,
                                    lut: IntArray, inCh: Int, out: IntArray): Boolean

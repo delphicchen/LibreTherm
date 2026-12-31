@@ -7,17 +7,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** The phone's models. */
-internal const val APK = "../app/src/main/assets"
-
 /** OpenVino.graph on the app's own models: every constant inside the weights, every edge between
  *  ports of the same shape. (What it computes: `--sr-check`, which needs an Intel device.) */
 class OpenVinoGraphTest {
     private fun Element.all(tag: String) = getElementsByTagName(tag).let { l -> List(l.length) { l.item(it) as Element } }
 
     @Test fun graphsAreWhole() {
-        for (m in listOf("models/v8c/thermal_160x120_fp16", "models/v8c/thermal_256x192_fp16", "$APK/model-medium/thermal_160x120_fp16",
-                         "$APK/model-lite/thermal_160x120_fp16")) for ((w, h) in listOf(160 to 120, 192 to 256)) {
+        for (m in ThermalSr.MODELS.values.map { "models/v9/$it" }) for ((w, h) in listOf(160 to 120, 192 to 256)) {
             val bin = File("$m.bin").readBytes()
             val g = OpenVino.graph(File("$m.param").readText(), bin, w, h)
             val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(g.xml.byteInputStream()).documentElement

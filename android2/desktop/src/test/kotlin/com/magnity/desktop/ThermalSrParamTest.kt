@@ -4,27 +4,26 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** The APK's own models, read as ThermalSr reads them: frames, channels and input kind. */
+/** The app's own models, read as ThermalSr reads them: frames, channels and input kind. */
 class ThermalSrParamTest {
     private fun param(p: String) = File("$p.param").readText()
 
-    @Test fun v8cTakesThreeAlignedFramesAndTheDenoisedOne() {
-        for (p in listOf("models/v8c/thermal_160x120_fp16", "models/v8c/thermal_256x192_fp16")) {
-            val t = param(p)
-            assertEquals("aligned_iir", ThermalSr.paramInput(t))
-            assertEquals(8, ThermalSr.paramChannels(t))      // IIR + 3 frames + 2 × (dx, dy)
+    @Test fun everyModelIsTheSameKind() {
+        for (name in ThermalSr.MODELS.values) {
+            val t = param("models/v9/$name")
+            assertEquals("aligned_iir_state", ThermalSr.paramInput(t), name)
+            assertEquals(25, ThermalSr.paramChannels(t))     // denoised + 3 frames + 2 × (dx, dy) + the average's 17
             assertEquals(3, ThermalSr.paramFrames(t))
         }
     }
 
-    @Test fun v6TakesThreeFrames() {
-        for (p in listOf("$APK/model-medium/thermal_160x120_fp16", "$APK/model-lite/thermal_160x120_fp16")) {
-            assertEquals("frames", ThermalSr.paramInput(param(p)))
-            assertEquals(3, ThermalSr.paramFrames(param(p)))
-        }
+    @Test fun olderKindsAreStillRead() {
+        val v8c = param("models/v8c/thermal_256x192_fp16")
+        assertEquals("aligned_iir", ThermalSr.paramInput(v8c)); assertEquals(3, ThermalSr.paramFrames(v8c))
     }
 
     @Test fun oldModelNamesAreMapped() {
-        assertEquals(listOf("v8", "v8t", "v6m", "auto"), listOf("v7", "v6", "v6m", "auto").map(ThermalSr::currentName))
+        assertEquals(listOf("full", "light", "full", "light", "medium", "lite", "auto"),
+                     listOf("v7", "v6", "v8", "v8t", "v6m", "v6l", "auto").map(ThermalSr::currentName))
     }
 }

@@ -481,6 +481,9 @@ private fun Picture(p: Player) {
     val tm = rememberTextMeasurer()
     var size by remember { mutableStateOf(IntSize.Zero) }
     val r = p.shown
+    // the values box as last drawn, and where in it a drag of it holds it
+    val table = remember { TableRect() }
+    var tableBy by remember { mutableStateOf<Offset?>(null) }
     fun rectNow(d: Rendered) = view(size, d.pw, d.ph, p.keepAspect, p.zoom, p.zoomAt)
     /** Zoom to [z] with the picture's point under [o] staying there; [by]: then moved so far. */
     fun zoomTo(z: Float, o: Offset, by: Offset = Offset.Zero) {
@@ -525,6 +528,7 @@ private fun Picture(p: Player) {
             .onPointerEvent(PointerEventType.Move) {
                 val pos = it.changes.first().position
                 panFrom?.let { f -> zoomTo(p.zoom, f, pos - f); panFrom = pos }
+                tableBy?.let { by -> p.valuesAt = table.at(pos - by); p.hover = null; return@onPointerEvent }
                 p.hover = sensorAt(pos)
                 if (dragA != null && it.buttons.isPrimaryPressed) dragB = sensorF(pos)
             }
@@ -533,6 +537,7 @@ private fun Picture(p: Player) {
                 val pos = it.changes.first().position
                 // the right or middle button moves an enlarged picture
                 if (!it.buttons.isPrimaryPressed) { if (p.zoom > 1f) panFrom = pos; return@onPointerEvent }
+                if (p.values && table.box.contains(pos)) { tableBy = pos - table.box.topLeft; return@onPointerEvent }
                 when (p.tool) {
                     Tool.SPOT -> {
                         val s = sensorAt(pos) ?: return@onPointerEvent
@@ -544,6 +549,7 @@ private fun Picture(p: Player) {
             }
             .onPointerEvent(PointerEventType.Release) {
                 panFrom = null
+                if (tableBy != null) { tableBy = null; Settings.valuesAt = p.valuesAt; return@onPointerEvent }
                 val a = dragA; val b = dragB; val d = r
                 dragA = null; dragB = null
                 if (a == null || b == null || d == null) return@onPointerEvent
@@ -571,7 +577,8 @@ private fun Picture(p: Player) {
         val rect = view(full, d.pw, d.ph, p.keepAspect, p.zoom, p.zoomAt)
         if (rect.width <= 0f) return@Canvas
         val seen = rect.intersect(area(full))
-        val labels = Labels(tm, seen)
+        val big = TEXT_SIZES[p.textSize]
+        val labels = Labels(tm, seen, labelStyle.copy(fontSize = labelStyle.fontSize * big))
         clipRect(seen.left, seen.top, seen.right, seen.bottom) {
         drawImage(img, dstOffset = IntOffset(rect.left.toInt(), rect.top.toInt()),
                   dstSize = IntSize(rect.width.toInt(), rect.height.toInt()),
@@ -618,7 +625,7 @@ private fun Picture(p: Player) {
         }
         }
         colourBar(tm, seen, d.lo, d.hi, Palettes.lut(p.look.palette, d.gamma))
-        if (p.values) valuesBox(tm, seen, Analysis.values(d, Overlay(p.spots, p.rois, p.line)))
+        if (p.values) valuesBox(tm, seen, Analysis.values(d, Overlay(p.spots, p.rois, p.line)), big, p.valuesAt, table)
     }
     if (p.zoom > 1f) Box(Modifier.align(Alignment.TopStart).padding(10.dp)) {
         BarButton(S.zoomHint, text = "%.1f× ✕".format(p.zoom), key = "Ctrl+0") { p.zoom = 1f }
@@ -632,7 +639,7 @@ private val labelStyle = TextStyle(color = Color.White, fontSize = 13.sp, fontFa
 
 /** The temperatures written on the picture: each beside its point, on the first side where it
  *  covers none of those before it. */
-private class Labels(private val tm: TextMeasurer, private val bounds: Rect) {
+private class Labels(private val tm: TextMeasurer, private val bounds: Rect, private val style: TextStyle) {
     private val taken = ArrayList<Rect>()
 
     /** A mark at [c], which no label should cover. */
@@ -641,7 +648,7 @@ private class Labels(private val tm: TextMeasurer, private val bounds: Rect) {
     fun put(on: DrawScope, at: Offset, text: String, col: Color = Color.White) {
         // a point outside an enlarged picture's visible part has no label
         if (at.x < bounds.left - 12f || at.x > bounds.right + 12f || at.y < bounds.top - 12f || at.y > bounds.bottom + 12f) return
-        val m = tm.measure(text, labelStyle.copy(color = col))
+        val m = tm.measure(text, style.copy(color = col))
         val w = m.size.width.toFloat(); val h = m.size.height.toFloat()
         fun box(x: Float, y: Float) = Rect(x - 3f, y - 1f, x + w + 3f, y + h + 1f)
         val right = at.x + 10f; val left = at.x - 10f - w; val above = at.y - h - 6f; val below = at.y + 8f
@@ -668,13 +675,28 @@ private fun DrawScope.marker(c: Offset, col: Color, text: String, labels: Labels
     labels.put(this, c, text)
 }
 
-/** The values box, at the picture's bottom left. */
-private fun DrawScope.valuesBox(tm: TextMeasurer, pic: Rect, rows: List<Analysis.Value>) {
-    val names = rows.map { tm.measure(it.name, labelStyle.copy(color = Color(it.rgb or (0xFF shl 24)))) }
-    val texts = rows.map { tm.measure(it.text, labelStyle) }
+/** Where the values box is, for a drag: [box], and the room its top left corner has. */
+private class TableRect {
+    var box = Rect.Zero
+    var room = Rect.Zero
+    /** [topLeft] as 0..1 of the room. */
+    fun at(topLeft: Offset): Pair<Float, Float> {
+        fun part(v: Float, from: Float, len: Float) = if (len <= 0f) 0f else ((v - from) / len).coerceIn(0f, 1f)
+        return part(topLeft.x, room.left, room.width) to part(topLeft.y, room.top, room.height)
+    }
+}
+
+/** The values box, [place]d (0..1) in the picture's visible part [pic]; its text is a little
+ *  smaller than the labels', which are [big] times their usual size. */
+private fun DrawScope.valuesBox(tm: TextMeasurer, pic: Rect, rows: List<Analysis.Value>, big: Float, place: Pair<Float, Float>, table: TableRect) {
+    val style = labelStyle.copy(fontSize = labelStyle.fontSize * (0.85f * big))
+    val names = rows.map { tm.measure(it.name, style.copy(color = Color(it.rgb or (0xFF shl 24)))) }
+    val texts = rows.map { tm.measure(it.text, style) }
     val kw = names.maxOf { it.size.width }; val vw = texts.maxOf { it.size.width }; val lh = names.maxOf { it.size.height } + 1f
-    val box = Size(kw + vw + 26f, rows.size * lh + 10f)
-    val at = Offset(pic.left + 8f, pic.bottom - box.height - 8f)
+    val box = Size(kw + vw + 22f, rows.size * lh + 10f)
+    table.room = Rect(pic.left + 8f, pic.top + 8f, maxOf(pic.left + 8f, pic.right - box.width - 8f), maxOf(pic.top + 8f, pic.bottom - box.height - 8f))
+    val at = Offset(table.room.left + place.first * table.room.width, table.room.top + place.second * table.room.height)
+    table.box = Rect(at, box)
     drawRoundRect(Color(0xAA000000), at, box, androidx.compose.ui.geometry.CornerRadius(4f))
     for (i in rows.indices) {
         drawText(names[i], topLeft = Offset(at.x + 6f, at.y + 5f + i * lh))
@@ -754,7 +776,7 @@ private fun StatusBar(p: Player) {
     }
 }
 
-/** "SR v6l · CPU 2T · 39.1 ms" taken apart; null when SR did not run. */
+/** "SR lite · CPU 2T · 39.1 ms" taken apart; null when SR did not run. */
 internal class SrState(val model: String, val device: String, val ms: Float)
 internal fun srState(note: String): SrState? {
     val f = note.takeIf { it.startsWith("SR ") }?.removePrefix("SR ")?.split(" · ") ?: return null
@@ -762,7 +784,7 @@ internal fun srState(note: String): SrState? {
     return if (f.size < 3) null else SrState(f[0], f.subList(1, f.size - 1).joinToString(" · "), ms)
 }
 
-/** "SR v6l · CPU 2T · 39.1 ms" with the model's name in the UI's words, or why SR can't run. */
+/** "SR lite · CPU 2T · 39.1 ms" with the model's name in the UI's words, or why SR can't run. */
 internal fun srLabel(note: String): String {
     if (!note.startsWith("SR ")) return S.srCannot(note)
     val name = note.removePrefix("SR ").substringBefore(" ·")
