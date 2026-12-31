@@ -1,8 +1,8 @@
 7767517
 30 31
-Input                    frames                      0 1 frames
-Split                    splitncnn_0              1 2 frames 1 2
-Convolution              conv_1                   1 1 2 3 0=32 1=3 11=3 12=1 13=1 14=1 2=1 3=1 4=1 5=1 6=864
+Input                    aligned_iir_state                      0 1 aligned_iir_state
+Split                    splitncnn_0              1 2 aligned_iir_state 1 2
+Convolution              conv_1                   1 1 2 3 0=32 1=3 11=3 12=1 13=1 14=1 2=1 3=1 4=1 5=1 6=7200
 PReLU                    prelu_14                 1 1 3 4 0=32
 Convolution              conv_2                   1 1 4 5 0=32 1=3 11=3 12=1 13=1 14=1 2=1 3=1 4=1 5=1 6=9216
 PReLU                    prelu_15                 1 1 5 6 0=32

@@ -127,8 +127,9 @@ object PipelineBench {
                     val raw = f.frame(first + i).temps.copyOf()
                     val den = dn.apply(raw, 0).copyOf()
                     if (dn.lastSceneCut) { raws.clear(); drawn.clear(); prev = null }
+                    val next = if (raws.isEmpty()) ThermalSr.Next.FRESH else ThermalSr.Next.ON
                     val t0 = System.nanoTime()
-                    val o = if (m.aligned) s.run(raw, raws, w, h, lo, hi, gray, lead = den) else s.run(den, drawn, w, h, lo, hi, gray)
+                    val o = if (m.aligned) s.run(raw, raws, w, h, lo, hi, gray, lead = den, next = next) else s.run(den, drawn, w, h, lo, hi, gray, next = next)
                     if (i >= 5) ms += System.nanoTime() - t0
                     raws.addFirst(raw); drawn.addFirst(den)
                     while (raws.size > 2) { raws.removeLast(); drawn.removeLast() }
