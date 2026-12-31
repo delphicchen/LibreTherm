@@ -52,6 +52,20 @@ class PictureTest {
         }
     }
 
+    /** Issue #96: the boxes' values stay apart in larger text too. */
+    @Test fun areasStandApartAtEverySize() {
+        val r = shown(4); val o = Overlay(emptyList(), List(3) { Roi(2 + it, 2, 9 + it, 9) }, null, true)
+        for (size in listOf(10, 14, 20, 28)) {
+            val width = 3000; val tall = Strip.height(r, o, width, size)
+            val img = BufferedImage(width, tall, BufferedImage.TYPE_INT_RGB); val g = img.createGraphics()
+            Strip.draw(g, r, o, 0, width, tall, size)
+            val char = g.getFontMetrics(java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.BOLD, size)).charWidth('0')
+            val from = tall - 10 - 2 * g.fontMetrics.height             // the areas' two lines, below the rule
+            val lit = (0 until width).filter { x -> (from until tall).any { y -> img.getRGB(x, y) and 0xFFFFFF != 0 } }
+            assertEquals(2, lit.zipWithNext().count { (a, b) -> b - a > char * 5 / 2 }, "size $size")
+        }
+    }
+
     @Test fun wordsWhereTheFontHasNoArrows() {
         val o = Overlay(emptyList(), listOf(Roi(2, 2, 9, 9)), Line(2f, 20f, 30f, 25f), true)
         assertTrue(Strip.areas(shown(1), o, true).all { "↑" in it.more && "↓" in it.more })
