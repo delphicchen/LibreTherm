@@ -42,9 +42,11 @@ internal object Strip {
     private class Layout(val m: FontMetrics, width: Int, points: List<Analysis.Value>, areas: List<Analysis.Value>) {
         val cell = points.maxOf { maxOf(m.stringWidth(it.name), m.stringWidth(it.text)) } + GAP
         val nameW = (areas.maxOfOrNull { m.stringWidth(it.name) } ?: 0) + m.stringWidth(" ")
-        val areaCell = nameW + (areas.maxOfOrNull { maxOf(m.stringWidth(it.text), m.stringWidth(it.more)) } ?: 0) + GAP
+        /** Between two areas: their values hold spaces, so the next name needs clearly more than one. */
+        private val areaGap = maxOf(GAP, m.stringWidth("   "))
+        val areaCell = nameW + (areas.maxOfOrNull { maxOf(m.stringWidth(it.text), m.stringWidth(it.more)) } ?: 0) + areaGap
         val cols = ((width - 2 * PAD + GAP) / cell).coerceAtLeast(1)
-        val areaCols = ((width - 2 * PAD + GAP) / areaCell).coerceAtLeast(1)
+        val areaCols = ((width - 2 * PAD + areaGap) / areaCell).coerceAtLeast(1)
         val pointRows = rows(points.size, cols)
         val height = height(m, pointRows, rows(areas.size, areaCols))
     }
