@@ -10,6 +10,8 @@ layer's weights. Two files: <out>.onnx has a scale for each channel of the weigh
 Input and output (xq, yq) are the int16 values themselves; their scales are in the metadata.
 Height and width are the calibration's: WinMl.kt writes the camera's in.
 
+A v9 network's inputs come ready made: an .npz with x = frames × h × w × 25, in place of the recordings.
+
   python sr_train/scripts/export_onnx_a16w8.py --ckpt t64h_a16.pth --fp32 <fp32 .onnx> --out thermal_v8t_a16w8 mgt/*.mgt
 """
 import argparse, os, sys
@@ -103,7 +105,9 @@ def main():
     a = ap.parse_args()
     W0, B0, S0, split = layers(a.ckpt); inputs = v8c_inputs if W0[0].shape[1] > 3 else v6_inputs
     f = sorted(a.mgt); chw = lambda x: x.transpose(2, 0, 1)[None]
-    cal = [chw(x) for p in f[::2] for x in inputs(p, 60, turn=True)[:2]]; test = [chw(x) for p in f[1::2] for x in inputs(p, 45, turn=True)[:2]]
+    if f[0].endswith('.npz'): x = np.load(f[0])['x']; cal, test = [chw(v) for v in x[::2]], [chw(v) for v in x[1::2]]
+    else: cal = [chw(x) for p in f[::2] for x in inputs(p, 60, turn=True)[:2]]
+    if not f[0].endswith('.npz'): test = [chw(x) for p in f[1::2] for x in inputs(p, 45, turn=True)[:2]]
     h, w = cal[0].shape[2:]
     ref = session(a.fp32)
     if tuple(ref.get_inputs()[0].shape[2:]) != (h, w): raise SystemExit(f'fp32 is for {ref.get_inputs()[0].shape}')
