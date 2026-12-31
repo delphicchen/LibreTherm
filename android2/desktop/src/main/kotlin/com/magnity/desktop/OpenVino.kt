@@ -65,7 +65,7 @@ object OpenVino {
     fun open(model: ThermalSr.Model, device: Device, w: Int, h: Int): Long {
         val g = graph(model.param.readText(), model.bin.readBytes(), w, h)
         val cache = File(NativeFiles.cacheHome, "LibreTherm/openvino").apply { mkdirs() }
-        return nativeInit(g.xml, g.weights, device.id, cache.path, w, h, if (model.iirLead) 2 else if (model.aligned) 1 else 0)
+        return nativeInit(g.xml, g.weights, device.id, cache.path, w, h, model.mode)
     }
 
     class Graph(val xml: String, val weights: ByteArray)

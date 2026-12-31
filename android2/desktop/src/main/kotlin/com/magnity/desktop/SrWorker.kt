@@ -42,11 +42,12 @@ class SrWorker(model: ThermalSr.Model, device: Int, private val w: Int, private 
     }
 
     /** As ThermalSr.nativeRun; [times]: its three. */
-    fun run(input: FloatArray, count: Int, lo: Float, hi: Float, lut: IntArray, argb: IntArray, times: FloatArray) {
+    fun run(input: FloatArray, count: Int, lo: Float, hi: Float, lut: IntArray, argb: IntArray, times: FloatArray,
+            next: ThermalSr.Next) {
         val n = count * w * h
         if (head.capacity() != HEAD + n * 4) head = ByteBuffer.allocate(HEAD + n * 4).order(ByteOrder.LITTLE_ENDIAN)
         head.clear()
-        head.putInt(count).putFloat(lo).putFloat(hi)
+        head.putInt(count).putFloat(lo).putFloat(hi).putInt(next.ordinal)
         for (i in 0 until 256) head.putInt(lut[i])
         head.asFloatBuffer().put(input, 0, n)
         try { out.write(head.array()); out.flush() } catch (e: java.io.IOException) { error("the engine's process ended") }
@@ -64,7 +65,7 @@ class SrWorker(model: ThermalSr.Model, device: Int, private val w: Int, private 
     }
 
     companion object {
-        private const val HEAD = 12 + 256 * 4
+        private const val HEAD = 16 + 256 * 4
         private const val START_S = 60L
         private const val RUN_S = 20L
 
@@ -101,12 +102,12 @@ class SrWorker(model: ThermalSr.Model, device: Int, private val w: Int, private 
             while (true) {
                 try { inp.readFully(head) } catch (e: java.io.EOFException) { return }
                 val b = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN)
-                val count = b.getInt(); val lo = b.getFloat(); val hi = b.getFloat()
+                val count = b.getInt(); val lo = b.getFloat(); val hi = b.getFloat(); val next = ThermalSr.Next.entries[b.getInt()]
                 b.asIntBuffer().get(lut)
                 if (input.size != count * w * h) { input = FloatArray(count * w * h); body = ByteArray(input.size * 4) }
                 inp.readFully(body)
                 ByteBuffer.wrap(body).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(input)
-                val r = runCatching { s.runRaw(input, count, w, h, lo, hi, lut, argb) }
+                val r = runCatching { s.runRaw(input, count, w, h, lo, hi, lut, argb, next) }
                 if (r.isFailure) { fail(r.exceptionOrNull()!!); return }
                 out.writeInt(0)
                 s.timings().forEach(out::writeFloat)

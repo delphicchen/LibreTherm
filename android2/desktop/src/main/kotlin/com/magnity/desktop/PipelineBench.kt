@@ -68,7 +68,7 @@ object PipelineBench {
         println("  interp output hash %016x · DDE output hash %016x".format(hash, ddeHash))
         // SR alone, on each device it can use: fill / network / palette as the native side
         // times them, and the whole call as Kotlin sees it
-        val model = ThermalSr.model("v6l").getOrNull()
+        val model = ThermalSr.model("lite").getOrNull()
         if (model != null) for (dev in listOf(ThermalSr.CPU) + ThermalSr.gpus.map { it.index }) {
             val s = runCatching { ThermalSr.Session(model, dev) }.getOrNull() ?: continue
             val lut = Palettes.lut("ironbow", 1f)
@@ -82,13 +82,13 @@ object PipelineBench {
                 hist.addFirst(raw); while (hist.size > 2) hist.removeLast()
                 if (i >= 5) { val tm = s.timings(); for (k in 0..2) parts[k] += (tm[k] * 1e6f).toLong(); parts[3] += all }
             }
-            println("  SR v6l %-28s fill %.2f · net %.2f · palette %.2f · call %.2f ms".format(
+            println("  SR lite %-28s fill %.2f · net %.2f · palette %.2f · call %.2f ms".format(
                 s.device.take(28), med(parts[0]), med(parts[1]), med(parts[2]), med(parts[3])))
             s.close()
         }
         for (sr in listOf(false, true)) {
             val r = Renderer()
-            val look = Look(sr = sr, dde = true, autoGamma = true, srModel = if (sr) "v6l" else ThermalSr.AUTO_MODEL)
+            val look = Look(sr = sr, dde = true, autoGamma = true, srModel = if (sr) "lite" else ThermalSr.AUTO_MODEL)
             val src = Any()
             val times = ArrayList<Long>()
             var note = ""

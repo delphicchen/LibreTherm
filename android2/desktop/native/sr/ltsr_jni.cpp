@@ -2,7 +2,8 @@
 // Same contract: the scalar field in (the current one, then the ones before it for a
 // multi-frame model; a v8c one takes the denoised current field in front, and its history is
 // aligned here: v8_align.h), palette-mapped ARGB at 4x out, through the shared range guard
-// (sr_core.h). ncnn runs on a Vulkan GPU — Intel, AMD, NVIDIA, whichever the user picks,
+// (sr_core.h) — for a v9 model averaged over time as well (sr_accum.h, sr_finish.h), which it
+// sees as 17 more input planes. ncnn runs on a Vulkan GPU — Intel, AMD, NVIDIA, whichever the user picks,
 // the discrete one by default — or on the CPU when there is none. Intel GPUs and NPUs also run
 // it through OpenVINO (ov_net.h), several times faster; AMD NPUs and NVIDIA RTX GPUs through
 // Windows ML (wml_net.h).
@@ -21,6 +22,7 @@
 #include "ov_net.h"
 #include "row_pool.h"
 #include "sr_core.h"
+#include "sr_finish.h"
 #include "v8_align.h"
 #include "wml_net.h"
 
@@ -38,10 +40,15 @@ struct Session {
     std::unique_ptr<wml::Net> wm;   // set: Windows ML runs it
     int ovW = 0, ovH = 0;           // the size [ov] / [wm] was made for
     int gpu = -1;                   // -1: the CPU
-    std::string input = "data";     // data, frames (v6), aligned (v8) or aligned_iir (v8c)
+    std::string input = "data";     // data, frames (v6), aligned (v8), aligned_iir (v8c), aligned_iir_state (v9)
     int mode = 0;                   // v8align::leadOf's input kind, from [input]
     v8align::Scratch v8;            // v8: the shift estimate's buffers
     std::vector<float> planar, frac;  // v8: the aligned frames, their sub-pixel remainders
+    // v9: the picture averaged over time ([picture]); where it stood before the last frame, to draw that one again
+    sraccum::State acc, before;
+    srfinish::Buffers hd;
+    std::vector<float> c0;          // the frame's denoised field, 0..1
+    int next = 0;                   // nativeNext: 0 = the average starts again, 1 = goes on, 2 = the last frame once more
     float prepMs = 0.f, netMs = 0.f, postMs = 0.f;
     std::vector<int32_t> argb;
     std::vector<float> gmin, gmax;  // range guard (sr_core.h)
@@ -69,6 +76,21 @@ void postBands(Session* s, const float* o0, const float* o1, const float* o2, in
     srPool().run(POST_BANDS, [&](int i) {
         guardPaletteRows(s, o0, o1, o2, w, h, lut, argb, oh * i / POST_BANDS, oh * (i + 1) / POST_BANDS);
     });
+}
+
+void onPool(int parts, const std::function<void(int)>& fn) { srPool().run(parts, fn); }
+
+sraccum::Params averaging() { sraccum::Params p; p.keep = sraccum::KEEP_V9; return p; }
+
+/** v9, before the network: the average moved to this frame, into the network's last planes. */
+bool recallAverage(Session* s, int w, int h, float lo, float hi, float* dst, size_t cs) {
+    std::lock_guard lk(g_post_mu);
+    if (s->next == 2) s->acc = s->before;
+    else if (s->next == 0) s->acc.reset();
+    s->before = s->acc;
+    const bool have = sraccum::recall(s->acc, s->planar.data(), s->c0.data(), w, h, lo, hi, averaging(), POST_BANDS, onPool);
+    sraccum::statePlanes(s->acc, have, s->c0.data(), w, h, lo, hi, dst, cs, 1, POST_BANDS, onPool);
+    return have;
 }
 
 std::string jstr(JNIEnv* env, jstring s) {
@@ -134,7 +156,7 @@ JNIEXPORT jlong JNICALL Java_com_magnity_desktop_ThermalSr_nativeInit(
     }
     s->gpu = vk ? (int)gpu : -1;
     if (!s->net.input_names().empty()) s->input = s->net.input_names()[0];
-    s->mode = s->input == "aligned_iir" ? 2 : s->input == "aligned" ? 1 : 0;
+    s->mode = s->input == "aligned_iir_state" ? 3 : s->input == "aligned_iir" ? 2 : s->input == "aligned" ? 1 : 0;
     return reinterpret_cast<jlong>(s);
 }
 
@@ -229,6 +251,11 @@ JNIEXPORT void JNICALL Java_com_magnity_desktop_ThermalSr_nativeRelease(JNIEnv*,
     delete reinterpret_cast<Session*>(h);
 }
 
+/** How the next nativeRun's frame follows the last (Session::next); a v9 model's average goes by it. */
+JNIEXPORT void JNICALL Java_com_magnity_desktop_ThermalSr_nativeNext(JNIEnv*, jclass, jlong h, jint next) {
+    if (auto* s = reinterpret_cast<Session*>(h)) s->next = next;
+}
+
 /** Input fill, network, palette + copy-out of the last run, ms, into [out] (3 floats). */
 JNIEXPORT void JNICALL Java_com_magnity_desktop_ThermalSr_nativeTimings(JNIEnv* env, jclass, jlong h, jfloatArray out) {
     auto* s = reinterpret_cast<Session*>(h);
@@ -278,11 +305,16 @@ JNIEXPORT jboolean JNICALL Java_com_magnity_desktop_ThermalSr_nativeRun(
         for (int c = 0; c < F; c++)
             std::copy(s->planar.begin() + (size_t)c * n, s->planar.begin() + (size_t)(c + 1) * n,
                       static_cast<float*>(in.channel(L + c)));
-        for (int c = L + F; c < ic; c++) in.channel(c).fill(s->frac[c - L - F]);
+        for (int c = L + F; c < ic - v8align::stateOf(s->mode); c++) in.channel(c).fill(s->frac[c - L - F]);
     } else {
         for (int c = np; c < ic; c++) std::copy(c0, c0 + n, static_cast<float*>(in.channel(c)));
     }
     neighbourRange(c0, w, hh, s->gmin, s->gmax);
+    bool have = false;
+    if (v8align::stateOf(s->mode)) {
+        s->c0.assign(c0, c0 + n);
+        have = recallAverage(s, w, hh, lo, hi, in.channel(ic - v8align::stateOf(s->mode)), in.cstep);
+    }
 
     const auto t1 = clock::now();
     ncnn::Mat out;
@@ -318,7 +350,12 @@ JNIEXPORT jboolean JNICALL Java_com_magnity_desktop_ThermalSr_nativeRun(
     const float* o0 = out.channel(0);
     const float* o1 = out.c >= 3 ? static_cast<const float*>(out.channel(1)) : nullptr;
     const float* o2 = out.c >= 3 ? static_cast<const float*>(out.channel(2)) : nullptr;
-    postBands(s, o0, o1, o2, w, hh, reinterpret_cast<const int32_t*>(lut), s->argb.data());
+    if (v8align::stateOf(s->mode)) {
+        std::lock_guard lk(g_post_mu);
+        srfinish::picture(s, s->hd, &s->acc, o0, o1, o2, s->planar.data(), s->c0.data(), w, hh, lo, hi, POST_BANDS, onPool,
+                          averaging(), have ? 1 : 0);
+        srfinish::colour(s->hd, w, hh, 1, reinterpret_cast<const int32_t*>(lut), s->argb.data(), POST_BANDS, onPool);
+    } else postBands(s, o0, o1, o2, w, hh, reinterpret_cast<const int32_t*>(lut), s->argb.data());
     env->ReleaseIntArrayElements(jlut, lut, JNI_ABORT);
     env->SetIntArrayRegion(jout, 0, ow * oh, reinterpret_cast<const jint*>(s->argb.data()));
     const auto t3 = clock::now();

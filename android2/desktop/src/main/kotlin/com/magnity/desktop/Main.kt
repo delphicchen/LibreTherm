@@ -151,7 +151,7 @@ fun main(args: Array<String>) {
                 // =live: then a camera replayed on the device set up
                 if (System.getenv("LIBRETHERM_ACCEL") == "live") {
                     while (player.accel?.done != true) delay(200)
-                    player.look = player.look.copy(srGpu = player.accel?.device ?: ThermalSr.AUTO, srModel = "v6l")
+                    player.look = player.look.copy(srGpu = player.accel?.device ?: ThermalSr.AUTO, srModel = "lite")
                     player.startLive("replay") { ReplaySource(File(args[0])) }
                 }
             }

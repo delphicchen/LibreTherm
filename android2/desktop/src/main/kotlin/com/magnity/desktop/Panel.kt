@@ -312,7 +312,7 @@ private fun AccelSetup(p: Player) {
 @Composable
 private fun AccelModels(w: Int, h: Int, onCancel: () -> Unit, onStart: (List<String>) -> Unit) {
     val had = remember(w, h) { ThermalSr.LIGHT_FIRST.associateWith { m -> WinMl.ENGINES.indices.firstNotNullOfOrNull { WinMl.passed(WinMl.FIRST + it, m, w, h) } } }
-    var picked by remember { mutableStateOf(if (had.values.all { it == null }) setOf("v8t") else emptySet()) }
+    var picked by remember { mutableStateOf(if (had.values.all { it == null }) setOf("light") else emptySet()) }
     HintText(S.accelSlow, AMBER)
     Spacer(Modifier.height(4.dp))
     for (m in ThermalSr.LIGHT_FIRST.asReversed())

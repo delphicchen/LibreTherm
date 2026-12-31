@@ -49,6 +49,7 @@ struct Params {
 };
 constexpr float SIGMA_MIN = 0.0015f;
 constexpr int BOX = 2;              // the 5×5's radius
+constexpr size_t LARGE = 256 * 192; // a frame of more pixels than this (384×288) has its medians from a sample
 
 struct State {
     int w = 0, h = 0;
@@ -253,11 +254,14 @@ bool recall(State& s, const float* field, const float* calm, int w, int h, float
         }
     });
     box3(s.diff.data(), w, h, s.box.data());
-    s.sorted = s.box;
-    const auto mid = s.sorted.begin() + n / 2;
+    // (of a large frame every third pixel, which says it as well)
+    const size_t each = n > LARGE ? 3 : 1, m = n / each;
+    s.sorted.resize(m);
+    for (size_t i = 0; i < m; i++) s.sorted[i] = s.box[each * i];
+    const auto mid = s.sorted.begin() + m / 2;
     std::nth_element(s.sorted.begin(), mid, s.sorted.end());
     const float med = *mid;
-    for (size_t i = 0; i < n; i++) s.sorted[i] = std::fabs(s.box[i] - med);
+    for (size_t i = 0; i < m; i++) s.sorted[i] = std::fabs(s.box[each * i] - med);
     std::nth_element(s.sorted.begin(), mid, s.sorted.end());
     const float mad = 1.4826f * *mid;
     // far more than usual, all over: the shift is wrong (a fast pan, another scene) or the whole
@@ -270,12 +274,21 @@ bool recall(State& s, const float* field, const float* calm, int w, int h, float
     for (size_t i = 0; i < n; i++)
         s.conf[i] = std::min(std::max((1.f + P.soft - std::fabs(s.box[i]) * q) / P.soft, 0.f), 1.f);
     // the least trust around each pixel; how many frames the model has there, moved along
+    std::vector<double> keptOf(parts);
+    par(parts, [&](int k) {
+    const int first = h * k / parts, end = h * (k + 1) / parts;
+    std::vector<float> least(w + 2);
+    float* down = least.data() + 1;            // the least of three rows, per column
     double kept = 0;
-    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+    for (int y = first; y < end; y++) {
+        const float* r0 = s.conf.data() + (size_t)std::max(0, y - 1) * w;
+        const float* r1 = s.conf.data() + (size_t)y * w;
+        const float* r2 = s.conf.data() + (size_t)std::min(h - 1, y + 1) * w;
+        for (int x = 0; x < w; x++) down[x] = std::min(std::min(r0[x], r1[x]), r2[x]);
+        down[-1] = down[0]; down[w] = down[w - 1];
+    for (int x = 0; x < w; x++) {
         const float ox = x + 0.5f - 0.5f * w, oy = y + 0.5f - 0.5f * h;        // from the middle
-        float c = 1;
-        for (int j = std::max(0, y - 1); j <= std::min(h - 1, y + 1); j++)
-            for (int i = std::max(0, x - 1); i <= std::min(w - 1, x + 1); i++) c = std::min(c, s.conf[(size_t)j * w + i]);
+        const float c = std::min(1.f, std::min(std::min(down[x - 1], down[x]), down[x + 1]));
         const int xs = (int)std::floor(x + 0.5f + s.m.dx + s.m.xx * ox + s.m.xy * oy);
         const int ys = (int)std::floor(y + 0.5f + s.m.dy + s.m.yx * ox + s.m.yy * oy);
         const float had = xs >= 0 && xs < w && ys >= 0 && ys < h ? s.n[(size_t)ys * w + xs] : 0.f;
@@ -285,6 +298,11 @@ bool recall(State& s, const float* field, const float* calm, int w, int h, float
         s.wres[(size_t)y * w + x] = c > 0 ? std::min(P.keepRes, 1.f - 1.f / now) : 0.f;
         kept += c;
     }
+    }
+    keptOf[k] = kept;
+    });
+    double kept = 0;
+    for (double k : keptOf) kept += k;
     s.n.swap(s.nn);
     s.kept = (float)(kept / (double)n);
     return true;
@@ -434,8 +452,12 @@ void statePlanes(const State& s, bool have, const float* lead, int w, int h, flo
         for (int j = 0; j < 4 && use; j++) for (int k = 0; k < 4; k++) use = use && m[(size_t)j * W + k] > NONE * 0.5f;
         const float l = lead[i];
         float* d = dst + i * ps;
-        for (int j = 0; j < 4; j++) for (int k = 0; k < 4; k++)
-            d[(4 * j + k) * cs] = use ? std::min(std::max((m[(size_t)j * W + k] - lo) * inv, 0.f), 1.f) - l : 0.f;
+        for (int j = 0; j < 4; j++) {
+            float v[4];
+            const float* q = m + (size_t)j * W;
+            for (int k = 0; k < 4; k++) v[k] = use ? std::min(std::max((q[k] - lo) * inv, 0.f), 1.f) - l : 0.f;
+            for (int k = 0; k < 4; k++) d[(4 * j + k) * cs] = v[k];
+        }
         d[16 * cs] = 1.f - 1.f / s.n[i];
     }
     });

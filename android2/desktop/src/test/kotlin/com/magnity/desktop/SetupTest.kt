@@ -8,7 +8,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SetupTest {
-    private val model = File("src/main/resources/sr/thermal_v8t_a16w8.onnx").readBytes()
+    private val model = File("src/main/resources/sr/thermal_light_a16w8.onnx").readBytes()
 
     @Test fun theLastFiveLogsAreKept() {
         val d = Files.createTempDirectory("lt-setup").toFile(); val log = File(d, "setup.log")
@@ -26,7 +26,7 @@ class SetupTest {
         assertEquals(plain.getValue("QuantizeLinear") + 1, ends["QuantizeLinear"])
         assertEquals(plain.getValue("DequantizeLinear") + 1, ends["DequantizeLinear"])
         System.getenv("LIBRETHERM_ONNX_OUT")?.let(::File)?.let { o ->
-            for (f in listOf(SrOnnx.INT8, SrOnnx.INT8_ENDS)) File(o, "v8t_int8_$f.onnx").writeBytes(SrOnnx.int8(model, 160, 120, f))
+            for (f in listOf(SrOnnx.INT8, SrOnnx.INT8_ENDS)) File(o, "light_int8_$f.onnx").writeBytes(SrOnnx.int8(model, 160, 120, f))
         }
     }
 
@@ -39,7 +39,7 @@ class SetupTest {
     }
 
     @Test fun maxNeedsNoReluAndNoLargerSlope() {
-        val m = "models/v8c/thermal_256x192_fp16"
+        val m = "models/v9/thermal_light"
         val ops = SrOnnx.ops(SrOnnx.onnx(File("$m.param").readText(), File("$m.bin").readBytes(), 160, 120, SrOnnx.MAX))
         assertFalse("Relu" in ops || "PRelu" in ops); assertEquals(ops["Mul"], ops["Max"])
     }

@@ -776,7 +776,7 @@ private fun StatusBar(p: Player) {
     }
 }
 
-/** "SR v6l · CPU 2T · 39.1 ms" taken apart; null when SR did not run. */
+/** "SR lite · CPU 2T · 39.1 ms" taken apart; null when SR did not run. */
 internal class SrState(val model: String, val device: String, val ms: Float)
 internal fun srState(note: String): SrState? {
     val f = note.takeIf { it.startsWith("SR ") }?.removePrefix("SR ")?.split(" · ") ?: return null
@@ -784,7 +784,7 @@ internal fun srState(note: String): SrState? {
     return if (f.size < 3) null else SrState(f[0], f.subList(1, f.size - 1).joinToString(" · "), ms)
 }
 
-/** "SR v6l · CPU 2T · 39.1 ms" with the model's name in the UI's words, or why SR can't run. */
+/** "SR lite · CPU 2T · 39.1 ms" with the model's name in the UI's words, or why SR can't run. */
 internal fun srLabel(note: String): String {
     if (!note.startsWith("SR ")) return S.srCannot(note)
     val name = note.removePrefix("SR ").substringBefore(" ·")
