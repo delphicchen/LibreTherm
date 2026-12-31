@@ -29,6 +29,9 @@ Full notes and the APK for each version are in
   asks the camera for a few seconds which range it is in, and the report keeps the switches of earlier connections (#107). Untested on a camera.
 - test7: **Hikvision `2BDF:0102`** (JS-P20): switches tapped in quick succession are spaced out, and only the last choice is sent; a refused one is tried
   again after a pause. Copy report has the time of each switch (#108).
+- test8: **Thermal SR: Medium, Lite and Micro** are new models of the same kind as Full, one of each for every camera (the X3 keeps its own Medium and
+  Lite). In our simulated tests all three are closer to the original than before, most of all out of focus. In scenes with
+  very small temperature differences, flat surfaces can look slightly grainier. Not yet timed on a phone.
 
 ## 2.27 (test build) — 2026-12-29
 - **Thermal SR: out-of-focus edges** (Full and Full (light)): something close to the lens, such as a hand, could get a flat

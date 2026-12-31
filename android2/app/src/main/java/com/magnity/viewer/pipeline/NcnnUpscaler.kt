@@ -27,12 +27,12 @@ import java.util.zip.ZipInputStream
  * `.param` when the model loads ([ncnnParamInputChannels]).
  *
  * Models come in sizes ([SrTier]: full, medium 48/10, lite 32/10), each with its own files
- * dir; the user picks one, and a lighter one runs cooler on any phone. The bundled full model
- * is v7 (64/24, sr_train/PLAN_V7.md) for the MAG160's and HIK's 160×120, and v6 (64/10) for
- * the Tinys' 256×192 in either orientation: v7 there would be about six times v6's work at
- * 160×120 (assets/model/README.md).
+ * dir; the user picks one, and a lighter one runs cooler on any phone. The bundled ones
+ * are all v9 (sr_train/PLAN_V9.md): full is 64/24 for the MAG160's and HIK's 160×120 and 64/10
+ * for larger frames; medium, lite and micro have one network for every camera, and medium and
+ * lite a second one for the Thermal Master X3 (384×288), whose picture is sharpened already.
  *
- * v6 models take several frames ([frames] > 1): the current field and the ones before it
+ * v6 models (an imported one may be) take several frames ([frames] > 1): the current field and the ones before it
  * (sr_train/PLAN_V6.md). They are told apart by their input blob, `frames` instead of
  * `data` — the frame count alone would look like the first release's RGB input.
  *

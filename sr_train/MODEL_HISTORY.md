@@ -154,6 +154,16 @@ PSNR 與假熱點（`gt_peaks` 6%/10%，越少越好）都在 CIDIS 驗證集上
 - 封存 `v9s/`（兩個混合模型、三個微調模型）與 `v9s_qat/`。
 - **v9r**（12-29，2.28）：失焦微調 d30 與真實鏡頭模糊微調（`--optics`，h45、h60）的混合，比例與分數見 `PLAN_V9.md`。封存 `v9r/`、`v9r_qat/`。
 
+## v9g：中量、輕量、微型的通用版（2026-12-31，2.28-test8，PLAN_V9.md「v9g」）
+
+- 所有檔位統一成 v9 的輸入（25 面，含累積畫面）與同一條程式路徑；每檔一套權重給所有相機。Thermal Master X3 保留自己的中量／輕量權重（`v9x4`），輸入與圖相同。
+- 起點：v8t t48、v6c 輕量、2.17.19 的 micro（第一層補成 25 面）。Colab T4：g48、g32 各 12000 步，g16 16000 步，鏡頭模糊佔一半（`colab/v9g/`）。
+- 模擬畫面對 v6：中量 +0.20～+2.07 dB、輕量 +0.05～+1.88 dB、微型 +0.24～+2.16 dB，失焦進步最多，平移最少；表在 PLAN_V9.md。
+- 量化 a16w8 各 1200 步，與 fp32 平均差 0.15～0.21 階。NPU 檔：160×120、256×192、320×240 直橫共 6 種 ×3，微型另有 384×288（只留網路本體）；中量、輕量各編 5 款 Snapdragon。
+- 桌面版 0.3.24 起用同一套（`android2/desktop/models/v9`），AMD NPU 的 int8 由 `v9r_qat/t64_v9_a16.pth` 匯出。
+- c3 與 t64 在同一組畫面上差 0.15～0.8 dB，160×120 的「完整」保留 c3。
+- 封存 `v9g/`、`v9g_qat/`。
+
 ## 評估圖與紀錄
 每個世代的 `eval/` 子資料夾：實拍對照圖（`cmp_*.jpg`）、合成評估與假熱點 log、Colab 狀態紀錄（`colab_status.log`）、
 v8 系列的 loss 曲線（`loss.png`）。`v8/diagnostic/` 是多幀診斷（歷史影響、MTF、殘影）的圖與數據，`v8/scripts/` 是產生它們的腳本。
@@ -308,3 +318,29 @@ v8 系列的 loss 曲線（`loss.png`）。`v8/diagnostic/` 是多幀診斷（�
 | `v9x4_qat/thermal_sr_medium_384x288_a16w8.npu` | `17360feba1a67d76` |
 | `v9x4_qat/x32_a16.pth` | `c7fe0fcdef7eaf25` |
 | `v9x4_qat/x48_a16.pth` | `ee2cf31766278e2d` |
+| `v9g/g16_16000.pth` | `1135da8971e3c437` |
+| `v9g/g32_12000.pth` | `6c6d011dfb239d95` |
+| `v9g/g48_12000.pth` | `0ca67a70e9d55c13` |
+| `v9g_qat/g16_a16.pth` | `d38df4bca92ddbdf` |
+| `v9g_qat/g32_a16.pth` | `eb442f5b6329d3eb` |
+| `v9g_qat/g48_a16.pth` | `50733ce11d9b1396` |
+| `v9g_qat/thermal_sr_lite_120x160_a16w8.tflite` | `2168080bf13ae61f` |
+| `v9g_qat/thermal_sr_lite_160x120_a16w8.tflite` | `0691e7372b31e322` |
+| `v9g_qat/thermal_sr_lite_192x256_a16w8.tflite` | `5e488c25c2e8f397` |
+| `v9g_qat/thermal_sr_lite_240x320_a16w8.npu` | `bf2fd5bc24fdd761` |
+| `v9g_qat/thermal_sr_lite_256x192_a16w8.tflite` | `ee772d74b56af853` |
+| `v9g_qat/thermal_sr_lite_320x240_a16w8.npu` | `221eef031968870b` |
+| `v9g_qat/thermal_sr_medium_120x160_a16w8.tflite` | `991dc32e87ad2c51` |
+| `v9g_qat/thermal_sr_medium_160x120_a16w8.tflite` | `842c155099632594` |
+| `v9g_qat/thermal_sr_medium_192x256_a16w8.tflite` | `08d5b365b1e77fbc` |
+| `v9g_qat/thermal_sr_medium_240x320_a16w8.npu` | `ba41cc0d9b115732` |
+| `v9g_qat/thermal_sr_medium_256x192_a16w8.tflite` | `62b69f64831b8eed` |
+| `v9g_qat/thermal_sr_medium_320x240_a16w8.npu` | `9aa9ef3bf141f249` |
+| `v9g_qat/thermal_sr_micro_120x160_a16w8.tflite` | `ccec2e7dd9ff672a` |
+| `v9g_qat/thermal_sr_micro_160x120_a16w8.tflite` | `b0b159758cee7a1b` |
+| `v9g_qat/thermal_sr_micro_192x256_a16w8.tflite` | `e5e67236aca30870` |
+| `v9g_qat/thermal_sr_micro_240x320_a16w8.npu` | `b6fe294c9207a073` |
+| `v9g_qat/thermal_sr_micro_256x192_a16w8.tflite` | `96b8aa08ff596add` |
+| `v9g_qat/thermal_sr_micro_288x384_a16w8.npu` | `0c36dd224c7b0e91` |
+| `v9g_qat/thermal_sr_micro_320x240_a16w8.npu` | `3a321d75510a4ba8` |
+| `v9g_qat/thermal_sr_micro_384x288_a16w8.npu` | `c24e3bcc8d7f7aa6` |

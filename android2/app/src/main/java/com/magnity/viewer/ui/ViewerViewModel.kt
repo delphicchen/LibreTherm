@@ -2103,7 +2103,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
                 srFullV6 = true
                 ncnnReload = true           // the next frame reopens it as v6
                 srCheckFrames = 0
-                notice = str(R.string.n_sr_tier_down, srFrameMs, 1000f / srFrameMs, "v6")
+                notice = str(R.string.n_sr_tier_down, srFrameMs, 1000f / srFrameMs, str(R.string.sr_tier_full_light))
                 return
             }
             val cur = ncnn?.tier ?: srTier
