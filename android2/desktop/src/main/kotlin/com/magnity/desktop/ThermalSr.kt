@@ -404,13 +404,22 @@ object ThermalSr {
     /** The model's time on [gpu] with [threads] CPU threads, ms: the second fastest of eight runs
      *  after two warm-ups (other programs only ever make it slower), a 160×120 frame with a live view's history. */
     private fun timeRuns(model: Model, gpu: Int, threads: Int = -1): Float = Session(model, gpu, threads).use { timeRuns(it, 160, 120) }
+    /** Of runs at a camera's pace: the network's median and the second fastest of the CPU's share. */
+    internal fun paced(net: List<Float>, cpu: List<Float>): Float = net.sorted()[net.size / 2] + cpu.sorted()[minOf(1, cpu.size - 1)]
+
     private fun timeRuns(s: Session, w: Int, h: Int, pause: Long = 0): Float {
         val f = FloatArray(w * h) { i -> 20f + (i * 7919 % 97) / 10f }
         val hist = benchHistory(f)
         val lut = IntArray(256) { it }
         repeat(2) { s.run(f, hist, w, h, 20f, 30f, lut, next = Next.ON) }
-        val t = FloatArray(if (pause > 0) 20 else 8) { if (pause > 0) Thread.sleep(pause); s.run(f, hist, w, h, 20f, 30f, lut, next = Next.ON); s.timings().sum() }.sorted()
-        return if (pause > 0) t[t.size / 2] else t[1]
+// at a camera's pace an idle CPU clocks down too, and its share (input, averaging, palette) takes ten
+        // times as long; it speeds up again when that would make a frame late, so its share counts at full speed
+        if (pause > 0) {
+            val r = List(20) { Thread.sleep(pause); s.run(f, hist, w, h, 20f, 30f, lut, next = Next.ON); s.timings() }
+            return paced(r.map { it[1] }, r.map { it[0] + it[2] })
+        }
+        val t = FloatArray(8) { s.run(f, hist, w, h, 20f, 30f, lut, next = Next.ON); s.timings().sum() }.sorted()
+        return t[1]
     }
 
     /** Two fields before [f], a pixel on each: v8 skips the alignment of an identical one. */

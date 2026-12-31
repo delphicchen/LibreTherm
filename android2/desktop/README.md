@@ -109,16 +109,17 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   away); a status bar with the camera's rate, the pictures shown per second and the SR at work.
   The picture follows the window, in proportion or stretched (**Display**). The language is
   the system's or picked under **Settings** (English, 繁體中文, 简体中文), switched at once.
-- **Thermal SR**: the phone's models (ncnn, `native/sr/`), all taken from the APK — **v6 lite**
-  (32), **v6 medium** (48), **v8c light** (`v8t`, the phone's full model for 256×192) and **v8c**
-  (`v8`, its full model for 160×120: the sharpest, about 2.4 times the light one's work;
-  sr_train/PLAN_V8.md). v8c takes the denoised frame and three raw ones, aligned by the phone's
-  own code (`v8_align.h`); after a jump in a recording the frames before it are read back. **Auto** (model and
+- **Thermal SR**: the phone's v9 networks (ncnn, `native/sr/`; `models/v9`, sr_train/PLAN_V9.md), each for
+  every camera — **Lite** (32 channels), **Medium** (48), **Full (light)** (64) and **Full** (64, 24
+  layers: the sharpest, about 2.4 times the light one's work). They take the denoised frame, three
+  raw ones aligned by the phone's own code (`v8_align.h`) and the picture averaged over the frames so far
+  (`sr_accum.h`, `sr_finish.h`): that average starts again after a jump in a recording, a turned picture
+  or a changed setting. **Auto** (model and
   device) times this computer once and remembers it: each model on a discrete GPU, or — with
   only an integrated one — on it and the CPU, keeping the faster; the CPU's thread count is
   timed too (a 4-core / 8-thread i5-8250U: 2 threads beat 7). That idle timing is checked
   again on live frames: there an integrated GPU shares the chip's power with the busy CPU and
-  can fall well behind it (that laptop's UHD 620, v6 lite: 42 ms timed, 107–113 ms live, the CPU
+  can fall well behind it (that laptop's UHD 620, 0.3.23's lite: 42 ms timed, 107–113 ms live, the CPU
   65–76), so when a model runs 30 % past its timing the other device gets a turn and the faster
   one live is kept and remembered. The model is the sharpest that runs within 75 % of the
   source's frame time. Without SR, or if it fails, the picture is smoothed ×4 instead and the panel
@@ -128,8 +129,8 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   display got to (the `.mgt` has every frame), each with its own time; the size is the first
   picture's, a picture without upscaling enlarged to 480 lines or so.
 - **OpenVINO** (`OpenVino.kt`, `native/sr/ov_net.h`): Intel's GPUs and NPUs run the same models
-  several times faster than through Vulkan (UHD 620, 160×120, whole call: v6 lite 52 → 10 ms, v6
-  medium 94 → 18, v8c light 275 → 36, v8c 623 → 82). The graph is written from the ncnn files
+  several times faster than through Vulkan (UHD 620, 160×120, whole call, 0.3.23's models: lite 52 → 10 ms,
+  medium 94 → 18, light 275 → 36, full 623 → 82). The graph is written from the ncnn files
   when a session opens, for the picture's size. Its libraries (`native/sr/fetch_openvino.sh`,
   ~60–75 MB) are an `openvino` folder in the packages, opened at run time; without it, or without
   an Intel device, nothing changes. Auto takes such a device only if its picture is the CPU's
@@ -146,12 +147,12 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   and only what passed is used in the app. Each one is kept as soon as it passed, and serves the
   picture upright and turned. AMD's compiler is slow (HX 370, the float models: 23–29 minutes
   each), so there the user picks the models first.
-- **int8 for AMD's NPU**: it turns a float model into bfloat16 (HX 370, 256×192: v8c light 39 ms,
-  v8c 76 ms). v8c light also comes quantised as on the phones, int16 activations and int8 weights
+- **int8 for AMD's NPU**: it turns a float model into bfloat16 (HX 370, 256×192, 0.3.23: light 39 ms,
+  full 76 ms). Full (light) also comes quantised as on the phones, int16 activations and int8 weights
   (`src/main/resources/sr`, made by `sr_train/scripts/export_onnx_a16w8.py` from the same
   checkpoint), and is tried first; the float one, its PReLU written as Mul + Max, follows if the
-  engine refuses it. On ONNX Runtime's CPU: at most 7 of 255 from the float picture, 0.13 on
-  average. Not yet run on an NPU. Intel's NPUs compute in FP16 or 8 bits, not int16: there
+  engine refuses it. On ONNX Runtime's CPU: at most 8 of 255 from the float picture, 0.4 on
+  average. The v9 one has not run on an NPU yet. Intel's NPUs compute in FP16 or 8 bits, not int16: there
   OpenVINO keeps the float models.
   `LIBRETHERM_ORT=<libonnxruntime.so / onnxruntime.dll>` tests all of it on ONNX Runtime's CPU.
   `LIBRETHERM_FORMS=<0…6>` picks the graph's form, `LIBRETHERM_ACCEL_SLOW=1` shows the choice of
@@ -162,7 +163,7 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   file checked by SHA-256) into `~/.cache/LibreTherm/cuda` (1.7 GB; delete the folder to remove
   it), then runs the same trial. The session lives in a process of its own (`SrWorker.kt`,
   `--accel-worker`), as ONNX Runtime can hang beside the window's drawing library. RTX A1000
-  with a MAG160 at 15 fps, v8c: 11 ms, Vulkan 24 ms (the card stays at a low clock there).
+  with a MAG160 at 15 fps, 0.3.23's full: 11 ms, Vulkan 24 ms (the card stays at a low clock there).
 - **Frame interpolation ×2**: the phone's (`app/src/main/cpp/frame_interp.cpp`, in the SR
   library) on its own thread, so the next frame's SR runs meanwhile: an in-between picture of
   the last two frames rendered (frames SR had to skip don't matter), the real one half the time
@@ -173,11 +174,11 @@ through its factory SDK run in an ARM64 emulator (`native/magbridge/`,
   its readouts; `--live-snapshot <camera # | mag160 | tm | file.mgt> out.png [frames] [rec.mgt | rec.mp4 | -] [SDK]`
   does the same from a camera (listing them) or a recording replayed as one; `--camera <# |
   mag160 | file.mgt>` starts the window on one. `LIBRETHERM_SR=off | cpu | <GPU #>`,
-  `LIBRETHERM_SR_MODEL=auto | v8 | v8t | v6m | v6l` (or a model file's path without `.param`), `LIBRETHERM_SR_THREADS=<n>` and
+  `LIBRETHERM_SR_MODEL=auto | full | light | medium | lite` (or a model file's path without `.param`), `LIBRETHERM_SR_THREADS=<n>` and
   `LIBRETHERM_EMIS=<ε>` override those settings for a run; `--sr-bench [runs]` times every
   model on the CPU and each GPU; `--pipeline-bench in.mgt [frames]` times each step of a frame
   (denoise, auto range, DDE, palette, interpolation, SR fill / net / palette) at the recording's
-  size and at 256 × 192; `--sr-compare in.mgt v8,v8t,v6l <first> <frames> [dir]` runs the same
+  size and at 256 × 192; `--sr-compare in.mgt full,light,lite <first> <frames> [dir]` runs the same
   frames through several models (flicker, edge sharpness, time, a PNG each); `LIBRETHERM_PROFILE=1` prints the render / interpolation
   times each second; `LIBRETHERM_LANG=en | zh-TW | zh-CN` and `LIBRETHERM_TAB=<0…3>` are for
   screenshots.

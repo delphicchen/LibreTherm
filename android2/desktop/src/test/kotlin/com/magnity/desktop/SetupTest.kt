@@ -10,6 +10,13 @@ import kotlin.test.assertTrue
 class SetupTest {
     private val model = File("src/main/resources/sr/thermal_light_a16w8.onnx").readBytes()
 
+    /** An idle CPU clocks down between a camera's frames: that must not make a model look too slow for it. */
+    @Test fun anIdleProcessorsSlowRunsDoNotCount() {
+        val net = List(20) { if (it % 5 == 0) 14f else 10f }; val cpu = List(20) { if (it < 3) 2f else 20f }
+        assertEquals(12f, ThermalSr.paced(net, cpu))
+        assertEquals(5f, ThermalSr.paced(listOf(4f), listOf(1f)))
+    }
+
     @Test fun theLastFiveLogsAreKept() {
         val d = Files.createTempDirectory("lt-setup").toFile(); val log = File(d, "setup.log")
         for (i in 1..7) WinMl.newLog(log).writeText("$i")
