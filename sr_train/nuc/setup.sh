@@ -14,6 +14,6 @@ cidis() { c="$T/data/cidis"; [ -d "$c/.git" ] || git clone -q --depth 1 --filter
 env_ & a=$!; flir & b=$!; cidis & c=$!; ok=1; for p in $a $b $c; do wait $p || ok=0; done
 [ $ok = 1 ] || { echo "== FAILED"; exit 1; }
 if [ "$(ls "$T/data/hr" 2>/dev/null | wc -l)" -lt 1000 ]; then
-  "$T/env/bin/python" "$SR/scripts/prepare_thermal_dataset.py" --raw "$T/data/raw" --out "$T/data/hr" --meta "$T/data/hr.txt" --crop 480 --stride 160 | tail -4 || { echo "== FAILED"; exit 1; }
+  "$T/env/bin/python" "$SR/scripts/prepare_thermal_dataset.py" --raw "$T/data/raw" --out "$T/data/hr" --meta "$T/data/hr.txt" --crop 480 --min-side 448 --stride 160 | tail -4 || { echo "== FAILED"; exit 1; }
 fi
 echo "== $(date '+%F %T') ALL OK: $(wc -l < "$T/data/hr.txt") crops"; du -sh "$T/env" "$T/data"

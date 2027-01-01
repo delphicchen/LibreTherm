@@ -154,6 +154,6 @@ before, and the detail to add (switch and strength stay free; the picture fed ba
   Run again with it as the only target: `dh` (three heads, network left alone), `dj` (both learn).
 - **Training on the NUC8 (2027-01-01)**: `nuc/setup.sh` (own conda environment, FLIR aligned + CIDIS), `nuc/train.sh`, `nuc/watch.sh`.
   Found on the way: CIDIS's 700 training pictures are 640×448, so `prepare_thermal_dataset.py --crop 480` skips all of them, on Colab
-  too; the networks trained with that line saw FLIR only. Not changed yet: for the next training, crops of 448 for CIDIS.
+  too; the networks trained with that line, this trial included, saw FLIR only. Fixed for the next training: `--min-side 448`.
 - Step 2000 of 8000, real recordings, against the new DDE: less detail (wheel ×1.19-1.33 against ×1.46), bands as wide, flicker for
   the detail added about even (better on lake, worse on peacock and room). Not ahead yet.

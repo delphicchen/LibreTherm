@@ -89,7 +89,9 @@ if a.resume and (out / 'last.pt').exists():
     net.load_state_dict(s['net']); ema.load_state_dict(s['ema']); opti.load_state_dict(s['opt']); sched.load_state_dict(s['sched']); scaler.load_state_dict(s['scaler']); first = s['iter']
 
 files = sorted(glob.glob(a.hr + '/**/*.png', recursive=True)); random.shuffle(files); files = files[:a.max_crops]
-data = torch.from_numpy(np.stack([cv2.imread(f, 0)[:480, :480] for f in files]))
+data = [cv2.imread(f, 0)[:480, :480] for f in files]; side = min(min(d.shape) for d in data)      # 480; 448 with CIDIS
+def part(d): y, x = (random.randint(0, n - side) if n > side else 0 for n in d.shape); return d[y:y + side, x:x + side]
+data = torch.from_numpy(np.stack([part(d) for d in data]))
 if dev.type == 'cuda' and data.numel() < 0.35 * torch.cuda.get_device_properties(0).total_memory: data = data.to(dev)
 t = opt['datasets']['train']
 
@@ -162,7 +164,7 @@ def wide_optics(d, k, prob, half, gen=None, lo=1.5, hi=12.0):
 
 
 def batch(n, crop):
-    i = torch.randint(0, len(data), (n,)); y, x = torch.randint(0, 480 - crop + 1, (2,)).tolist()
+    i = torch.randint(0, len(data), (n,)); y, x = torch.randint(0, side - crop + 1, (2,)).tolist()
     d = data[i.to(data.device), y:y + crop, x:x + crop].to(dev).float()[:, None] / 255
     if random.random() < 0.5: d = d.flip(-1)
     if a.defocus > 0: d = soft_scene(d, a.defocus)

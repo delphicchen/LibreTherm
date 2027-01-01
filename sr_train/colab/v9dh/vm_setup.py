@@ -33,7 +33,7 @@ def main():
         sh(['git', 'clone', '-q', '--depth', '1', '--filter=blob:none', '--sparse', 'https://github.com/vision-cidis/CIDIS-dataset.git', str(c)])
         sh(['git', '-C', str(c), 'sparse-checkout', 'set', 'dataset/thermal/train', 'dataset/thermal/val'])
     if not (raw / 'cidis').exists(): shutil.copytree(c / 'dataset/thermal/train', raw / 'cidis')
-    sh(f'{sys.executable} scripts/prepare_thermal_dataset.py --raw /content/raw --out /content/hr --meta /content/hr.txt --crop 480 --stride 160', cwd=R)
+    sh(f'{sys.executable} scripts/prepare_thermal_dataset.py --raw /content/raw --out /content/hr --meta /content/hr.txt --crop 480 --min-side 448 --stride 160', cwd=R)
     log(f'crops: {len(open("/content/hr.txt").read().split())}'); log('SETUP DONE')
 
 

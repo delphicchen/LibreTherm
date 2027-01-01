@@ -62,6 +62,8 @@ def main() -> int:
     ap.add_argument('--meta', default='datasets/meta_info/thermal_hr.txt')
     ap.add_argument('--crop', type=int, default=480)
     ap.add_argument('--stride', type=int, default=360)
+    ap.add_argument('--min-side', type=int, default=0,
+                    help='pictures smaller than --crop but at least this are cut at their short side (CIDIS: 640x448)')
     ap.add_argument('--min-std', type=float, default=8.0,
                     help='drop crops flatter than this (sky, walls, blank frames)')
     ap.add_argument('--lo-pct', type=float, default=1.0)
@@ -101,13 +103,14 @@ def main() -> int:
             if img is None:
                 continue
             h, w = img.shape
-            if h < args.crop or w < args.crop:
+            size = args.crop if min(h, w) >= args.crop or not args.min_side else min(h, w)
+            if min(h, w) < size or size < args.min_side:
                 skipped_small += 1
                 continue
             g = normalise(img, args.lo_pct, args.hi_pct)
-            for y in range(0, h - args.crop + 1, args.stride):
-                for x in range(0, w - args.crop + 1, args.stride):
-                    tile = g[y:y + args.crop, x:x + args.crop]
+            for y in range(0, h - size + 1, args.stride):
+                for x in range(0, w - size + 1, args.stride):
+                    tile = g[y:y + size, x:x + size]
                     if tile.std() < args.min_std:
                         skipped_flat += 1
                         continue
@@ -120,7 +123,7 @@ def main() -> int:
 
     pathlib.Path(args.meta).write_text('\n'.join(names) + '\n')
     print(f'\nwrote {kept} crops to {out}')
-    print(f'  skipped: {skipped_flat} flat, {skipped_small} smaller than {args.crop}px')
+    print(f'  skipped: {skipped_flat} flat, {skipped_small} smaller than {args.min_side or args.crop}px')
     print(f'  meta_info: {args.meta}')
     if kept < 200:
         print('\nFATAL: that is not a training set. Check that --raw really contains HR')
