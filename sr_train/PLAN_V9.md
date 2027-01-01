@@ -157,3 +157,7 @@ before, and the detail to add (switch and strength stay free; the picture fed ba
   too; the networks trained with that line, this trial included, saw FLIR only. Fixed for the next training: `--min-side 448`.
 - Step 2000 of 8000, real recordings, against the new DDE: less detail (wheel ×1.19-1.33 against ×1.46), bands as wide, flicker for
   the detail added about even (better on lake, worse on peacock and room). Not ahead yet.
+- **Result (8000 steps each, eight recordings, against no DDE; new DDE / `dh` three layers / `dj`)**: detail ×1.07-1.46 / 1.00-1.43 /
+  1.03-1.47, bands 0-33 / 0-37 / 0-39 px, calm parts ×1.05-1.48 / 1.08-1.40 / 1.02-1.70, flicker ×1.00-1.18 / 1.00-1.14 / 1.01-1.16.
+  `dh` stood still after step 2000 and adds nothing to the out-of-focus hand, nor does `dj`. Neither beats the filter, whose cost is
+  1.2 ms more than 2.30's on the NUC8. Not adopted unless the user's eye says otherwise. 2.3 Colab units with the 8000-step runs.
