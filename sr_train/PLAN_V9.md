@@ -127,3 +127,23 @@ weights: `scripts/qat_v9.py` (inputs recorded from the averaging loop itself). T
 
 三個在每一欄都比 v6 好，全部採用（2.28-test8）。真實錄影（手機流程、含累積）：邊緣斜率持平或更好，低溫差室內場景平滑處的細紋 18.6 → 21.5 mK（中量），
 和「完整（省電）」v9r 的 21.6 相同；失焦手部錄影的假平台，g32、g16 不比 v9r 多，g48 略多但少於 2.25。
+
+## Detail output (2027-01-01, trial)
+
+Question: can the SR network draw what DDE adds, instead of a filter after it? One network, two outputs: the picture as
+before, and the detail to add (switch and strength stay free; the picture fed back as input stays the plain one).
+
+- **Target**: DDE of the true, noise-free scene (`thermal_arch/detail.py`), so nothing has to guess the noise. Two kinds:
+  `guided`, the app's own filter (2.30); `laplace`, a local Laplacian filter (less halo beside a hard edge: 0.02 against 0.05).
+- **Runs** (`scripts/train_detail.py`, `colab/v9dh`, 8000 steps): `dh`, v9r c3 left alone, heads of one, two and three
+  layers for both targets; `dj`, the whole network learns too, to see what leaving it alone costs.
+- **To beat**: the app's DDE on the same clips, and on six MAG160 recordings (flicker, detail, texture in calm parts, by eye).
+  Only then the other sizes, the exports and the apps.
+- **If it wins** (the user, 2027-01-01): it replaces every size's model on phone and desktop (the X3 keeps its own weights, with
+  the same output), and the DDE switch becomes a slider, 0 % = off: the detail is multiplied by it, no other model is loaded.
+  Native (no network) keeps the present filter, under the same slider. Show the user layouts first. Compare 50 % and 100 %.
+- **Stopped at 2000 of 8000 steps (2027-01-01)**: the user saw that DDE makes edges look thicker. Measured on eight recordings: the
+  edge itself gets steeper, but a lighter and darker band of 5-19 % of the step lies along it, 38-75 px wide in all (the ×4 picture);
+  most of its width comes from the coarse layer. Both targets here have it too, so the target must change before training goes on.
+  Less lift where the variance around is large (k²/(k² + var), k .1 fine / .04 coarse): 0-44 px, detail ×1.09-1.44 instead of ×1.10-1.50.
+  At 1000 steps the heads were about level with the app's DDE; the one-layer head flickered least.
