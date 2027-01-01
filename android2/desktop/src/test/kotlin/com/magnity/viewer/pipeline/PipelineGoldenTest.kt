@@ -53,13 +53,13 @@ class PipelineGoldenTest {
     }
 
     private companion object {
-        /** 2026-12-13, android 2.17.9 / desktop 0.3.6; dde 2026-12-31. */
+        /** 2026-12-13, android 2.17.9 / desktop 0.3.6; dde 2027-01-01. */
         val GOLDEN: Map<String, Long> = mapOf(
             "temporal" to 353980270L,
             "median3x3" to 3146064803L,
             "bilateral" to 2770291552L,
             "bicubic" to 3891778452L,
-            "dde" to 1738083891L,
+            "dde" to 234607001L,
             "ironbow" to 3193641058L,
             "ironbow_g0.7" to 987676939L,
             "autorange" to 3716293778L,

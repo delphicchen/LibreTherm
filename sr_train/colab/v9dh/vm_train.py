@@ -3,8 +3,8 @@
 import pathlib, subprocess, sys
 import torch
 W = pathlib.Path('/content/v9')
-# dh: the v9r network left alone, six heads; dj: network and head learn together, to see what leaving it alone costs
-RUNS = {'dh': ('', 8000), 'dj': ('--joint laplace --lr 5e-5', 8000)}
+# dh: the v9r network left alone, three heads; dj: network and head learn together, to see what leaving it alone costs
+RUNS = {'dh': ('', 8000), 'dj': ('--joint side --lr 5e-5', 8000)}
 gb = torch.cuda.get_device_properties(0).total_memory / 1024 ** 3; cmds = []
 for tag, (more, iters) in RUNS.items():
     out = W / 'runs' / tag; out.mkdir(parents=True, exist_ok=True)

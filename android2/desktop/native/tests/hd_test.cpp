@@ -426,6 +426,38 @@ static void detail() {
     float over = 0;
     for (int y = 40; y < H - 40; y++) for (int x = W * 8 / 10 - 30; x < W * 8 / 10 + 30; x++) over = std::max(over, std::fabs(added[(size_t)y * W + x]));
     CHECK(over < 0.05f, "detail: %g added beside an edge", over);
+    // the one-sided smoothing against its definition, edges included, and no band beside a step
+    {
+        const int gw = 23, gh = 17;
+        Vec g((size_t)gw * gh), got, want;
+        for (float& x : g) x = 0.5f + 0.1f * N(rng);
+        for (int r : {2, 7}) {
+            srdetail::Work kg; srdetail::side(g, got, kg, gw, gh, r, 3, par);
+            want = g;
+            for (int pass = 0; pass < srdetail::PASSES; pass++) {
+                const Vec from = want;
+                for (int y = 0; y < gh; y++) for (int x = 0; x < gw; x++) {
+                    float best = 1e9f;
+                    for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+                        if (!dx && !dy) continue;
+                        float sum = 0; int c = 0;
+                        for (int j = dy > 0 ? 0 : -r; j <= (dy < 0 ? 0 : r); j++) for (int i = dx > 0 ? 0 : -r; i <= (dx < 0 ? 0 : r); i++) {
+                            sum += from[(size_t)std::min(std::max(y + j, 0), gh - 1) * gw + std::min(std::max(x + i, 0), gw - 1)]; c++;
+                        }
+                        const float e = sum / c - from[(size_t)y * gw + x];
+                        if (std::fabs(e) < std::fabs(best)) best = e;
+                    }
+                    want[(size_t)y * gw + x] = from[(size_t)y * gw + x] + best;
+                }
+            }
+            double off = 0;
+            for (size_t i = 0; i < g.size(); i++) off = std::max(off, (double)std::fabs(got[i] - want[i]));
+            CHECK(off < 1e-4, "side window, radius %d: %g from its definition", r, off);
+        }
+    }
+    float band = 0;
+    for (int y = 40; y < H - 40; y++) for (int x = W * 8 / 10 + 12; x < W * 8 / 10 + 40; x++) band = std::max(band, std::fabs(added[(size_t)y * W + x]));
+    CHECK(band < 0.02f, "detail: %g added away from an edge", band);
     // the same on one thread, and nothing carried over what is not the same scene
     srdetail::State a, b; srdetail::Work ka, kb;
     Vec raw((size_t)w * h, 0.4f), p = before, q = before;
@@ -433,7 +465,7 @@ static void detail() {
     srdetail::enhance(b, kb, nullptr, q.data(), raw.data(), raw.data(), w, h, 0, 1, true, 1, par);
     double worst = 0;
     for (size_t i = 0; i < p.size(); i++) worst = std::max(worst, (double)std::fabs(p[i] - q[i]));
-    CHECK(worst < 1e-4, "detail: bands differ by %g", worst);
+    CHECK(worst < 5e-4, "detail: bands differ by %g", worst);       // rounding decides between two windows equally near
     std::printf("detail: texture x%.2f, noise x%.2f, beside an edge %.3f\n", t1 / t0, q1 / q0, over);
 }
 

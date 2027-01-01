@@ -147,3 +147,8 @@ before, and the detail to add (switch and strength stay free; the picture fed ba
   most of its width comes from the coarse layer. Both targets here have it too, so the target must change before training goes on.
   Less lift where the variance around is large (k²/(k² + var), k .1 fine / .04 coarse): 0-44 px, detail ×1.09-1.44 instead of ×1.10-1.50.
   At 1000 steps the heads were about level with the app's DDE; the one-layer head flickered least.
+- **Target chosen by the user's eye (2027-01-01): one-sided smoothing** (side window filter), bands 0-33 px, detail ×1.07-1.46, calm parts
+  ×1.04-1.48, flicker ×1.00-1.18 on eight recordings; near black and white less is added, so dark parts are not crushed. Also the app's
+  DDE now (`sr_detail.h`, `DetailEnhance.kt`): 3.3 instead of 2.1 ms a frame on the NUC8. Tried and dropped: a limit to the values
+  nearby (bands stay), one curve for the whole picture (flicker up to ×2.1), one-sided with less beside edges (too little detail left).
+  Run again with it as the only target: `dh` (three heads, network left alone), `dj` (both learn).

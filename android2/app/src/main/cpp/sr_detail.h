@@ -1,12 +1,15 @@
 // Detail enhancement (DDE) on the finished Thermal SR picture: what is finer than its broad shapes
 // is made up to three times as strong, so faint texture shows beside something hot.
 //
-//   1. Two edge-keeping smoothings (self-guided filters) split the picture into fine detail,
-//      coarser detail and the rest; a clear edge stays in the rest, so it gets no halo.
+//   1. Two one-sided smoothings (side window filter, Yin 2019) split the picture into fine detail,
+//      coarser detail and the rest. Each pixel takes the mean of the one of eight windows beside it
+//      that is nearest to it, so none reaches across an edge: the guided filters before (2.30) left
+//      a light and a dark band of 38-75 px along clear edges, which looked thick.
 //   2. Each detail layer is enlarged by a limited amount (a big step is not made bigger) and by
 //      its share of what is stronger there than the noise. The noise is what the denoiser took
 //      out of the frame, not a guess from the picture: the DDE before this one (up to 2.29) took
-//      texture for noise and set 91–95 % of the detail to zero.
+//      texture for noise and set 91–95 % of the detail to zero. Near black and white less is
+//      added, so that nothing there is crushed.
 //   3. What is added is averaged along with the scene's movement, as the picture itself is
 //      (sr_accum.h), and held near the new frame's: flicker ×1.0–1.1 of the picture without it.
 //
@@ -24,7 +27,6 @@
 namespace srdetail {
 
 constexpr float GAIN = 2.0f;            // of either layer, on top of what the picture has
-constexpr float EDGE = 0.06f;           // a spread of this much of the display range is half an edge
 constexpr float LIMIT_FINE = 0.04f;     // the most that is added, of the display range
 constexpr float LIMIT_COARSE = 0.07f;
 constexpr float NOISE = 0.35f;          // of the sensor's noise is left in an averaged picture …
@@ -32,7 +34,9 @@ constexpr float NOISE_SINGLE = 1.0f;    // … and in a single one
 constexpr float NOISE_MIN = 0.002f;
 constexpr float KEEP = 0.8f;
 constexpr float SAME = 0.5f;            // of the scene kept (sraccum::State::kept): below it, what was added is not carried on
-constexpr int FINE = 3, COARSE = 7;     // the smoothings' radii: pixels of 2w × 2h, of w × h
+constexpr float ROOM = 0.8f;            // of the way to black or white, the most that is used up
+constexpr int FINE = 2, COARSE = 7;     // the smoothings' radii, pixels of 2w × 2h
+constexpr int PASSES = 2;               // of either smoothing
 
 struct State {
     int w = 0, h = 0;
@@ -42,7 +46,7 @@ struct State {
 };
 
 struct Work {
-    std::vector<float> p, f, b, d1, d2, q1, q2, m, v, t, small, sb, sm, sv, st, moved, sorted;
+    std::vector<float> p, f, c, l, r, m, d1, d2, q1, q2, v, t, moved, sorted;
 };
 
 /** Mean of (2r + 1)² pixels, edge pixels repeated. [t]: w × h to work in; [dst] may be [src]. */
@@ -85,23 +89,78 @@ void spans(size_t n, int parts, Par&& par, Fn&& fn) {
     par(parts, [&](int k) { fn(n * k / parts, n * (k + 1) / parts); });
 }
 
-/** The self-guided filter's two maps of [src]: smooth = a · src + b, both already averaged. */
+/** l · tanh(d / l), nearly. */
+inline float limited(float d, float l) {
+    float x = d / l;
+    x = x < -3.f ? -3.f : (x > 3.f ? 3.f : x);
+    return l * x * (27.f + x * x) / (27.f + 9.f * x * x);
+}
+
+/** [src] smoothed on one side of every edge, PASSES times: of the means left, right, above, below and
+ *  in the four corners, each with the pixel on its border, the one nearest to the pixel. */
 template <class Par>
-void guided(const std::vector<float>& src, std::vector<float>& a, std::vector<float>& b, std::vector<float>& t,
-            int w, int h, int r, int parts, Par&& par) {
+void side(const std::vector<float>& src, std::vector<float>& dst, Work& k, int w, int h, int r, int parts, Par&& par) {
     const size_t n = (size_t)w * h;
-    b.resize(n);
-    spans(n, parts, par, [&](size_t i, size_t e) { for (; i < e; i++) b[i] = src[i] * src[i]; });
-    box(src, a, t, w, h, r, parts, par);
-    box(b, b, t, w, h, r, parts, par);
-    spans(n, parts, par, [&](size_t i, size_t e) {
-        for (; i < e; i++) {
-            const float m = a[i], v = std::max(b[i] - m * m, 0.f), k = v / (v + EDGE * EDGE);
-            a[i] = k; b[i] = m * (1.f - k);
-        }
-    });
-    box(a, a, t, w, h, r, parts, par);
-    box(b, b, t, w, h, r, parts, par);
+    const float half = 1.f / (float)((r + 1) * (2 * r + 1)), corner = 1.f / (float)((r + 1) * (r + 1));
+    k.l.resize(n); k.r.resize(n); k.t.resize(n); dst.resize(n);
+    for (int pass = 0; pass < PASSES; pass++) {
+        if (pass) std::swap(dst, k.t);
+        const float* from = pass ? k.t.data() : src.data();
+        par(parts, [&](int part) {                       // along the rows: x − r … x, and x … x + r
+            for (int y = h * part / parts; y < h * (part + 1) / parts; y++) {
+                const float* s = from + (size_t)y * w;
+                float* a = k.l.data() + (size_t)y * w; float* b = k.r.data() + (size_t)y * w;
+                float sa = (r + 1) * s[0], sb = s[0];
+                for (int i = 1; i <= r; i++) sb += s[std::min(i, w - 1)];
+                for (int x = 0; x < w; x++) {
+                    a[x] = sa; b[x] = sb;
+                    sa += s[std::min(x + 1, w - 1)] - s[std::max(x - r, 0)];
+                    sb += s[std::min(x + r + 1, w - 1)] - s[x];
+                }
+            }
+        });
+        par(parts, [&](int part) {                       // down the columns: y − r … y, and y … y + r
+            const int y0 = h * part / parts, y1 = h * (part + 1) / parts;
+            auto at = [&](int y) { return (size_t)std::min(std::max(y, 0), h - 1) * w; };
+            std::vector<float> sums(6 * (size_t)w, 0.f);
+            float* __restrict lu = sums.data(); float* __restrict ld = lu + w; float* __restrict ru = ld + w;
+            float* __restrict rd = ru + w; float* __restrict cu = rd + w; float* __restrict cd = cu + w;
+            auto add = [&](float* __restrict l, float* __restrict rr, float* __restrict c, int plus, int minus) {
+                const float* __restrict a = k.l.data() + at(plus); const float* __restrict b = k.r.data() + at(plus);
+                const float* __restrict s = from + at(plus);
+                if (minus == plus) { for (int x = 0; x < w; x++) { l[x] += a[x]; rr[x] += b[x]; c[x] += a[x] + b[x] - s[x]; } return; }
+                const float* __restrict a_ = k.l.data() + at(minus); const float* __restrict b_ = k.r.data() + at(minus);
+                const float* __restrict s_ = from + at(minus);
+                for (int x = 0; x < w; x++) {
+                    const float da = a[x] - a_[x], db = b[x] - b_[x];
+                    l[x] += da; rr[x] += db; c[x] += da + db - s[x] + s_[x];
+                }
+            };
+            for (int i = 0; i <= r; i++) { add(lu, ru, cu, y0 - i, y0 - i); add(ld, rd, cd, y0 + i, y0 + i); }
+            for (int y = y0; y < y1; y++) {
+                const float* __restrict s = from + (size_t)y * w;
+                const float* __restrict a = k.l.data() + (size_t)y * w; const float* __restrict b = k.r.data() + (size_t)y * w;
+                float* __restrict o = dst.data() + (size_t)y * w;
+                for (int x = 0; x < w; x++) {
+                    const float c = s[x];
+                    float q = (lu[x] + ld[x] - a[x]) * half - c, e;
+                    auto nearer = [&q](float e) { q = std::fabs(e) < std::fabs(q) ? e : q; };
+                    e = (ru[x] + rd[x] - b[x]) * half - c; nearer(e);
+                    e = cu[x] * half - c; nearer(e);
+                    e = cd[x] * half - c; nearer(e);
+                    e = lu[x] * corner - c; nearer(e);
+                    e = ru[x] * corner - c; nearer(e);
+                    e = ld[x] * corner - c; nearer(e);
+                    e = rd[x] * corner - c; nearer(e);
+                    o[x] = c + q;
+                }
+                if (y + 1 < y1) {
+                    if (at(y + 1) != at(y - r)) add(lu, ru, cu, y + 1, y - r);
+                    if (at(y + r + 1) != at(y)) add(ld, rd, cd, y + r + 1, y);
+                }
+            }
+        });
+    }
 }
 
 /** The usual size of |raw − calm| as a normal spread; without a denoiser (no difference) that of
@@ -136,8 +195,8 @@ void enhance(State& s, Work& k, const srmotion::Motion* m, float* p, const float
     s.noise = s.noise > 0 ? s.noise + 0.1f * (seen - s.noise) : seen;
     const float left = std::max((averaged ? NOISE : NOISE_SINGLE) * s.noise / span, NOISE_MIN), n2 = left * left;
 
-    // the picture at 2w × 2h and w × h
-    k.p.resize(n4); k.small.resize(n);
+    // the picture at 2w × 2h
+    k.p.resize(n4);
     par(parts, [&](int part) {
         for (int y = 2 * (h * part / parts); y < 2 * (h * (part + 1) / parts); y++) {
             const float* __restrict a = p + (size_t)2 * y * W4;
@@ -145,47 +204,27 @@ void enhance(State& s, Work& k, const srmotion::Motion* m, float* p, const float
             float* __restrict o = k.p.data() + (size_t)y * W;
             for (int x = 0; x < W; x++) o[x] = 0.25f * (a[2 * x] + a[2 * x + 1] + b[2 * x] + b[2 * x + 1]);
         }
-        for (int y = h * part / parts; y < h * (part + 1) / parts; y++) {
-            const float* __restrict a = k.p.data() + (size_t)2 * y * W;
-            const float* __restrict b = a + W;
-            float* __restrict o = k.small.data() + (size_t)y * w;
-            for (int x = 0; x < w; x++) o[x] = 0.25f * (a[2 * x] + a[2 * x + 1] + b[2 * x] + b[2 * x + 1]);
-        }
     });
     // d1: finer than the fine smoothing; d2: between it and the coarse one
-    guided(k.p, k.f, k.b, k.t, W, H, FINE, parts, par);
-    guided(k.small, k.sm, k.sb, k.st, w, h, COARSE, parts, par);
+    side(k.p, k.f, k, W, H, FINE, parts, par);
+    side(k.p, k.c, k, W, H, COARSE, parts, par);
     k.d1.resize(n4); k.d2.resize(n4); k.q1.resize(n4); k.q2.resize(n4);
-    par(parts, [&](int part) {
-        std::vector<float> t(w + 2), ua(W), ub(W);
-        for (int y = 2 * (h * part / parts); y < 2 * (h * (part + 1) / parts); y++) {
-            const size_t r = (size_t)y * W;
-            sraccum::upRow(k.sm, w, h, y, t.data(), ua.data());
-            sraccum::upRow(k.sb, w, h, y, t.data(), ub.data());
-            const float* __restrict q = k.p.data() + r;
-            const float* __restrict a = k.f.data() + r; const float* __restrict b = k.b.data() + r;
-            const float* __restrict ca = ua.data(); const float* __restrict cb = ub.data();
-            float* __restrict d1 = k.d1.data() + r; float* __restrict d2 = k.d2.data() + r;
-            float* __restrict e1 = k.q1.data() + r; float* __restrict e2 = k.q2.data() + r;
-            for (int x = 0; x < W; x++) {
-                const float fine = a[x] * q[x] + b[x], coarse = ca[x] * q[x] + cb[x];
-                d1[x] = q[x] - fine; d2[x] = fine - coarse;
-                e1[x] = d1[x] * d1[x]; e2[x] = d2[x] * d2[x];
-            }
+    spans(n4, parts, par, [&](size_t i, size_t e) {
+        for (; i < e; i++) {
+            k.d1[i] = k.p[i] - k.f[i]; k.d2[i] = k.f[i] - k.c[i];
+            k.q1[i] = k.d1[i] * k.d1[i]; k.q2[i] = k.d2[i] * k.d2[i];
         }
     });
     box(k.q1, k.q1, k.t, W, H, 2, parts, par);
     box(k.q2, k.q2, k.t, W, H, 5, parts, par);
     // d1 becomes what is added
     spans(n4, parts, par, [&](size_t i, size_t e) {
-        auto lift = [](float d, float l) {       // l · tanh(d / l), nearly
-            float x = d / l;
-            x = x < -3.f ? -3.f : (x > 3.f ? 3.f : x);
-            return l * x * (27.f + x * x) / (27.f + 9.f * x * x);
-        };
-        for (; i < e; i++)
-            k.d1[i] = GAIN * (lift(k.d1[i], LIMIT_FINE) * k.q1[i] / (k.q1[i] + n2) +
-                              lift(k.d2[i], LIMIT_COARSE) * k.q2[i] / (k.q2[i] + n2));
+        for (; i < e; i++) {
+            const float v = GAIN * (limited(k.d1[i], LIMIT_FINE) * k.q1[i] / (k.q1[i] + n2) +
+                                    limited(k.d2[i], LIMIT_COARSE) * k.q2[i] / (k.q2[i] + n2));
+            const float room = ROOM * (v < 0.f ? k.p[i] : 1.f - k.p[i]);
+            k.d1[i] = limited(v, room > 1e-3f ? room : 1e-3f);
+        }
     });
     if (m != nullptr && s.w == w && s.h == h && s.add.size() == n4) {
         k.v.resize(n4); k.moved.resize(n4);

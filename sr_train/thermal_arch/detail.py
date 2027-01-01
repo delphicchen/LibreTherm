@@ -1,7 +1,7 @@
 """Detail enhancement (DDE) learnt by the SR network (PLAN_V9.md, 2027-01-01): what a second output is trained to draw.
 
-`target_guided` is the app's own DDE (android2/app/src/main/cpp/sr_detail.h) on the true scene, so without its guess of the
-noise; `target_laplace` a local Laplacian filter (Paris 2011, Aubry 2014): the same lift of faint detail, on every scale up
+`target_side` is the app's own DDE (android2/app/src/main/cpp/sr_detail.h) on the true scene, so without its guess of the
+noise; `target_guided` the one of 2.30, `target_laplace` a local Laplacian filter (Paris 2011, Aubry 2014): the same lift of faint detail, on every scale up
 to 32 px, which leaves edges alone without a halo. `app_dde` is the app's DDE on the network's picture: what to beat.
 Everything is b x 1 x H x W on the display range 0..1 and returns what is ADDED to the picture.
 """
@@ -38,6 +38,34 @@ def lifted(x, noise):
     return GAIN * (lift(x - f, FINE, 4) + lift(f - c, COARSE, 10))
 
 
+def side(x, r, passes=2):
+    """Side window filter (Yin 2019), sr_detail.h: of eight means with the pixel on their border, the one nearest to it."""
+    for _ in range(passes):
+        best = None
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)):
+            pad = [0 if dx > 0 else r, 0 if dx < 0 else r, 0 if dy > 0 else r, 0 if dy < 0 else r]
+            q = F.avg_pool2d(F.pad(x, pad, mode='replicate'), (pad[2] + pad[3] + 1, pad[0] + pad[1] + 1), 1) - x
+            best = q if best is None else torch.where(q.abs() < best.abs(), q, best)
+        x = x + best
+    return x
+
+
+def one_sided(x, noise, room=0.8):
+    """The app's DDE since 2027-01-01 (sr_detail.h): worked out at half the picture's size; near black and white less is added."""
+    s = F.avg_pool2d(x, 2); f, c = side(s, 2), side(s, 7)
+
+    def lift(d, top, r):
+        q = box(d * d, r)
+        return top * torch.tanh(d / top) * q / (q + noise * noise)
+    e = GAIN * (lift(s - f, FINE, 2) + lift(f - c, COARSE, 5))
+    k = (room * torch.where(e < 0, s, 1 - s)).clamp_min(1e-3)
+    return F.interpolate(k * torch.tanh(e / k), scale_factor=2, mode='bilinear', align_corners=False)
+
+
+def target_side(gt):
+    return one_sided(gt, torch.full((len(gt), 1, 1, 1), 0.002, device=gt.device))
+
+
 def target_guided(gt):
     return lifted(gt, torch.full((len(gt), 1, 1, 1), 0.002, device=gt.device))
 
@@ -71,7 +99,7 @@ def target_laplace(gt, s=0.05, levels=5, samples=16):
     return x
 
 
-TARGETS = {'guided': target_guided, 'laplace': target_laplace}
+TARGETS = {'side': target_side}      # the user's choice by eye; the other two leave bands beside edges (PLAN_V9.md)
 
 
 def carried(h, clip, first):
@@ -93,4 +121,4 @@ def app_dde(y, clip, first):
     b, S = y.shape[:2]; i = slice(first, first + S)
     n = (clip['raw'][:, i, 0] - clip['lead'][:, i]).abs().flatten(1).median(1).values * 1.4826
     n = (0.35 * n).clamp_min(0.002).view(b, 1, 1, 1).expand(b, S, 1, 1).reshape(b * S, 1, 1, 1)
-    return carried(lifted(y.reshape(b * S, 1, *y.shape[2:]), n).reshape(y.shape), clip, first)
+    return carried(one_sided(y.reshape(b * S, 1, *y.shape[2:]), n).reshape(y.shape), clip, first)

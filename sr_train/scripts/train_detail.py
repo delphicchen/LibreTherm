@@ -3,10 +3,10 @@
 A second output for a v9 network that draws the detail DDE adds (PLAN_V9.md, 2027-01-01).
 
     python scripts/train_detail.py --init c3_v9r.pth --hr /content/hr --val cidis/dataset/thermal/val --out runs/dh
-    ... --joint laplace       the whole network learns, both outputs (what is lost by leaving it alone?)
+    ... --joint side       the whole network learns, both outputs (what is lost by leaving it alone?)
 
 The network stays as it is: every picture of the app's loop is made without gradients, and heads of three sizes learn from
-what its last layer gets, each against both targets of thermal_arch.detail, all at once. The clips, lens and noise are
+what its last layer gets, each against every target of thermal_arch.detail, all at once. The clips, lens and noise are
 train_v9.py's. Writes heads_<iter>.pth (or net_<iter>.pth), last.pt for --resume and log.txt.
 """
 import pathlib, sys
@@ -71,7 +71,7 @@ def judge():
         feat.clear(); y, _ = v9.rollout(ema_net, clip, keep=a.keep, burn=99, amp=amp); B = 6; f = feat[B:]
         y = y[:, B:]; gt = clip['gt'][:, B:]; b, S = y.shape[:2]; flat = lambda z: z.reshape(b * S, 1, *z.shape[2:])              # noqa: E731
         act = gauss(band(flat(gt)).abs(), torch.full((b * S,), 4., device=dev)); calm = act < torch.quantile(act.flatten(1)[:, ::16], .4, dim=1)[:, None, None, None]
-        e = slice(24, -24); res = {'none': ('both', torch.zeros_like(y)), 'app 2.30': ('both', dt.app_dde(y, clip, B))}
+        e = slice(24, -24); res = {'none': ('both', torch.zeros_like(y)), 'app DDE': ('both', dt.app_dde(y, clip, B))}
         for n in names:
             with torch.autocast(dev.type, dtype=amp or torch.float16, enabled=amp is not None): h = torch.stack([ema[n](z)[:, 0] for z in f], 1)
             res[n] = (n.split('-')[1], dt.carried(h.float(), clip, B))

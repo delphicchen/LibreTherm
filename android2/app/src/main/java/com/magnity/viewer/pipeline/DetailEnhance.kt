@@ -4,10 +4,11 @@ import kotlin.math.abs
 
 /**
  * Digital detail enhancement (DDE) for a picture drawn without Thermal SR; with it the same is done
- * on the finished picture (cpp/sr_detail.h, which says how it works and why). Two edge-keeping
- * smoothings split the field into fine detail, coarser detail and the rest; each detail layer is
- * enlarged by a limited amount and by its share of what is stronger there than the noise — what
- * the denoiser took out of the frame, not a guess from the picture.
+ * on the finished picture (cpp/sr_detail.h, which says how it works and why). Two one-sided
+ * smoothings, which never reach across an edge, split the field into fine detail, coarser detail
+ * and the rest; each detail layer is enlarged by a limited amount and by its share of what is
+ * stronger there than the noise — what the denoiser took out of the frame, not a guess from the
+ * picture. Near the ends of the range less is added.
  *
  * Display only: the palette no longer maps exactly to °C. The readouts come from the raw field.
  */
@@ -23,8 +24,8 @@ class DetailEnhance {
     fun apply(src: FloatArray, raw: FloatArray, w: Int, h: Int, lo: Float, hi: Float): FloatArray {
         val n = src.size
         val range = (hi - lo).coerceAtLeast(1e-3f)
-        val fine = smooth(src, w, h, FINE, range, buf(0, n))
-        val coarse = smooth(src, w, h, COARSE, range, buf(1, n))
+        val fine = smooth(src, w, h, FINE, buf(0, n))
+        val coarse = smooth(src, w, h, COARSE, buf(1, n))
         val noise = maxOf(NOISE * noise(src, raw, w, h), NOISE_MIN * range)
         val n2 = noise * noise
         val d1 = buf(2, n); val d2 = buf(3, n)
@@ -32,23 +33,71 @@ class DetailEnhance {
         val out = FloatArray(n)
         add(d1, w, h, 1, LIMIT_FINE * range, n2, out)
         add(d2, w, h, 3, LIMIT_COARSE * range, n2, out)
-        for (i in 0 until n) out[i] = (src[i] + out[i]).coerceIn(minOf(src[i], lo), maxOf(src[i], hi))
+        for (i in 0 until n) {
+            val room = ROOM * (if (out[i] < 0) src[i] - lo else hi - src[i])
+            if (room > 0) out[i] = src[i] + limited(out[i], room) else out[i] = src[i]
+        }
         return out
     }
 
-    /** Self-guided filter: flat areas averaged over (2[r] + 1)², an edge left alone. */
-    private fun smooth(src: FloatArray, w: Int, h: Int, r: Int, range: Float, dst: FloatArray): FloatArray {
-        val n = src.size
-        val eps = (EDGE * range) * (EDGE * range)
-        val tmp = buf(4, n); val a = buf(5, n); val b = buf(6, n); val sq = buf(7, n)
-        ImageOps.boxFilter(src, w, h, r, a, tmp)
-        for (i in 0 until n) { val d = src[i] - a[i]; sq[i] = d * d }     // about the local mean: °C squared loses digits
-        ImageOps.boxFilter(sq, w, h, r, b, tmp)
-        for (i in 0 until n) { val k = b[i] / (b[i] + eps); sq[i] = k; b[i] = a[i] * (1f - k) }
-        ImageOps.boxFilter(sq, w, h, r, a, tmp)
-        ImageOps.boxFilter(b, w, h, r, dst, tmp)
-        for (i in 0 until n) dst[i] += a[i] * src[i]
+    /** Side window filter, twice: of eight means beside a pixel, the one nearest to it. */
+    private fun smooth(src: FloatArray, w: Int, h: Int, r: Int, dst: FloatArray): FloatArray {
+        val half = 1f / ((r + 1) * (2 * r + 1)); val corner = 1f / ((r + 1) * (r + 1))
+        val a = buf(4, src.size); val b = buf(5, src.size)              // along the row: x − r … x, and x … x + r
+        var from = src
+        repeat(2) { pass ->
+            if (pass == 1) from = dst.copyInto(buf(6, src.size))
+            for (y in 0 until h) {
+                val o = y * w
+                var sa = (r + 1) * from[o]; var sb = from[o]
+                for (i in 1..r) sb += from[o + minOf(i, w - 1)]
+                for (x in 0 until w) {
+                    a[o + x] = sa; b[o + x] = sb
+                    sa += from[o + minOf(x + 1, w - 1)] - from[o + maxOf(x - r, 0)]
+                    sb += from[o + minOf(x + r + 1, w - 1)] - from[o + x]
+                }
+            }
+            val s = sums.takeIf { it.size == 4 * w } ?: FloatArray(4 * w).also { sums = it }
+            val lu = 0; val ld = w; val ru = 2 * w; val rd = 3 * w       // down the column, above and below
+            s.fill(0f)
+            for (i in 0..r) for (x in 0 until w) {
+                val d = minOf(i, h - 1) * w + x
+                s[lu + x] += a[x]; s[ru + x] += b[x]; s[ld + x] += a[d]; s[rd + x] += b[d]
+            }
+            val cu = columns(0, w); val cd = columns(1, w)
+            for (x in 0 until w) { cu[x] = (r + 1) * from[x]; cd[x] = 0f; for (i in 0..r) cd[x] += from[minOf(i, h - 1) * w + x] }
+            for (y in 0 until h) {
+                val o = y * w
+                val inU = minOf(y + 1, h - 1) * w; val outU = maxOf(y - r, 0) * w
+                val inD = minOf(y + r + 1, h - 1) * w
+                for (x in 0 until w) {
+                    val i = o + x; val c = from[i]
+                    val l1 = s[lu + x]; val l2 = s[ld + x]; val r1 = s[ru + x]; val r2 = s[rd + x]
+                    var q = (l1 + l2 - a[i]) * half - c
+                    var e = (r1 + r2 - b[i]) * half - c; if (abs(e) < abs(q)) q = e
+                    e = (l1 + r1 - cu[x]) * half - c; if (abs(e) < abs(q)) q = e
+                    e = (l2 + r2 - cd[x]) * half - c; if (abs(e) < abs(q)) q = e
+                    e = l1 * corner - c; if (abs(e) < abs(q)) q = e
+                    e = r1 * corner - c; if (abs(e) < abs(q)) q = e
+                    e = l2 * corner - c; if (abs(e) < abs(q)) q = e
+                    e = r2 * corner - c; if (abs(e) < abs(q)) q = e
+                    dst[i] = c + q
+                    s[lu + x] = l1 + a[inU + x] - a[outU + x]; s[ru + x] = r1 + b[inU + x] - b[outU + x]
+                    s[ld + x] = l2 + a[inD + x] - a[i]; s[rd + x] = r2 + b[inD + x] - b[i]
+                    cu[x] += from[inU + x] - from[outU + x]; cd[x] += from[inD + x] - c
+                }
+            }
+        }
         return dst
+    }
+    private var sums = FloatArray(0)
+    private val column = Array(2) { FloatArray(0) }
+    private fun columns(i: Int, w: Int) = column[i].takeIf { it.size == w } ?: FloatArray(w).also { column[i] = it }
+
+    /** limit · tanh(d / limit), nearly. */
+    private fun limited(d: Float, limit: Float): Float {
+        val x = (d / limit).coerceIn(-3f, 3f)
+        return limit * x * (27f + x * x) / (27f + 9f * x * x)
     }
 
     private fun add(d: FloatArray, w: Int, h: Int, r: Int, limit: Float, n2: Float, out: FloatArray) {
@@ -56,10 +105,7 @@ class DetailEnhance {
         val sq = buf(7, n)
         for (i in 0 until n) sq[i] = d[i] * d[i]
         val q = ImageOps.boxFilter(sq, w, h, r, buf(5, n), buf(4, n))
-        for (i in 0 until n) {
-            val x = (d[i] / limit).coerceIn(-3f, 3f)                      // limit · tanh, nearly
-            out[i] += GAIN * limit * x * (27f + x * x) / (27f + 9f * x * x) * q[i] / (q[i] + n2)
-        }
+        for (i in 0 until n) out[i] += GAIN * limited(d[i], limit) * q[i] / (q[i] + n2)
     }
 
     /** The sensor's noise: the usual |raw − src|, or without a denoiser that of the field's second
@@ -88,13 +134,13 @@ class DetailEnhance {
 
     private companion object {
         const val GAIN = 2f               // of either layer, on top of what the picture has
-        const val EDGE = 0.06f            // a spread of this much of the display range is half an edge
+        const val ROOM = 0.8f             // of the way to the range's ends, the most that is used up
         const val LIMIT_FINE = 0.04f      // the most that is added, of the display range
         const val LIMIT_COARSE = 0.07f
         const val NOISE = 2f              // nothing here averages what is added: twice the sensor's noise counts as noise
         const val NOISE_MIN = 0.002f
-        const val FINE = 2                // the smoothings' radii, sensor pixels
-        const val COARSE = 7
+        const val FINE = 1                // the smoothings' radii, sensor pixels
+        const val COARSE = 4
         const val STRIDE = 7              // noise from every 7th pixel (odd: no row aliasing)
     }
 }
