@@ -5,6 +5,11 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## 2.31 — 2027-01-01
+- **DDE is a slider now**: tap *Thermal SR* and drag **DDE** in the panel's title row, 0–100 %. At 0 % it is off and takes no time; if it was on, it starts at 100 %.
+- **Edges no longer look thick**: the old DDE left a light and a dark band along clear edges. The new one works on one side of an edge at a time, so most of them are gone.
+- **Dark and bright parts keep their shades**: less is added near black and white. Calm surfaces look less grainy too.
+
 ## 2.30 — 2026-12-31
 - **Detail enhancement (DDE) redone**: it now works on the finished Thermal SR picture. The old one took faint texture for noise and
   wiped most of it; this one brings it out, with hardly any extra flicker. Its switch moved to the *Thermal SR* panel.
