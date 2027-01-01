@@ -43,11 +43,11 @@ class SrWorker(model: ThermalSr.Model, device: Int, private val w: Int, private 
 
     /** As ThermalSr.nativeRun; [times]: its three. */
     fun run(input: FloatArray, count: Int, lo: Float, hi: Float, lut: IntArray, argb: IntArray, times: FloatArray,
-            next: ThermalSr.Next, detail: Boolean) {
+            next: ThermalSr.Next, detail: Float) {
         val n = count * w * h
         if (head.capacity() != HEAD + n * 4) head = ByteBuffer.allocate(HEAD + n * 4).order(ByteOrder.LITTLE_ENDIAN)
         head.clear()
-        head.putInt(count).putFloat(lo).putFloat(hi).putInt(next.ordinal).putInt(if (detail) 1 else 0)
+        head.putInt(count).putFloat(lo).putFloat(hi).putInt(next.ordinal).putFloat(detail)
         for (i in 0 until 256) head.putInt(lut[i])
         head.asFloatBuffer().put(input, 0, n)
         try { out.write(head.array()); out.flush() } catch (e: java.io.IOException) { error("the engine's process ended") }
@@ -103,7 +103,7 @@ class SrWorker(model: ThermalSr.Model, device: Int, private val w: Int, private 
                 try { inp.readFully(head) } catch (e: java.io.EOFException) { return }
                 val b = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN)
                 val count = b.getInt(); val lo = b.getFloat(); val hi = b.getFloat(); val next = ThermalSr.Next.entries[b.getInt()]
-                val detail = b.getInt() != 0
+                val detail = b.getFloat()
                 b.asIntBuffer().get(lut)
                 if (input.size != count * w * h) { input = FloatArray(count * w * h); body = ByteArray(input.size * 4) }
                 inp.readFully(body)

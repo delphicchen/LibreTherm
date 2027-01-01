@@ -58,6 +58,7 @@ import com.magnity.viewer.usb.ThermalSource
 import com.magnity.viewer.usb.ThermalSources
 import kotlin.math.abs
 import kotlin.math.ln
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -428,9 +429,9 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
      *  pixels only while they show: not inside wide search's smaller inset, and not when the CPU
      *  makes the in-between frames (its warp's time goes with the pixels). */
     internal fun hdOut(w: Int, h: Int, stream: Int, fresh: Boolean, texture: Boolean = true): HdOut? {
-        val detail = detailEnhance && stream != HdOut.PLAYBACK
+        val detail = if (stream != HdOut.PLAYBACK) detailStrength else 0f
         if (!hdPicture || hdSteps >= HD_STEPS)
-            return if (detail) HdOut(1, HdOut.ONCE, fresh, detail = true) else null
+            return if (detail > 0f) HdOut(1, HdOut.ONCE, fresh, detail = detail) else null
         val cpuWarp = frameInterp && (android.os.Build.VERSION.SDK_INT < 33 || !interpGpu ||
             gpuWarpOk == false || accel == "GPU")
         val twice = hdSteps == 0 && 4 * maxOf(w, h) <= HD_TWICE_MAX_SIDE &&
@@ -641,9 +642,9 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().remove(flatKey()).apply()
         flatField = null
     }
-    /** DDE on the display, after Thermal SR (cpp/sr_detail.h; without it [DetailEnhance]); palette no
-     *  longer linear in °C while on. */
-    var detailEnhance by pref("detail_enhance", false)
+    /** DDE on the display, after Thermal SR (cpp/sr_detail.h; without it [DetailEnhance]); 0 = off … 1;
+     *  palette no longer linear in °C while on. "detail_enhance": the on / off up to 2.30. */
+    var detailStrength by pref("detail_strength", if (prefs.getBoolean("detail_enhance", false)) 1f else 0f)
     var showMaxRoi by pref("show_max", true)
     /** How long the on-screen MIN / MAX / CTR / ROI numbers hold, in ms: 500 / 1000 / 2000
      *  (2, 1 or 0.5 Hz; every frame was too fast to read). The MAX / MIN markers move at
@@ -1756,7 +1757,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         // changes. A copy: the temporal filter hands back its own buffer, and the render
         // thread reads this one while the next frame is being prepared.
         val dn = if (oriented === raw) raw else oriented.copyOf()
-        val shown = if (detailEnhance && !thermalSrActive) detailFilter.apply(dn, raw, ow, oh, slo, shi) else dn
+        val shown = detailStrength.let { if (it > 0f && !thermalSrActive) detailFilter.apply(dn, raw, ow, oh, slo, shi, it) else dn }
         if (autoGamma) updateAutoGamma(dn, slo, shi)
 
         lap(ST_RNG, t)
@@ -1791,8 +1792,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     /** The history before [shown] (newest first), then [shown] joins it. */
     private fun pushHistory(shown: FloatArray, ow: Int, oh: Int): List<FloatArray> {
         // the native picture's DDE changes what the fields are: never mix them
-        val key = (((ow * 31 + oh) * 31 + rotation) * 2 + (if (mirror) 1 else 0)) * 2 +
-            (if (detailEnhance && !thermalSrActive) 1 else 0)
+        val key = (((ow * 31 + oh) * 31 + rotation) * 2 + (if (mirror) 1 else 0)) * 101 +
+            (if (thermalSrActive) 0 else (detailStrength * 100).roundToInt())
         if (srHistoryReset || key != srHistoryKey) {
             srHistoryReset = false
             srHistoryKey = key

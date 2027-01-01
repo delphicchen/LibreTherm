@@ -184,10 +184,11 @@ inline float noiseOf(const float* raw, const float* calm, int w, int h, std::vec
 /** Adds the detail to [p] (4w × 4h, 0..1 on [lo, hi]).
  * raw, calm  w × h, 0..1: the frame's field as the sensor gave it, and denoised
  * m          how the scene has moved since the frame [s] is from; null: that frame does not count
- * averaged   [p] is an average over time (sr_accum.h), not one frame's picture */
+ * averaged   [p] is an average over time (sr_accum.h), not one frame's picture
+ * strength   of what is found, how much is added: 0 … 1 */
 template <class Par>
 void enhance(State& s, Work& k, const srmotion::Motion* m, float* p, const float* raw, const float* calm, int w, int h,
-             float lo, float hi, bool averaged, int parts, Par&& par) {
+             float lo, float hi, bool averaged, float strength, int parts, Par&& par) {
     const int W = 2 * w, H = 2 * h, W4 = 4 * w;
     const size_t n = (size_t)w * h, n4 = 4 * n;
     const float span = std::max(hi - lo, 1e-6f);
@@ -257,7 +258,7 @@ void enhance(State& s, Work& k, const srmotion::Motion* m, float* p, const float
             const float* __restrict a = u.data();
             float* __restrict o = p + (size_t)y * W4;
             for (int x = 0; x < W4; x++) {
-                const float v = o[x] + a[x];
+                const float v = o[x] + strength * a[x];
                 o[x] = v < 0.f ? 0.f : (v > 1.f ? 1.f : v);
             }
         }

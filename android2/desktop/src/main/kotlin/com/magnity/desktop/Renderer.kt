@@ -23,7 +23,7 @@ data class Look(
     val lo: Float = 20f,
     val hi: Float = 40f,
     val denoise: Boolean = true,
-    val dde: Boolean = false,
+    val dde: Float = 0f,             // 0 = off … 1
     /** Frame interpolation ×2 (Interp): an in-between picture between real frames. */
     val interp: Boolean = false,
     /** Bicubic ×[Renderer.SCALE] before the palette; off = the sensor's pixels. */
@@ -336,7 +336,7 @@ class Renderer {
             }
             srNote = srFailed ?: ""
         }
-        val disp = if (look.dde) dde.apply(shown, t, w, h, lo, hi) else shown      // without Thermal SR
+        val disp = if (look.dde > 0f) dde.apply(shown, t, w, h, lo, hi, look.dde) else shown      // without Thermal SR
         val s = if (look.smooth) SCALE else 1
         val up = if (s > 1) ImageOps.resizeBicubic(disp, w, h, w * s, h * s) else disp
         val lut = lut0

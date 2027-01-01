@@ -262,9 +262,9 @@ object ThermalSr {
 
         /** [field] (°C) and the fields before it, newest first → palette-mapped ARGB at ×4,
          *  this session's buffer, valid until the next call. [lead]: the denoised current field for
-         *  a model that takes one (default: [field]). [detail]: with detail enhancement (sr_detail.h). */
+         *  a model that takes one (default: [field]). [detail]: detail enhancement (sr_detail.h), 0 = none … 1. */
         fun run(field: FloatArray, history: List<FloatArray>, w: Int, hh: Int, lo: Float, hi: Float, lut: IntArray,
-                lead: FloatArray? = null, next: Next = Next.FRESH, detail: Boolean = false): IntArray {
+                lead: FloatArray? = null, next: Next = Next.FRESH, detail: Float = 0f): IntArray {
             val n = w * hh
             if (wm && w < hh) {
                 // Windows ML's models are compiled lying down, once for both ways to hold a camera
@@ -301,7 +301,7 @@ object ThermalSr {
 
         /** The stacked fields as the network takes them ([run]) into [argb]. */
         internal fun runRaw(input: FloatArray, count: Int, w: Int, hh: Int, lo: Float, hi: Float, lut: IntArray, argb: IntArray, next: Next,
-                            detail: Boolean) {
+                            detail: Float) {
             nativeNext(h, next.ordinal, detail)
             check(nativeRun(h, input, count, w, hh, lo, hi, lut, model.inCh, argb)) { nativeLastError() }
             nativeTimings(h, t)
@@ -460,7 +460,7 @@ object ThermalSr {
     private external fun nativeInit(param: String, bin: String, gpu: Int, threads: Int): Long
     internal fun release(h: Long) = nativeRelease(h)
     private external fun nativeRelease(h: Long)
-    private external fun nativeNext(h: Long, next: Int, detail: Boolean)
+    private external fun nativeNext(h: Long, next: Int, detail: Float)
     private external fun nativeTimings(h: Long, out: FloatArray)
     private external fun nativeRun(h: Long, field: FloatArray, planes: Int, w: Int, hh: Int, lo: Float, hi: Float,
                                    lut: IntArray, inCh: Int, out: IntArray): Boolean

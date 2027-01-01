@@ -49,7 +49,7 @@ struct Session {
     sraccum::State acc, before;
     srfinish::Buffers hd;
     std::vector<float> c0;          // the frame's denoised field, 0..1
-    bool detail = false;            // detail enhancement (sr_detail.h); its states as [acc] and [before]
+    float detail = 0.f;             // detail enhancement (sr_detail.h), 0 = none … 1; its states as [acc] and [before]
     srdetail::State det, detBefore;
     srdetail::Work detWork;
     int next = 0;                   // nativeNext: 0 = the average starts again, 1 = goes on, 2 = the last frame once more
@@ -256,9 +256,9 @@ JNIEXPORT void JNICALL Java_com_magnity_desktop_ThermalSr_nativeRelease(JNIEnv*,
 }
 
 /** How the next nativeRun's frame follows the last (Session::next), a v9 model's average goes by it;
- *  [detail]: with detail enhancement. */
-JNIEXPORT void JNICALL Java_com_magnity_desktop_ThermalSr_nativeNext(JNIEnv*, jclass, jlong h, jint next, jboolean detail) {
-    if (auto* s = reinterpret_cast<Session*>(h)) { s->next = next; s->detail = detail == JNI_TRUE; }
+ *  [detail]: how strong detail enhancement is, 0 = none … 1. */
+JNIEXPORT void JNICALL Java_com_magnity_desktop_ThermalSr_nativeNext(JNIEnv*, jclass, jlong h, jint next, jfloat detail) {
+    if (auto* s = reinterpret_cast<Session*>(h)) { s->next = next; s->detail = detail; }
 }
 
 /** Input fill, network, palette + copy-out of the last run, ms, into [out] (3 floats). */
@@ -317,7 +317,7 @@ JNIEXPORT jboolean JNICALL Java_com_magnity_desktop_ThermalSr_nativeRun(
     neighbourRange(c0, w, hh, s->gmin, s->gmax);
     bool have = false;
     const bool state = v8align::stateOf(s->mode);
-    if (state || s->detail) s->c0.assign(c0, c0 + n);
+    if (state || s->detail > 0.f) s->c0.assign(c0, c0 + n);
     if (state) {
         have = recallAverage(s, w, hh, lo, hi, in.channel(ic - v8align::stateOf(s->mode)), in.cstep);
     }
@@ -356,18 +356,18 @@ JNIEXPORT jboolean JNICALL Java_com_magnity_desktop_ThermalSr_nativeRun(
     const float* o0 = out.channel(0);
     const float* o1 = out.c >= 3 ? static_cast<const float*>(out.channel(1)) : nullptr;
     const float* o2 = out.c >= 3 ? static_cast<const float*>(out.channel(2)) : nullptr;
-    if (!s->detail) { s->det.reset(); s->detBefore.reset(); }
-    if (state || s->detail) {
+    if (s->detail <= 0.f) { s->det.reset(); s->detBefore.reset(); }
+    if (state || s->detail > 0.f) {
         std::lock_guard lk(g_post_mu);
         const float* raw = s->mode ? s->planar.data() : s->c0.data();
         srfinish::picture(s, s->hd, state ? &s->acc : nullptr, o0, o1, o2, raw, s->c0.data(), w, hh, lo, hi, POST_BANDS, onPool,
                           averaging(), have ? 1 : 0);
-        if (s->detail) {
+        if (s->detail > 0.f) {
             if (s->next == 2) s->det = s->detBefore;
             else if (s->next == 0) s->det.reset();
             s->detBefore = s->det;
             srdetail::enhance(s->det, s->detWork, state && s->acc.kept >= srdetail::SAME ? &s->acc.m : nullptr, s->hd.sharp.data(),
-                              raw, s->c0.data(), w, hh, lo, hi, state, POST_BANDS, onPool);
+                              raw, s->c0.data(), w, hh, lo, hi, state, s->detail, POST_BANDS, onPool);
         }
         srfinish::colour(s->hd, w, hh, 1, reinterpret_cast<const int32_t*>(lut), s->argb.data(), POST_BANDS, onPool);
     } else postBands(s, o0, o1, o2, w, hh, reinterpret_cast<const int32_t*>(lut), s->argb.data());

@@ -88,7 +88,7 @@ object PipelineBench {
         }
         for (sr in listOf(false, true)) {
             val r = Renderer()
-            val look = Look(sr = sr, dde = true, autoGamma = true, srModel = if (sr) "lite" else ThermalSr.AUTO_MODEL)
+            val look = Look(sr = sr, dde = 1f, autoGamma = true, srModel = if (sr) "lite" else ThermalSr.AUTO_MODEL)
             val src = Any()
             val times = ArrayList<Long>()
             var note = ""

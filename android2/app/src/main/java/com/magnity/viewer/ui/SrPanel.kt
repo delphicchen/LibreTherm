@@ -1,9 +1,21 @@
 package com.magnity.viewer.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.magnity.viewer.R
+import kotlin.math.roundToInt
 
 /**
  * The Thermal SR button's panel: the model sizes from the heaviest to none at all, under
@@ -17,10 +29,19 @@ internal fun SrPanel(vm: ViewerViewModel, w: Int, h: Int, onClose: () -> Unit) {
     PanelSheet(onClose) {
         val st = vm.accelStats
         PanelHeader(stringResource(R.string.upscaler_ncnn), st, onClose, beside = {
-            ToggleButton(stringResource(R.string.detail_enhance), vm.detailEnhance) {
-                vm.detailEnhance = it
-                if (it) vm.notice = vm.str(R.string.detail_enhance_hint)
+            val name = stringResource(R.string.detail_enhance)
+            Text("DDE", color = DIM, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, end = 8.dp))
+            Box(Modifier.weight(1f).semantics { contentDescription = name }) {
+                ThinSlider(vm.detailStrength, 0f..1f) {
+                    val to = (it * 20).roundToInt() / 20f
+                    if (to > 0f && vm.detailStrength == 0f) vm.notice = vm.str(R.string.detail_enhance_hint)
+                    vm.detailStrength = to
+                }
             }
+            val on = vm.detailStrength > 0f
+            Text(if (on) "${(vm.detailStrength * 100).roundToInt()}%" else stringResource(R.string.detail_off),
+                 color = if (on) ACCENT else DIM, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                 textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(40.dp))
         }) {
             Chart(stringResource(R.string.accel_time), st?.let { s -> ms(s.upMs) } ?: "…", st?.upHist, 4f, COLD, it)
         }

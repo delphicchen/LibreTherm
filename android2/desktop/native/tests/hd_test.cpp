@@ -409,7 +409,7 @@ static void detail() {
             for (int j = 0; j < 16; j++) p[(size_t)(4 * y + j / 4) * W + 4 * x + j % 4] += e;
         }
         before = p;
-        srdetail::enhance(s, k, f ? &still : nullptr, p.data(), raw.data(), calm.data(), w, h, 20, 30, true, 4, par);
+        srdetail::enhance(s, k, f ? &still : nullptr, p.data(), raw.data(), calm.data(), w, h, 20, 30, true, 1.f, 4, par);
         last = p;
         for (size_t i = 0; i < p.size(); i++) added[i] = p[i] - before[i];
     }
@@ -461,11 +461,18 @@ static void detail() {
     // the same on one thread, and nothing carried over what is not the same scene
     srdetail::State a, b; srdetail::Work ka, kb;
     Vec raw((size_t)w * h, 0.4f), p = before, q = before;
-    srdetail::enhance(a, ka, nullptr, p.data(), raw.data(), raw.data(), w, h, 0, 1, true, 4, par);
-    srdetail::enhance(b, kb, nullptr, q.data(), raw.data(), raw.data(), w, h, 0, 1, true, 1, par);
+    srdetail::enhance(a, ka, nullptr, p.data(), raw.data(), raw.data(), w, h, 0, 1, true, 1.f, 4, par);
+    srdetail::enhance(b, kb, nullptr, q.data(), raw.data(), raw.data(), w, h, 0, 1, true, 1.f, 1, par);
     double worst = 0;
     for (size_t i = 0; i < p.size(); i++) worst = std::max(worst, (double)std::fabs(p[i] - q[i]));
     CHECK(worst < 5e-4, "detail: bands differ by %g", worst);       // rounding decides between two windows equally near
+    // half the strength adds half as much, and leaves the same behind for the next frame
+    srdetail::State c, d; srdetail::Work kc; Vec full = before, half = before;
+    srdetail::enhance(c, kc, nullptr, full.data(), raw.data(), raw.data(), w, h, 0, 1, true, 1.f, 4, par);
+    srdetail::enhance(d, kc, nullptr, half.data(), raw.data(), raw.data(), w, h, 0, 1, true, 0.5f, 4, par);
+    worst = 0;
+    for (size_t i = 0; i < half.size(); i++) worst = std::max(worst, (double)std::fabs(half[i] - 0.5f * (before[i] + full[i])));
+    CHECK(worst < 1e-5 && c.add == d.add, "detail: half the strength is off by %g", worst);
     std::printf("detail: texture x%.2f, noise x%.2f, beside an edge %.3f\n", t1 / t0, q1 / q0, over);
 }
 

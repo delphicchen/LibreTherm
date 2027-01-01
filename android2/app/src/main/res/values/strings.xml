@@ -137,6 +137,7 @@
     <string name="temporal_denoise">Temporal denoise</string>
     <string name="spatial_denoise">Spatial denoise</string>
     <string name="detail_enhance">DDE detail</string>
+    <string name="detail_off">Off</string>
     <string name="detail_enhance_hint">DDE: colours no longer match °C exactly</string>
     <string name="frame_interp_hint">display only — smoother motion, half a frame later; readouts use real frames</string>
     <string name="module_tnr">Module temporal filter (TNR)</string>

@@ -61,6 +61,7 @@ object S {
     val useCurrent get() = t("Use current", "用目前範圍", "用当前范围")
     val denoise get() = t("Temporal denoise", "時域降噪", "时域降噪")
     val dde get() = t("Detail enhancement (DDE)", "細節增強（DDE）", "细节增强（DDE）")
+    val off get() = t("Off", "關", "关")
     val ddeHint get() = t("display only — colours no longer match °C exactly", "只影響畫面 — 顏色不再精確對應溫度",
                     "仅影响画面 — 颜色不再精确对应温度")
     val smooth get() = t("Smooth ×4 (bicubic)", "平滑 ×4（雙三次）", "平滑 ×4（双三次）")

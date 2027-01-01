@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -102,16 +103,16 @@ internal fun AccelPanel(vm: ViewerViewModel, onClose: () -> Unit) {
     }
 }
 
-/** A panel's title ([beside] it, before the ✕: a switch), the phone's draw beside a [second] chart, and
+/** A panel's title ([beside] it, up to the ✕: a slider), the phone's draw beside a [second] chart, and
  *  the frame rates and loads. */
 @Composable
-internal fun PanelHeader(title: String, st: AccelStats?, onClose: () -> Unit, beside: @Composable () -> Unit = {}, second: @Composable (Modifier) -> Unit) {
+internal fun PanelHeader(title: String, st: AccelStats?, onClose: () -> Unit, beside: (@Composable RowScope.() -> Unit)? = null, second: @Composable (Modifier) -> Unit) {
     val l = st?.load
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = FG, fontSize = 16.sp,
-                 fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 4.dp))
-            beside()
+                 fontWeight = FontWeight.Bold, modifier = (if (beside == null) Modifier.weight(1f) else Modifier).padding(start = 4.dp))
+            beside?.invoke(this)
             Text("✕", color = DIM, fontSize = 18.sp,
                  modifier = Modifier.clip(CircleShape).clickable(onClick = onClose).padding(horizontal = 12.dp, vertical = 4.dp))
         }

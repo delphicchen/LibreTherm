@@ -21,7 +21,7 @@ class DetailEnhance {
     private var sample = FloatArray(0)
 
     /** [src], denoised from [raw] ([src] again: not denoised), with its detail brought out: a new array. */
-    fun apply(src: FloatArray, raw: FloatArray, w: Int, h: Int, lo: Float, hi: Float): FloatArray {
+    fun apply(src: FloatArray, raw: FloatArray, w: Int, h: Int, lo: Float, hi: Float, strength: Float = 1f): FloatArray {
         val n = src.size
         val range = (hi - lo).coerceAtLeast(1e-3f)
         val fine = smooth(src, w, h, FINE, buf(0, n))
@@ -35,7 +35,7 @@ class DetailEnhance {
         add(d2, w, h, 3, LIMIT_COARSE * range, n2, out)
         for (i in 0 until n) {
             val room = ROOM * (if (out[i] < 0) src[i] - lo else hi - src[i])
-            if (room > 0) out[i] = src[i] + limited(out[i], room) else out[i] = src[i]
+            if (room > 0) out[i] = src[i] + strength * limited(out[i], room) else out[i] = src[i]
         }
         return out
     }

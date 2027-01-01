@@ -67,7 +67,7 @@ struct Session {
     int hdStream = 0;               // whose average: 0 none, 1 live, 2 playback, 3 live's, left as it is
     bool hdFresh = false;           // the average starts again with this frame
     bool hdTexture = true;          // sraccum::detail: what the network left out, averaged and added back
-    bool hdDetail = false;          // detail enhancement (sr_detail.h)
+    float hdDetail = 0.f;           // detail enhancement (sr_detail.h): 0 = none … 1
     float lo = 0.f, hi = 1.f;       // NPU path: the display range of the last prep
     const float* raw = nullptr;     // the current field as raw as the model gets it, 0..1
     srfinish::Buffers hd;
@@ -142,9 +142,9 @@ void postHd(Session* s, const float* o0, const float* o1, const float* o2, int w
     if (s->hdStream == 3) s->detOnce = s->detLive;
     else if (s->hdStream == 0) s->detOnce.reset();
     srdetail::State& det = s->hdStream == 1 ? s->detLive : s->hdStream == 2 ? s->detPlay : s->detOnce;
-    if (s->hdDetail)
+    if (s->hdDetail > 0.f)
         srdetail::enhance(det, s->det, acc && acc->kept >= srdetail::SAME ? &acc->m : nullptr, s->hd.sharp.data(),
-                          s->raw, s->c0.data(), w, h, lo, hi, acc != nullptr, POST_BANDS, onPool);
+                          s->raw, s->c0.data(), w, h, lo, hi, acc != nullptr, s->hdDetail, POST_BANDS, onPool);
     else det.reset();
     srfinish::colour(s->hd, w, h, s->hdScale, lut, argb, POST_BANDS, onPool);
     if (s->hdStream == 3) s->look = {};
@@ -484,11 +484,11 @@ Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativePost(
 extern "C" JNIEXPORT void JNICALL
 Java_com_magnity_viewer_pipeline_NcnnUpscaler_nativeHd(
         JNIEnv*, jobject, jlong handle, jint scale, jint stream, jboolean fresh, jboolean texture,
-        jboolean detail) {
+        jfloat detail) {
     auto* s = reinterpret_cast<Session*>(handle);
     if (s == nullptr) return;
     s->hdScale = scale; s->hdStream = stream; s->hdFresh = fresh == JNI_TRUE; s->hdTexture = texture == JNI_TRUE;
-    s->hdDetail = detail == JNI_TRUE;
+    s->hdDetail = detail;
 }
 
 /** The last nativeRun's split in ms: {input fill, network, palette + copy-out}. */

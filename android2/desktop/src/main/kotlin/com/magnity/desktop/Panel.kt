@@ -235,7 +235,9 @@ private fun QualityCard(p: Player) {
     Part(S.processing)
     Column {
         SettingsSwitch(S.denoise, look.denoise, { p.look = look.copy(denoise = it) })
-        SettingsSwitch(S.dde, look.dde, { p.look = look.copy(dde = it) }, info = S.ddeHint)
+        SettingsItem(S.dde, if (look.dde > 0f) "${Math.round(look.dde * 100)}%" else S.off, info = S.ddeHint) {
+            ThinSlider(look.dde, 0f..1f) { p.look = look.copy(dde = Math.round(it * 20) / 20f) }
+        }
         SettingsSwitch(S.smooth, look.smooth, { p.look = look.copy(smooth = it) }, info = S.srSmoothHint)
     }
     // flat field: a bigger / add-on lens's ring, per camera (learnt on the live picture)

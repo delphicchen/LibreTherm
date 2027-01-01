@@ -17,7 +17,7 @@ object Settings {
             lo = p.getFloat("lo", d.lo),
             hi = p.getFloat("hi", d.hi),
             denoise = p.getBoolean("denoise", d.denoise),
-            dde = p.getBoolean("dde", d.dde),
+            dde = p.getFloat("dde_strength", if (p.getBoolean("dde", false)) 1f else d.dde),      // "dde": on / off up to 0.3.25
             smooth = p.getBoolean("smooth", d.smooth),
             sr = p.getBoolean("sr", d.sr),
             srGpu = p.getInt("sr_gpu", d.srGpu),
@@ -32,7 +32,7 @@ object Settings {
     fun saveLook(l: Look) {
         p.put("palette", l.palette); p.putFloat("gamma", l.gamma); p.putBoolean("auto_gamma", l.autoGamma); p.putBoolean("auto", l.auto)
         p.putFloat("lo", l.lo); p.putFloat("hi", l.hi); p.putBoolean("denoise", l.denoise)
-        p.putBoolean("dde", l.dde); p.putBoolean("smooth", l.smooth)
+        p.putFloat("dde_strength", l.dde); p.putBoolean("smooth", l.smooth)
         p.putBoolean("sr", l.sr); p.putInt("sr_gpu", l.srGpu); p.put("sr_quality", l.srModel); p.putBoolean("interp", l.interp)
         p.putBoolean("emis_custom", l.emisCustom); p.putFloat("emissivity", l.emissivity); p.putFloat("reflected", l.reflected)
     }

@@ -213,17 +213,6 @@ internal fun SettingsSwitch(label: String, on: Boolean, onChange: (Boolean) -> U
     }
 }
 
-/** On / off as one button in [Segmented]'s look, lit while on. */
-@Composable
-internal fun ToggleButton(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Box(Modifier.height(30.dp).clip(RoundedCornerShape(8.dp)).background(if (on) SELECTED_BG else TRACK_BG)
-            .toggleable(on, role = Role.Switch, onValueChange = onChange).padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center) {
-        Text(label, color = if (on) Color.White else FG.copy(alpha = 0.75f), fontSize = 12.sp, lineHeight = 16.sp,
-             fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
-    }
-}
-
 /** One of a few, side by side on one ground. Nothing lit when [selected] is not among them;
  *  those not [enabled] greyed out; [flat]: lower buttons, where height is short; [byLength]:
  *  longer names get more room, for many choices. */

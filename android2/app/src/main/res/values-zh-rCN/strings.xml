@@ -138,6 +138,7 @@
     <string name="temporal_denoise">时域降噪</string>
     <string name="spatial_denoise">空间降噪</string>
     <string name="detail_enhance">DDE 细节增强</string>
+    <string name="detail_off">关</string>
     <string name="detail_enhance_hint">DDE：颜色不再精确对应温度</string>
     <string name="frame_interp_hint">仅影响画面 — 动态更顺，晚半帧；读值用真实帧</string>
     <string name="module_tnr">模组时域降噪（TNR）</string>
