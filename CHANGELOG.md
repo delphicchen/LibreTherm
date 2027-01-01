@@ -5,6 +5,9 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## 2.32 — 2027-01-01
+- **DDE fixed on out-of-focus edges**: 2.31 drew jagged thin lines along them, a hand close to the lens for example. They are gone, and the picture flickers a little less with DDE on.
+
 ## 2.31 — 2027-01-01
 - **DDE is a slider now**: tap *Thermal SR* and drag **DDE** in the panel's title row, 0–100 %. At 0 % it is off and takes no time; if it was on, it starts at 100 %.
 - **Edges no longer look thick**: the old DDE left a light and a dark band along clear edges. The new one works on one side of an edge at a time, so most of them are gone.

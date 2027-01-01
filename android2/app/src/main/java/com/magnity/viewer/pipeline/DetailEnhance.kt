@@ -1,6 +1,8 @@
 package com.magnity.viewer.pipeline
 
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Digital detail enhancement (DDE) for a picture drawn without Thermal SR; with it the same is done
@@ -40,7 +42,8 @@ class DetailEnhance {
         return out
     }
 
-    /** Side window filter, twice: of eight means beside a pixel, the one nearest to it. */
+    /** Side window filter, twice: of eight means beside a pixel, the one nearest to it; the pixel
+     *  itself where it is neither lighter nor darker than all eight (a slope). */
     private fun smooth(src: FloatArray, w: Int, h: Int, r: Int, dst: FloatArray): FloatArray {
         val half = 1f / ((r + 1) * (2 * r + 1)); val corner = 1f / ((r + 1) * (r + 1))
         val a = buf(4, src.size); val b = buf(5, src.size)              // along the row: x − r … x, and x … x + r
@@ -73,15 +76,15 @@ class DetailEnhance {
                 for (x in 0 until w) {
                     val i = o + x; val c = from[i]
                     val l1 = s[lu + x]; val l2 = s[ld + x]; val r1 = s[ru + x]; val r2 = s[rd + x]
-                    var q = (l1 + l2 - a[i]) * half - c
-                    var e = (r1 + r2 - b[i]) * half - c; if (abs(e) < abs(q)) q = e
-                    e = (l1 + r1 - cu[x]) * half - c; if (abs(e) < abs(q)) q = e
-                    e = (l2 + r2 - cd[x]) * half - c; if (abs(e) < abs(q)) q = e
-                    e = l1 * corner - c; if (abs(e) < abs(q)) q = e
-                    e = r1 * corner - c; if (abs(e) < abs(q)) q = e
-                    e = l2 * corner - c; if (abs(e) < abs(q)) q = e
-                    e = r2 * corner - c; if (abs(e) < abs(q)) q = e
-                    dst[i] = c + q
+                    var e = (l1 + l2 - a[i]) * half - c; var least = e; var most = e
+                    e = (r1 + r2 - b[i]) * half - c; least = min(least, e); most = max(most, e)
+                    e = (l1 + r1 - cu[x]) * half - c; least = min(least, e); most = max(most, e)
+                    e = (l2 + r2 - cd[x]) * half - c; least = min(least, e); most = max(most, e)
+                    e = l1 * corner - c; least = min(least, e); most = max(most, e)
+                    e = r1 * corner - c; least = min(least, e); most = max(most, e)
+                    e = l2 * corner - c; least = min(least, e); most = max(most, e)
+                    e = r2 * corner - c; least = min(least, e); most = max(most, e)
+                    dst[i] = c + max(least, 0f) + min(most, 0f)
                     s[lu + x] = l1 + a[inU + x] - a[outU + x]; s[ru + x] = r1 + b[inU + x] - b[outU + x]
                     s[ld + x] = l2 + a[inD + x] - a[i]; s[rd + x] = r2 + b[inD + x] - b[i]
                     cu[x] += from[inU + x] - from[outU + x]; cd[x] += from[inD + x] - c

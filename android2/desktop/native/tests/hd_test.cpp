@@ -437,7 +437,7 @@ static void detail() {
             for (int pass = 0; pass < srdetail::PASSES; pass++) {
                 const Vec from = want;
                 for (int y = 0; y < gh; y++) for (int x = 0; x < gw; x++) {
-                    float best = 1e9f;
+                    float best = 1e9f, least = 1e9f, most = -1e9f;
                     for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
                         if (!dx && !dy) continue;
                         float sum = 0; int c = 0;
@@ -446,7 +446,9 @@ static void detail() {
                         }
                         const float e = sum / c - from[(size_t)y * gw + x];
                         if (std::fabs(e) < std::fabs(best)) best = e;
+                        least = std::min(least, e); most = std::max(most, e);
                     }
+                    if (least <= 0 && most >= 0) best = 0;      // on a slope
                     want[(size_t)y * gw + x] = from[(size_t)y * gw + x] + best;
                 }
             }
@@ -458,6 +460,22 @@ static void detail() {
     float band = 0;
     for (int y = 40; y < H - 40; y++) for (int x = W * 8 / 10 + 12; x < W * 8 / 10 + 40; x++) band = std::max(band, std::fabs(added[(size_t)y * W + x]));
     CHECK(band < 0.02f, "detail: %g added away from an edge", band);
+    // an out-of-focus edge, slanted and curved, stays as it is (2.31 drew jagged lines along it)
+    for (const float turn : {0.f, 0.4f, 1.1f}) {
+        srdetail::State sb; srdetail::Work kb;
+        Vec p(16 * (size_t)w * h), raw((size_t)w * h);
+        auto soft = [&](float x, float y) {
+            x -= W / 2.f; y -= H / 2.f;
+            return 0.5f + 0.35f * std::tanh((x * std::cos(turn) + y * std::sin(turn) + 0.0008f * y * y) / 18.f);
+        };
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) p[(size_t)y * W + x] = soft(x, y);
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) raw[(size_t)y * w + x] = soft(4 * x + 1.5f, 4 * y + 1.5f);
+        const Vec was = p;
+        srdetail::enhance(sb, kb, nullptr, p.data(), raw.data(), raw.data(), w, h, 0, 1, true, 1.f, 4, par);
+        float line = 0;
+        for (int y = 40; y < H - 40; y++) for (int x = 40; x < W - 40; x++) line = std::max(line, std::fabs(p[(size_t)y * W + x] - was[(size_t)y * W + x]));
+        CHECK(line < 0.004f, "detail: %g added on a soft edge turned by %g", line, turn);
+    }
     // the same on one thread, and nothing carried over what is not the same scene
     srdetail::State a, b; srdetail::Work ka, kb;
     Vec raw((size_t)w * h, 0.4f), p = before, q = before;

@@ -4,7 +4,10 @@
 //   1. Two one-sided smoothings (side window filter, Yin 2019) split the picture into fine detail,
 //      coarser detail and the rest. Each pixel takes the mean of the one of eight windows beside it
 //      that is nearest to it, so none reaches across an edge: the guided filters before (2.30) left
-//      a light and a dark band of 38-75 px along clear edges, which looked thick.
+//      a light and a dark band of 38-75 px along clear edges, which looked thick. Unlike in the
+//      paper a pixel stays as it is when some windows are lighter and some darker than it: it lies
+//      on a slope, where the nearest window changes sides from pixel to pixel, and the jumps drew
+//      jagged lines along out-of-focus edges (2.31).
 //   2. Each detail layer is enlarged by a limited amount (a big step is not made bigger) and by
 //      its share of what is stronger there than the noise. The noise is what the denoiser took
 //      out of the frame, not a guess from the picture: the DDE before this one (up to 2.29) took
@@ -97,7 +100,8 @@ inline float limited(float d, float l) {
 }
 
 /** [src] smoothed on one side of every edge, PASSES times: of the means left, right, above, below and
- *  in the four corners, each with the pixel on its border, the one nearest to the pixel. */
+ *  in the four corners, each with the pixel on its border, the one nearest to the pixel; the pixel
+ *  itself where it is neither lighter nor darker than all eight. */
 template <class Par>
 void side(const std::vector<float>& src, std::vector<float>& dst, Work& k, int w, int h, int r, int parts, Par&& par) {
     const size_t n = (size_t)w * h;
@@ -143,16 +147,16 @@ void side(const std::vector<float>& src, std::vector<float>& dst, Work& k, int w
                 float* __restrict o = dst.data() + (size_t)y * w;
                 for (int x = 0; x < w; x++) {
                     const float c = s[x];
-                    float q = (lu[x] + ld[x] - a[x]) * half - c, e;
-                    auto nearer = [&q](float e) { q = std::fabs(e) < std::fabs(q) ? e : q; };
-                    e = (ru[x] + rd[x] - b[x]) * half - c; nearer(e);
-                    e = cu[x] * half - c; nearer(e);
-                    e = cd[x] * half - c; nearer(e);
-                    e = lu[x] * corner - c; nearer(e);
-                    e = ru[x] * corner - c; nearer(e);
-                    e = ld[x] * corner - c; nearer(e);
-                    e = rd[x] * corner - c; nearer(e);
-                    o[x] = c + q;
+                    float least = (lu[x] + ld[x] - a[x]) * half - c, most = least;
+                    auto take = [&least, &most](float e) { least = e < least ? e : least; most = e > most ? e : most; };
+                    take((ru[x] + rd[x] - b[x]) * half - c);
+                    take(cu[x] * half - c);
+                    take(cd[x] * half - c);
+                    take(lu[x] * corner - c);
+                    take(ru[x] * corner - c);
+                    take(ld[x] * corner - c);
+                    take(rd[x] * corner - c);
+                    o[x] = c + (least > 0.f ? least : 0.f) + (most < 0.f ? most : 0.f);
                 }
                 if (y + 1 < y1) {
                     if (at(y + 1) != at(y - r)) add(lu, ru, cu, y + 1, y - r);

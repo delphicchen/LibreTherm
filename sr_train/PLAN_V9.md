@@ -152,6 +152,10 @@ before, and the detail to add (switch and strength stay free; the picture fed ba
   DDE now (`sr_detail.h`, `DetailEnhance.kt`): 3.3 instead of 2.1 ms a frame on the NUC8. Tried and dropped: a limit to the values
   nearby (bands stay), one curve for the whole picture (flicker up to ×2.1), one-sided with less beside edges (too little detail left).
   Run again with it as the only target: `dh` (three heads, network left alone), `dj` (both learn).
+- **Corrected the same evening**: on out-of-focus edges the nearest window changes sides from pixel to pixel, and the jumps were drawn
+  as jagged lines (in 2.31 too). Part of the detail counted for the one-sided smoothing on hands was these lines (hand ×1.29 → ×1.02;
+  nothing else to find there, as the heads had it). Now a pixel lighter than some windows and darker than others stays as it is: jagged
+  lines 55-100 % weaker on eleven recordings, the other clips' detail the same within ×0.02, flicker ×1.00-1.08, a little faster.
 - **Training on the NUC8 (2027-01-01)**: `nuc/setup.sh` (own conda environment, FLIR aligned + CIDIS), `nuc/train.sh`, `nuc/watch.sh`.
   Found on the way: CIDIS's 700 training pictures are 640×448, so `prepare_thermal_dataset.py --crop 480` skips all of them, on Colab
   too; the networks trained with that line, this trial included, saw FLIR only. Fixed for the next training: `--min-side 448`.

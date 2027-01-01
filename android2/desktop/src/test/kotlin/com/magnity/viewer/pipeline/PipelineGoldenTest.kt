@@ -59,7 +59,7 @@ class PipelineGoldenTest {
             "median3x3" to 3146064803L,
             "bilateral" to 2770291552L,
             "bicubic" to 3891778452L,
-            "dde" to 234607001L,
+            "dde" to 1237427150L,
             "ironbow" to 3193641058L,
             "ironbow_g0.7" to 987676939L,
             "autorange" to 3716293778L,

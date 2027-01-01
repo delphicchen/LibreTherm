@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import kotlin.math.abs
 import kotlin.math.sin
+import kotlin.math.tanh
 
 class DetailEnhanceTest {
     private val w = 120
@@ -18,6 +19,16 @@ class DetailEnhanceTest {
             val f = field { x, y -> if ((if (turned) y else x) < 40) 22f else 27f }
             val out = DetailEnhance().apply(f, f, w, h, 20f, 30f)
             assertEquals(0f, f.indices.maxOf { abs(out[it] - f[it]) }, 0.02f)
+        }
+    }
+
+    /** Out of focus: 2.31 drew jagged lines along such edges. */
+    @Test fun nothingIsAddedOnASoftEdge() {
+        for ((a, b) in listOf(1f to 0f, 0.9f to 0.4f, 0.4f to 0.9f)) {
+            val f = field { x, y -> 25f + 3.5f * tanh((a * (x - 60) + b * (y - 45) + 0.003f * (y - 45) * (y - 45)) / 5f) }
+            val out = DetailEnhance().apply(f, f, w, h, 20f, 30f)
+            val most = (10 until h - 10).maxOf { y -> (10 until w - 10).maxOf { abs(out[y * w + it] - f[y * w + it]) } }
+            assertEquals(0f, most, 0.05f)
         }
     }
 
