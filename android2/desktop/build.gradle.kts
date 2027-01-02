@@ -36,6 +36,7 @@ kotlin {
             // the HIK 4117 (Hik) and Seek Compact/PRO (Seek), on the Android USB stand-ins (android/hardware/usb)
             "com/magnity/viewer/usb/ThermalSource.kt",
             "com/magnity/viewer/usb/Hik4117Source.kt",
+            "com/magnity/viewer/usb/HikRawScale.kt",
             "com/magnity/viewer/usb/ThermalMasterSource.kt",     // Thermal Master P3 / P1 (TmSource)
             "com/magnity/viewer/usb/ThermalMasterProtocol.kt",
             "com/magnity/viewer/usb/SeekProtocol.kt",

@@ -166,6 +166,7 @@ fun ViewerViewModel.disconnect() {
     flatCapture = null
     flatCapturing = false
     gainSpans = emptyMap()
+    fixedSpan = null
     canFocus = false
     lastFrame = null
     lastRealFrame = null
@@ -184,6 +185,7 @@ internal fun ViewerViewModel.recover() {
     connected = false
     connectedUsb = null
     gainSpans = emptyMap()
+    fixedSpan = null
     canFocus = false
     // an unknown UVC device that never streamed is not a Tiny2C — don't loop on it
     currentDevice?.takeIf { !ThermalSources.isKnown(it) }?.let {
@@ -347,6 +349,7 @@ private fun ViewerViewModel.tierForCamera() {
 private fun ViewerViewModel.initGain() {
     val spans = Gain.entries.mapNotNull { g -> sdk.gainSpan(g)?.let { g to it } }.toMap()
     gainSpans = spans
+    fixedSpan = sdk.fixedSpan
     if (spans.isEmpty()) return
     gainMode = runCatching {
         GainMode.valueOf(prefs.getString("gain_mode@${sdk.kind}", null) ?: "HIGH")
@@ -428,8 +431,11 @@ private fun ViewerViewModel.switchGain(g: Gain) {
 }
 
 /** "−20…150 °C" for [g] on the connected camera, "" when it has no such gain. */
-fun ViewerViewModel.gainSpanText(g: Gain): String =
-    gainSpans[g]?.let { TempUnit.num(it.start, 0) + "…" + TempUnit.fmt(it.endInclusive, 0, space = true) } ?: ""
+fun ViewerViewModel.gainSpanText(g: Gain): String = gainSpans[g]?.let(::spanText) ?: ""
+
+/** "−20…150 °C". */
+internal fun spanText(s: ClosedFloatingPointRange<Float>): String =
+    TempUnit.num(s.start, 0) + "…" + TempUnit.fmt(s.endInclusive, 0, space = true)
 
 /**
  * AUTO, per frame on the stage A thread, with InfiRay's own `autoGainSwitch`

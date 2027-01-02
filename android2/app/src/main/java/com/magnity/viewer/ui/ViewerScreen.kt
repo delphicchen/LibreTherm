@@ -326,6 +326,15 @@ private fun GainChip(vm: ViewerViewModel) {
     }
 }
 
+/** The gain chip of a camera with one range: nothing to choose. */
+@Composable
+private fun SpanLabel(text: String) {
+    Box(Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).background(OSD_BG).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center) {
+        Text(text, color = DIM, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
 private enum class Glyph { PAUSE, PLAY, CAMERA, RECORD, STOP }
 
 /** The action row's icons, drawn (the app carries no icon library); [desc] is what a
@@ -514,6 +523,7 @@ private fun MainPane(vm: ViewerViewModel, onMenu: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (vm.gainSpans.isNotEmpty()) GainChip(vm)
+                        else vm.fixedSpan?.let { SpanLabel(spanText(it)) }
                         Spacer(Modifier.weight(1f))
                         if (vm.recording) RecTimer(vm.recordStartMs)
                         OsdIcon(ROTATE_CCW, stringResource(R.string.rotate_ccw)) { vm.rotation = (vm.rotation + 270) % 360 }

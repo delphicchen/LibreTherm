@@ -77,7 +77,8 @@ import kotlin.math.roundToInt
  * 2BDF:0102 (夜猫 JS-P20 "UVC HiKCamera", Topdon TC001 Mini — issues #77, #75): another Hikvision
  * module, 256×192. The HTI HT-203U has the same id and "2.0" commands; its stream and the order
  * that works (start the video, then coding 8) come from github.com/Krastanov/ht-203u-linux (CC0),
- * see [calibratedTemps]. Runs on a JS-P20 since 2.22. For the 0102 ([is0102]) only that coding and
+ * see [calibratedTemps]. Runs on a JS-P20 since 2.22. A HIKMICRO Mini2 V2 (#111) has the same id but
+ * only sends raw values: [HikRawScale]. For the 0102 ([is0102]) only the stream coding and
  * the measuring range ([setGain], issue #101) are written, and put back on [stop]: no
  * compensation, no ε, no automatic stream test.
  */
@@ -189,6 +190,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         /** Bytes of each frame kept for the report: the header's fields up to the picture's size. */
         private const val FRAME_HEAD = 136
         private const val CODING_CALIB = 8
+        private const val CODING_RAW = 9
         private const val TEMP_ONLY_HEAD = FRMI_TEMP_HEAD + 4
         private const val HEAD_END = 0xAABBCCDD.toInt()
 
@@ -366,6 +368,15 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
                    else listOf(all[0].copy(id = all[1].id), all[1].copy(id = all[0].id))
         }
 
+        /** The °C of the range in use as 2030 ([basic]) has them; null where the camera leaves them
+         *  empty (a JS-P20: −100…−100) or they make no sense. */
+        internal fun currentSpan(basic: ByteArray?): ClosedFloatingPointRange<Float>? {
+            if (basic == null || basic.size < 0x3c) return null
+            val hi = le32(basic, 0x34) / 10 - 100
+            val lo = le32(basic, 0x38) / 10 - 100
+            return if (lo in -60..400 && hi in lo + 50..3000) lo.toFloat()..hi.toFloat() else null
+        }
+
         /** The two for the gain switch: the lowest top is the high gain, the highest the low
          *  gain; null when there are not two different ones. */
         internal fun gainRanges(r: List<TempRange>): Pair<TempRange, TempRange>? {
@@ -459,6 +470,8 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
     @Volatile private var codingAgain = false
     /** The short NV12 frames carry temperatures, see [checkNv12]. */
     @Volatile private var nv12Temps = false
+    /** The camera only sends raw values: their conversion, see [startRaw]. */
+    @Volatile private var rawScale: HikRawScale? = null
     override val kind = if (readOnly) "hik0102" else "hik4117"
     /** Unverified guess: a 3 mm lens on the 12 µm core is 250 px (fusion's start zoom). */
     override val focalPx = if (readOnly) 292f else 250f      // 0102: 3.5 mm
@@ -605,7 +618,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         frameCount = 0; snapErrors = 0; snapError = null; snapMs = 0f
         tempsDead = false; lastJpeg = null; jpegSeq = 0; way = LEGACY_WAYS[0]
         legacy2046 = 0; legacy2046Fixed = false; resyncs = 0
-        nv12Temps = false
+        nv12Temps = false; rawScale = null; fixedSpan = null
         rangeNow = -1; rangeAtConnect = -1; autoAtConnect = 0; rangeWritten = false; basicAtConnect = null; ranges = null
         streamLive = false; liveLabel = ""; liveOrig = null; liveNow = null; streamTemps = 0; streamFps = 0f
         fastErrors = 0; timeoutErrors = 0; lastStreamNs = 0; stalls = 0; longestGapMs = 0; fillIns = 0
@@ -753,6 +766,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         if (matrixInfo.isNotEmpty()) append("\nmatrix $matrixInfo")
         if (streamLive) {
             append("\nlive stream $liveLabel · %.1f temps/s · %d".format(fresh(streamFps, lastStreamNs), streamTemps))
+            rawScale?.let { append("\n  raw values: ").append(it.report) }
             append("\n  gaps > 1 s: $stalls · longest %.1f s · 2046 fill-ins $fillIns".format(longestGapMs / 1000f))
             if (recovers > 0) append(" · recover $recovers (back $recoversBack)")
             if (lastStreamNs != 0L && streamStalled())
@@ -799,6 +813,9 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
      *  #103: a JS-P20 is at code 2 and refuses 1); null = no switch. */
     @Volatile private var ranges: Pair<TempRange, TempRange>? = null
 
+    /** The one range of a camera whose range in use is none of those it lists. */
+    @Volatile override var fixedSpan: ClosedFloatingPointRange<Float>? = null; private set
+
     private fun rangeOf(g: Gain): TempRange? = ranges?.let { if (g == Gain.HIGH) it.first else it.second }
 
     override fun gainSpan(g: Gain): ClosedFloatingPointRange<Float>? =
@@ -826,7 +843,12 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
                 say("2077 range capabilities: ${b.size} B ${hex(b, 200)}")
                 val all = byCurrent(parseRanges(b, rangeAtConnect), basicAtConnect)
                 say("  ranges: " + all.joinToString(" · ") { "${it.id} = ${it.lowC}…${it.highC} °C" }.ifEmpty { "none usable" })
-                if (rangeAtConnect > 0) ranges = gainRanges(all)
+                // a Mini2 V2 (#111) lists −20…150 and 100…400, runs at −20…550 and refuses the first
+                val span = currentSpan(basicAtConnect)
+                if (span != null && all.none { it.lowC.toFloat() == span.start && it.highC.toFloat() == span.endInclusive }) {
+                    fixedSpan = span
+                    say("  the range in use, %.0f…%.0f °C, is none of them".format(java.util.Locale.US, span.start, span.endInclusive))
+                } else if (rangeAtConnect > 0) ranges = gainRanges(all)
                 say("  range switch: " + (ranges?.let { "${it.first.id} / ${it.second.id}" } ?: "off"))
             },
             onFailure = { say("2077 range capabilities: ${it.message} → no range switch") })
@@ -1123,7 +1145,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         liveOrig = orig
         setCalibrated(orig)
         if (checkNv12(orig, t0)) {
-            if (!trySizes(orig)) say("  no video size gives temperatures — trying 2046")
+            if (!startRaw(orig) && !trySizes(orig)) say("  no video size gives temperatures — trying 2046")
             return
         }
         if (awaitTemps(t0)) {
@@ -1132,6 +1154,8 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
             lastStreamNs = System.nanoTime()
             streamLive = true
             say("LIVE stream: $liveLabel · $lastFrameLen B")
+        } else if (lastFrameLen == HikRawScale.LEN && startRaw(orig)) {
+            return                                        // it never left its raw values
         } else {
             say("  no temperatures: $lastFrameLen B · $lastFrameKind · ${hex(lastFrameHead, 16)} — trying 2046")
             restore2038(orig, "after the failed start")
@@ -1142,7 +1166,8 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
     /**
      * A camera that answers with the short NV12 frames ([isNv12Frame], #111): they are taken as
      * temperatures only when the frame says so itself, or 2038 reads back as [CODING_CALIB] and the
-     * frame does not say raw. Asked for once more: "err 1" can mean the camera was busy.
+     * frame does not say raw. Asked for once more, unless 2038 has the coding and the frame says
+     * raw all the same: "err 1" can mean the camera was busy.
      * True: it keeps sending raw sensor values, no use waiting for temperatures.
      */
     private fun checkNv12(orig: ByteArray, t0: Long): Boolean {
@@ -1150,7 +1175,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         fun short() = isNv12Frame(lastFrameHead, lastFrameLen, width * height)
         for (attempt in 1..2) {
             val until = System.currentTimeMillis() + 1500
-            while (streamTemps == t0 && running.get() && System.currentTimeMillis() < until) Thread.sleep(50)
+            while (streamTemps == t0 && !short() && running.get() && System.currentTimeMillis() < until) Thread.sleep(50)
             if (streamTemps != t0 || !short()) return false      // a JS-P20: nothing more is asked
             val now = read2038(1500)
             val head = lastFrameHead
@@ -1162,9 +1187,48 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
             say("  head ${hex(head, FRAME_HEAD)}")
             say("  $lastFrameKind")
             if (nv12Temps) return false
+            if (type == RT_RAW && now != null && now[1].toInt() == CODING_CALIB) return true
             if (attempt < 2) setCalibrated(orig)
         }
         return true
+    }
+
+    /**
+     * A camera that sends raw values whatever 2038 says (#111): the 256x344 video in the coding it
+     * had, whose end carries the camera's own readings, and [HikRawScale] to turn it into °C.
+     */
+    private fun startRaw(orig: ByteArray): Boolean {
+        val (f, fr) = formats.filter { it.kind == "YUY2" }.flatMap { f -> f.frames.map { f to it } }
+            .firstOrNull { (_, fr) -> fr.w * fr.h * 2 == HikRawScale.LEN } ?: return false
+        restore2038(orig, "for the raw values")
+        liveOrig = null
+        if (orig[1].toInt() != CODING_RAW) {
+            prefs?.edit()?.putString(KEY_RESTORE_2038, hex(orig, orig.size, ""))?.apply()
+            liveOrig = orig
+            setCoding(orig, CODING_RAW)
+        }
+        val pick = Pick(f.index, fr.index, fr.interval.takeIf { it > 0 } ?: DEFAULT_INTERVAL, "${f.kind} ${fr.w}x${fr.h}")
+        val pr = commit(pick)
+        conn?.let { c -> vsIf?.let { c.setInterface(it) } }           // as [maybeRecover] does
+        say("raw values, ${pick.label}: ${probeText(pr)}")
+        val scale = HikRawScale()
+        val t0 = streamTemps
+        rawScale = scale
+        if (pr != null && awaitTemps(t0)) {
+            val coding = if (liveOrig != null) CODING_RAW else null
+            liveLabel = "raw → °C ${pick.label}"
+            liveNow = Live(coding, pick, 0f)
+            lastStreamNs = System.nanoTime()
+            streamLive = true
+            say("LIVE stream: $liveLabel · $lastFrameLen B · ${scale.report}")
+            return true
+        }
+        rawScale = null
+        say("  no usable readings: ${scale.report}")
+        sayFrame()
+        liveOrig?.let { restore2038(it, "after the raw values") }
+        liveOrig = null
+        return false
     }
 
     /**
@@ -1225,11 +1289,13 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
 
     private fun sayFrame() = say("  $lastFrameLen B · $lastFrameKind · ${hex(lastFrameHead, 72)}")
 
-    private fun setCalibrated(orig: ByteArray) {
+    private fun setCalibrated(orig: ByteArray) = setCoding(orig, CODING_CALIB)
+
+    private fun setCoding(orig: ByteArray, coding: Int) {
         val err = runCatching {
-            simpleSet(3, 5, orig.copyOf().also { it[0] = 1; it[1] = CODING_CALIB.toByte() })
+            simpleSet(3, 5, orig.copyOf().also { it[0] = 1; it[1] = coding.toByte() })
         }.getOrDefault(-1)
-        say("coding $CODING_CALIB set err=$err")
+        say("coding $coding set err=$err")
     }
 
     /** After [goLive]: up to [RESUME_WAIT_MS] for 3 s worth of temperature frames. */
@@ -1385,7 +1451,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
             if (codingAgain) {
                 codingAgain = false
                 Thread.sleep(300)                       // the video first, then the coding
-                liveOrig?.let { setCalibrated(it) }
+                liveOrig?.let { setCoding(it, if (rawScale != null) CODING_RAW else CODING_CALIB) }
             }
             if (testing || (streamLive && !streamStalled()) || System.nanoTime() < quietUntilNs) {
                 Thread.sleep(50); continue
@@ -1868,12 +1934,14 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         if (n == 0) return
         lastFrameLen = n
         lastFrameHead = frame.copyOf(minOf(FRAME_HEAD, n))
-        lastFrameKind = classify(frame, n)
+        val scaled = rawScale?.temps(frame, n)
+        lastFrameKind = if (scaled != null) "raw values, converted" else classify(frame, n)
         if (lastFrameKind == "JPEG") { lastJpeg = frame.copyOf(n); jpegSeq++; frameSignal.post() }
         videoFrames++
         val now = System.nanoTime()
         lastVideoNs = now
-        val temps = if (!lastFrameKind.startsWith("FRMI")) null
+        val temps = if (scaled != null) scaled
+            else if (!lastFrameKind.startsWith("FRMI")) null
             else (if (readOnly) tempOnlyTemps(frame, n, width, height) ?: calibratedTemps(frame, n, width, height, nv12Temps) else null)
                 ?: frmiTemps(frame, n, findFrmi(frame, n), width, height)
         temps?.let { m ->

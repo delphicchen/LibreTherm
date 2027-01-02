@@ -376,8 +376,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     }
     // Module measurement range the manual scale slider spans: the current gain's span on
     // a camera that switches gain, else the MAG160 spec (its SDK does not report one).
-    val tempMinC: Float get() = gainSpans[gainNow]?.start ?: -20f
-    val tempMaxC: Float get() = gainSpans[gainNow]?.endInclusive ?: 150f
+    val tempMinC: Float get() = (gainSpans[gainNow] ?: fixedSpan)?.start ?: -20f
+    val tempMaxC: Float get() = (gainSpans[gainNow] ?: fixedSpan)?.endInclusive ?: 150f
     var scaleLo: Float by pref("scale_lo", 0f, skipWrite = { autoScale })   // manual display range, °C
     var scaleHi: Float by pref("scale_hi", 100f, skipWrite = { autoScale })
     /** Auto range is never narrower than this (°C); see [ImageOps.autoRange]. */
@@ -850,6 +850,8 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     /** °C span per gain of the connected camera; empty = it has one fixed range (MAG160,
      *  HIK) and the gain chip stays hidden. */
     var gainSpans by mutableStateOf<Map<Gain, ClosedFloatingPointRange<Float>>>(emptyMap()); internal set
+    /** The °C of a camera with one range that says which; shown where the gain chip would be. */
+    var fixedSpan by mutableStateOf<ClosedFloatingPointRange<Float>?>(null); internal set
     /** The user's pick for this camera kind (saved as `gain_mode@<kind>`). */
     var gainMode by mutableStateOf(GainMode.HIGH); internal set
     /** The gain the camera runs at now — [GainMode.AUTO] moves it. */

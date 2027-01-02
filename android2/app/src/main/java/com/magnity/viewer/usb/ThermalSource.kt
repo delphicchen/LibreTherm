@@ -80,6 +80,9 @@ interface ThermalSource {
     /** The °C span the camera measures at [g]; null for every gain = one fixed range. */
     fun gainSpan(g: Gain): ClosedFloatingPointRange<Float>? = null
 
+    /** The °C the camera measures when it has one range and says which; null = it does not say. */
+    val fixedSpan: ClosedFloatingPointRange<Float>? get() = null
+
     /** Switch the module to [g] (a USB command: call off the main thread); true when the
      *  camera took it. Frames right after a switch may still be the old gain's. */
     fun setGain(g: Gain): Boolean = false
