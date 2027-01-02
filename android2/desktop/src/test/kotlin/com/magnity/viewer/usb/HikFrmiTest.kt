@@ -105,6 +105,29 @@ class HikFrmiTest {
         assertNull(Hik4117Source.calibratedTemps(a, a.size, 192, 256))
     }
 
+    /** #111, a HIKMICRO Mini2 V2: 176,672 B, the same with an NV12 picture. */
+    @Test
+    fun nv12FrameOnlyWithTemperatures() {
+        val px = 256 * 192
+        val b = ByteBuffer.allocate(4640 + px * 2 + px * 3 / 2).order(ByteOrder.LITTLE_ENDIAN)
+        b.putInt(0, 0x70827773); b.putInt(4, 4636); b.putInt(20, 2); b.putInt(64, 256); b.putInt(68, 192)
+        for (i in 0 until px) b.putShort(4640 + i * 2, ((20 + 50) * 64).toShort())
+        b.putShort(4640 + (7 * 256 + 5) * 2, 5561)
+        val a = b.array()
+        assertEquals(176_672, a.size)
+        assertTrue(Hik4117Source.isNv12Frame(a, a.size, px))
+        assertTrue(Hik4117Source.isNv12Frame(a.copyOf(104), a.size, px))  // from the kept head alone
+        assertEquals(36_891, assertNotNull(Hik4117Source.calibratedTemps(a, a.size, 192, 256, nv12 = true))[5 * 192 + (191 - 7)])
+        assertNull(Hik4117Source.calibratedTemps(a, a.size, 192, 256))               // not confirmed
+        assertNull(Hik4117Source.calibratedTemps(a, a.size - 2, 192, 256, nv12 = true))
+        b.putInt(20, 1)                                                             // raw sensor values
+        assertNull(Hik4117Source.calibratedTemps(a, a.size, 192, 256, nv12 = true))
+        b.putInt(20, 0); b.putInt(64, 0); b.putInt(68, 0)
+        assertNull(Hik4117Source.calibratedTemps(a, a.size, 192, 256, nv12 = true))  // no size
+        b.putInt(88, 256); b.putInt(92, 192)
+        assertNotNull(Hik4117Source.calibratedTemps(a, a.size, 192, 256, nv12 = true))
+    }
+
     @Test
     fun notATemperatureFrame() {
         assertNull(parse(frame(100, 80, 0, 1, 0, FloatArray(100 * 80) { 20f })))           // wrong size
