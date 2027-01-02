@@ -192,7 +192,7 @@ fun ViewerViewModel.toggleRecording() {
                 .getOrElse { if (fine > 1) VideoRecorder(ctx, w, h, loc) else throw it }
             // a failed temperature file must not cost the video
             thermalWriter = if (saveThermalData)
-                runCatching { ThermalStream.Writer(ctx, fr.w, fr.h, emissivity) }
+                runCatching { ThermalStream.Writer(ctx, fr.w, fr.h, emissivityNow) }
                     .onFailure { Log.e(TAG, "thermal stream start failed", it) }
                     .getOrNull()
             else null

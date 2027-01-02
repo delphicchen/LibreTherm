@@ -68,7 +68,7 @@ internal fun DrawerControls(vm: ViewerViewModel, onAlign: () -> Unit, onWizard: 
             Text(version, color = DIM, fontSize = 12.sp)
         }
         card(DrawerCard.MEASURE, IC_MEASURE, R.string.sec_measure,
-             "ε %.2f · %s".format(vm.emissivity, TempUnit.symbol)) { MeasureSettings(vm) }
+             "ε %.2f · %s".format(vm.emissivityNow, TempUnit.symbol)) { MeasureSettings(vm) }
         card(DrawerCard.PICTURE, IC_PICTURE, R.string.sec_picture,
              stringResource(R.string.sec_picture_sum)) { PictureSettings(vm) }
         card(DrawerCard.FUSION, IC_FUSION, R.string.fusion,
@@ -93,7 +93,10 @@ private fun fusionModeName(m: Fusion.Mode) = stringResource(when (m) {
 
 @Composable
 private fun MeasureSettings(vm: ViewerViewModel) {
-    SettingsItem(stringResource(R.string.emissivity), "%.2f".format(vm.emissivity),
+    val own = vm.ownEmissivity
+    if (own != null) SettingsItem(stringResource(R.string.emissivity), "%.2f".format(own)) {
+        Text(stringResource(R.string.emis_camera_own), color = DIM, fontSize = 12.sp, lineHeight = 16.sp)
+    } else SettingsItem(stringResource(R.string.emissivity), "%.2f".format(vm.emissivity),
                  stringResource(R.string.emis_metal_hint)) {
         ThinSlider(vm.emissivity, 0.10f..1f) { vm.emissivity = (it * 100).roundToInt() / 100f }
         val presets = listOf(1f to "1.00", 0.98f to stringResource(R.string.emis_skin),

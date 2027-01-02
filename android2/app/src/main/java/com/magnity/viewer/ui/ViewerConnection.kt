@@ -167,6 +167,7 @@ fun ViewerViewModel.disconnect() {
     flatCapturing = false
     gainSpans = emptyMap()
     fixedSpan = null
+    ownEmissivity = null
     canFocus = false
     lastFrame = null
     lastRealFrame = null
@@ -186,6 +187,7 @@ internal fun ViewerViewModel.recover() {
     connectedUsb = null
     gainSpans = emptyMap()
     fixedSpan = null
+    ownEmissivity = null
     canFocus = false
     // an unknown UVC device that never streamed is not a Tiny2C — don't loop on it
     currentDevice?.takeIf { !ThermalSources.isKnown(it) }?.let {
@@ -350,6 +352,7 @@ private fun ViewerViewModel.initGain() {
     val spans = Gain.entries.mapNotNull { g -> sdk.gainSpan(g)?.let { g to it } }.toMap()
     gainSpans = spans
     fixedSpan = sdk.fixedSpan
+    ownEmissivity = sdk.ownEmissivity
     if (spans.isEmpty()) return
     gainMode = runCatching {
         GainMode.valueOf(prefs.getString("gain_mode@${sdk.kind}", null) ?: "HIGH")
@@ -463,7 +466,7 @@ internal fun ViewerViewModel.applyEmissivity() {
     emissivityJob?.cancel()
     emissivityJob = viewModelScope.launch(Dispatchers.IO) {
         delay(150)
-        if (connected && !sdk.setEmissivity(emissivity)) notice = str(R.string.n_emis_not_applied)
+        if (connected && sdk.ownEmissivity == null && !sdk.setEmissivity(emissivity)) notice = str(R.string.n_emis_not_applied)
     }
 }
 

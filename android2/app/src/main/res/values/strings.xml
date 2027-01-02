@@ -44,6 +44,7 @@
     <string name="mirror">Mirror</string>
     <string name="temp_unit">Temperature unit</string>
     <string name="emissivity">Emissivity ε</string>
+    <string name="emis_camera_own">This camera uses its own emissivity; LibreTherm does not change it.</string>
     <string name="emis_skin">Skin .98</string>
     <string name="emis_matte">Matte .95</string>
     <string name="emis_wood">Wood .90</string>

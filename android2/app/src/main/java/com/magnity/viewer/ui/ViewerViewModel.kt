@@ -852,6 +852,10 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
     var gainSpans by mutableStateOf<Map<Gain, ClosedFloatingPointRange<Float>>>(emptyMap()); internal set
     /** The °C of a camera with one range that says which; shown where the gain chip would be. */
     var fixedSpan by mutableStateOf<ClosedFloatingPointRange<Float>?>(null); internal set
+    /** The connected camera's own ε where the viewer's is not used ([ThermalSource.ownEmissivity]). */
+    var ownEmissivity by mutableStateOf<Float?>(null); internal set
+    /** The ε the temperatures on screen are read at. */
+    val emissivityNow: Float get() = ownEmissivity ?: emissivity
     /** The user's pick for this camera kind (saved as `gain_mode@<kind>`). */
     var gainMode by mutableStateOf(GainMode.HIGH); internal set
     /** The gain the camera runs at now — [GainMode.AUTO] moves it. */
@@ -1775,7 +1779,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
             rawHistory = rawBefore,
             ow = ow, oh = oh, lo = slo, hi = shi,
             mn = mn, mx = mx, mnI = mnI, mxI = mxI,
-            fpa = sdk.sensorTemp()?.toLong(), emissivity = emissivity, picture = picture, aligned = ready,
+            fpa = sdk.sensorTemp()?.toLong(), emissivity = emissivityNow, picture = picture, aligned = ready,
         )
     }
     private val alignAhead by lazy { AlignAhead() }            // processing loop
@@ -1896,7 +1900,7 @@ class ViewerViewModel(app: Application) : AndroidViewModel(app) {
         val (ow, oh) = if (rotation % 180 == 0) sdk.width to sdk.height else sdk.height to sdk.width
         return FrameResult(bitmap = bmp, w = ow, h = oh, tempMin = Float.NaN, tempMax = Float.NaN,
                            minPos = 0, maxPos = 0, fpa = null, scaleLoC = Float.NaN,
-                           scaleHiC = Float.NaN, emissivity = emissivity, temps = FloatArray(0),
+                           scaleHiC = Float.NaN, emissivity = emissivityNow, temps = FloatArray(0),
                            videoOnly = true)
     }
 

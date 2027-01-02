@@ -48,6 +48,9 @@ interface ThermalSource {
     /** Shutter/housing temperature in milli-Celsius, when the camera reports one. */
     fun sensorTemp(): Int?
     fun setEmissivity(e: Float): Boolean
+    /** The ε the camera's temperatures already use when it is the camera's own and
+     *  [setEmissivity] leaves it alone (Hikvision 0102); null = the viewer's. */
+    val ownEmissivity: Float? get() = null
     fun triggerFfc(): Boolean
 
     /** Pictures of the camera's own video so far, while it has no temperatures for us

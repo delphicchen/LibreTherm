@@ -377,6 +377,10 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
             return if (lo in -60..400 && hi in lo + 50..3000) lo.toFloat()..hi.toFloat() else null
         }
 
+        /** The ε in 2030's answer ([basic]); null when it makes no sense. */
+        internal fun basicEmissivity(basic: ByteArray): Float? =
+            if (basic.size < 20) null else le32(basic, 16).takeIf { it in 1..100 }?.let { it / 100f }
+
         /** The two for the gain switch: the lowest top is the high gain, the highest the low
          *  gain; null when there are not two different ones. */
         internal fun gainRanges(r: List<TempRange>): Pair<TempRange, TempRange>? {
@@ -578,6 +582,8 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
     @Volatile private var matrixInfo = ""
     @Volatile private var snapError: String? = null
     @Volatile private var devEmissivity = "?"
+    /** The 0102's own, as 2030 had it on connect: never written. */
+    @Volatile override var ownEmissivity: Float? = null; private set
     private var speed = "?"
 
     /** What [open] / [start] / [runStreamTest] found, for the drawer and Copy report. */
@@ -618,7 +624,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         frameCount = 0; snapErrors = 0; snapError = null; snapMs = 0f
         tempsDead = false; lastJpeg = null; jpegSeq = 0; way = LEGACY_WAYS[0]
         legacy2046 = 0; legacy2046Fixed = false; resyncs = 0
-        nv12Temps = false; rawScale = null; fixedSpan = null
+        nv12Temps = false; rawScale = null; fixedSpan = null; ownEmissivity = null
         rangeNow = -1; rangeAtConnect = -1; autoAtConnect = 0; rangeWritten = false; basicAtConnect = null; ranges = null
         streamLive = false; liveLabel = ""; liveOrig = null; liveNow = null; streamTemps = 0; streamFps = 0f
         fastErrors = 0; timeoutErrors = 0; lastStreamNs = 0; stalls = 0; longestGapMs = 0; fillIns = 0
@@ -1421,6 +1427,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
                     }
                     if (!legacy && g == 3 && s == 1 && b.size >= 25) {
                         devEmissivity = "%.2f".format(le32(b, 16) / 100f)
+                        if (readOnly) ownEmissivity = basicEmissivity(b)
                         say("  emissivity ${le32(b, 16)}/100 · distance ${le32(b, 21)}")
                     }
                 },

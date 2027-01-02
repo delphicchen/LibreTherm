@@ -730,7 +730,7 @@ private fun LiveReadouts(vm: ViewerViewModel) {
                 Text("%.1f fps".format(vm.fps), color = ACCENT, fontSize = fs,
                      lineHeight = lh, maxLines = 1, softWrap = false)
             }
-            Text("ε %.2f".format(vm.emissivity), color = DIM, fontSize = fs, lineHeight = lh,
+            Text("ε %.2f".format(vm.emissivityNow), color = DIM, fontSize = fs, lineHeight = lh,
                  maxLines = 1, softWrap = false)
         }
     }

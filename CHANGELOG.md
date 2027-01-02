@@ -5,6 +5,10 @@
 Full notes and the APK for each version are in
 [Releases](https://github.com/delphicchen/LibreTherm/releases).
 
+## 2.33 — 2027-01-02
+- **HIKMICRO Mini2 V2 supported** (`2BDF:0102`): 25 fps with temperatures on the whole picture. Checked against the HIKMICRO Viewer on a real camera, up to 45 °C. Thanks to laurian79 (#111).
+- **Emissivity shown correctly** for `2BDF:0102` cameras (JS-P20, Mini2 V2): they use their own setting, and the screen, photos and recordings now show that one. Temperatures are unchanged.
+
 ## 2.32 — 2027-01-01
 - **DDE fixed on out-of-focus edges**: 2.31 drew jagged thin lines along them, a hand close to the lens for example. They are gone, and the picture flickers a little less with DDE on.
 

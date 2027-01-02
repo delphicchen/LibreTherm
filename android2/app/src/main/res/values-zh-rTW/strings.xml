@@ -43,6 +43,7 @@
     <string name="mirror">鏡像</string>
     <string name="temp_unit">溫度單位</string>
     <string name="emissivity">發射率 ε</string>
+    <string name="emis_camera_own">這台相機使用自己的放射率設定，LibreTherm 不會更改。</string>
     <string name="emis_skin">皮膚 .98</string>
     <string name="emis_matte">霧面 .95</string>
     <string name="emis_wood">木材 .90</string>

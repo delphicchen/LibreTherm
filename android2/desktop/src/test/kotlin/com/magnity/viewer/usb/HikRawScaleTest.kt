@@ -113,4 +113,13 @@ class HikRawScaleTest {
         assertNull(Hik4117Source.currentSpan(ByteArray(20)))
         assertNull(Hik4117Source.currentSpan(null))
     }
+
+    @Test fun cameraKeepsItsOwnEmissivity() {
+        assertEquals(0.97f, Hik4117Source.basicEmissivity(ByteArray(80).also { it[16] = 97 }))
+        assertEquals(1f, Hik4117Source.basicEmissivity(ByteArray(80).also { it[16] = 100 }))
+        // left empty, out of range, or cut short: the viewer's own is shown
+        assertNull(Hik4117Source.basicEmissivity(ByteArray(80)))
+        assertNull(Hik4117Source.basicEmissivity(ByteArray(80).also { it[17] = 1 }))
+        assertNull(Hik4117Source.basicEmissivity(ByteArray(12)))
+    }
 }
