@@ -191,6 +191,7 @@ Magnity **MAG-Mx / MAG-Cx** USB 熱像儀（VID `0x833C`）硬體很好，但原
 - [@NilsSei](https://github.com/NilsSei)：Topdon TC001 的回報，以及 Tiny1 模組資訊的程式（#45、#47）。
 - [@user-42](https://github.com/user-42)：Thermal Master P3 的移植，並在 P3 上實測（在 Reddit 分享）。
 - Krastanov 的 [ht-203u-linux](https://github.com/Krastanov/ht-203u-linux) — 海康 `2BDF:0102` 的溫度串流協定（CC0）。
+- SimpleCarrot42 的 [tc001-nixos](https://github.com/SimpleCarrot42/tc001-nixos) 與 babs 的 [tc001-mini-linux](https://github.com/babs/tc001-mini-linux) — `2BDF:0102` 只送溫度的影像尺寸（MIT）。
 - ferrolho 的 [thermal-master-viewer](https://github.com/ferrolho/thermal-master-viewer) 與 jvdillon 的 [p3-ir-camera](https://github.com/jvdillon/p3-ir-camera)：
   Thermal Master P3 / P1 的 USB 協定（Apache-2.0）。
 - [libseek-thermal](https://github.com/OpenThermal/libseek-thermal)（MIT）與 [seek-thermal-documentation](https://github.com/lod/seek-thermal-documentation)：

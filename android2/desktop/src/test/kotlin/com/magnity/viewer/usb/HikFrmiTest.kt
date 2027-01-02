@@ -128,6 +128,34 @@ class HikFrmiTest {
         assertNotNull(Hik4117Source.calibratedTemps(a, a.size, 192, 256, nv12 = true))
     }
 
+    /** The temperatures alone, 98,440 B: the head's fields as a TC001 Mini really sends them
+     *  (babs/tc001-mini-linux, MIT), with this camera's size. */
+    @Test
+    fun temperatureOnlyFrame() {
+        val px = 256 * 192
+        val b = ByteBuffer.allocate(136 + px * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for ((at, v) in listOf(0 to 0x70827773, 4 to 132, 8 to 6, 12 to px * 2 + 4, 16 to 2, 20 to 6642, 28 to 67558,
+                               32 to 65542, 44 to 256, 48 to 192, 52 to px * 2 + 4, 56 to 25, 64 to 1, 68 to 1,
+                               132 to 0xAABBCCDD.toInt())) b.putInt(at, v)
+        for (i in 0 until px) b.putShort(136 + i * 2, ((20 + 50) * 64).toShort())
+        b.putShort(136 + (7 * 256 + 5) * 2, 5561)
+        val a = b.array()
+        assertEquals(98_440, a.size)
+        assertTrue(Hik4117Source.isTempOnlyVideo(4, 12305, px))
+        for ((w, h) in listOf(256 to 344, 256 to 196, 256 to 360, 256 to 392, 256 to 192, 192 to 520))
+            assertTrue(!Hik4117Source.isTempOnlyVideo(w, h, px))
+        assertEquals(a.size, Hik4117Source.tempOnlySize(a, 8, px))
+        val m = assertNotNull(Hik4117Source.tempOnlyTemps(a, a.size, 192, 256))
+        assertEquals(36_891, m[5 * 192 + (191 - 7)])
+        assertEquals(px - 1, m.count { it == 20_000 })
+        assertNull(Hik4117Source.calibratedTemps(a, a.size, 192, 256))
+        assertNull(Hik4117Source.tempOnlyTemps(a, a.size - 2, 192, 256))
+        b.putInt(16, 1)                                                // raw sensor values
+        assertNull(Hik4117Source.tempOnlyTemps(a, a.size, 192, 256))
+        b.putInt(16, 2); b.putInt(132, 0)
+        assertNull(Hik4117Source.tempOnlyTemps(a, a.size, 192, 256))
+    }
+
     @Test
     fun notATemperatureFrame() {
         assertNull(parse(frame(100, 80, 0, 1, 0, FloatArray(100 * 80) { 20f })))           // wrong size

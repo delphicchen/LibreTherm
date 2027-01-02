@@ -212,6 +212,7 @@ What changed in every version: [`CHANGELOG.md`](CHANGELOG.md). Downloads and rel
 - [@NilsSei](https://github.com/NilsSei) — the Topdon TC001 report and the Tiny1 module-info code (#45, #47).
 - [@user-42](https://github.com/user-42) — the Thermal Master P3 port, tested on a P3 (shared on Reddit).
 - [ht-203u-linux](https://github.com/Krastanov/ht-203u-linux) by Krastanov — the Hikvision `2BDF:0102` temperature stream (CC0).
+- [tc001-nixos](https://github.com/SimpleCarrot42/tc001-nixos) by SimpleCarrot42 and [tc001-mini-linux](https://github.com/babs/tc001-mini-linux) by babs — the `2BDF:0102` video size that carries only temperatures (MIT).
 - [thermal-master-viewer](https://github.com/ferrolho/thermal-master-viewer) by ferrolho and [p3-ir-camera](https://github.com/jvdillon/p3-ir-camera) by jvdillon — the
   Thermal Master P3 / P1 USB protocol (Apache-2.0).
 - [libseek-thermal](https://github.com/OpenThermal/libseek-thermal) (MIT) and [seek-thermal-documentation](https://github.com/lod/seek-thermal-documentation) — the

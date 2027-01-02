@@ -187,8 +187,10 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
 
         private const val CALIB_MAGIC = 0x70827773
         /** Bytes of each frame kept for the report: the header's fields up to the picture's size. */
-        private const val FRAME_HEAD = 104
+        private const val FRAME_HEAD = 136
         private const val CODING_CALIB = 8
+        private const val TEMP_ONLY_HEAD = FRMI_TEMP_HEAD + 4
+        private const val HEAD_END = 0xAABBCCDD.toInt()
 
         /** Whole size of the 0102's coding 8 frame whose first [n] bytes are in [b]: head, u16
          *  matrix, YUY2 picture. 0 if it is not one. Longer than what the UVC probe announces. */
@@ -201,6 +203,31 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         /** [calibratedSize]'s layout with an NV12 picture (12 bits a pixel) instead of YUY2. */
         internal fun isNv12Frame(b: ByteArray, n: Int, px: Int): Boolean =
             n >= 96 && calibratedSize(b, n, px).let { it > 0 && n == it - px / 2 }
+
+        /** Whole size of a frame with the temperatures alone: a 132 + 4 byte head, then the u16 matrix.
+         *  0 if [b] does not start one. A TC001 (same USB id) sends it once the video size that just
+         *  holds it is committed (YUY2 4x12305), with no command (SimpleCarrot42/tc001-nixos, MIT). */
+        internal fun tempOnlySize(b: ByteArray, n: Int, px: Int): Int =
+            if (n >= 8 && le32(b, 0) == CALIB_MAGIC && le32(b, 4) == FRMI_TEMP_HEAD) TEMP_ONLY_HEAD + px * 2 else 0
+
+        /** Is [w]×[h] YUY2 the video size that holds [tempOnlySize]'s frame and nothing else? */
+        internal fun isTempOnlyVideo(w: Int, h: Int, px: Int): Boolean = w * h * 2 == TEMP_ONLY_HEAD + px * 2
+
+        /** [tempOnlySize]'s frame as [W]×[H] (portrait) milli-°C, or null. It must name itself
+         *  temperatures (the type is at 16 here), with its size at 44 and the head's end mark. */
+        internal fun tempOnlyTemps(b: ByteArray, n: Int, W: Int, H: Int): IntArray? {
+            val size = tempOnlySize(b, n, W * H)
+            if (size == 0 || n < size || le32(b, 16) != RT_TEMPS || le32(b, 44) != H || le32(b, 48) != W ||
+                le32(b, FRMI_TEMP_HEAD) != HEAD_END) return null
+            return codedTemps(b, TEMP_ONLY_HEAD, W, H)
+        }
+
+        /** The [W]×[H] matrix at [d], sent landscape as u16 (°C + 50) × 64, turned clockwise. */
+        private fun codedTemps(b: ByteArray, d: Int, W: Int, H: Int) = IntArray(W * H) { i ->
+            val o = d + ((W - 1 - i % W) * H + i / W) * 2
+            val v = (b[o].toInt() and 0xff) or ((b[o + 1].toInt() and 0xff) shl 8)
+            (v * 1000f / 64f).roundToInt() - 50_000
+        }
 
         /** dwRTDataType: 1 = raw sensor values, 2 = temperatures, 3 = YUV (HCUsbSDK.h). */
         internal fun rtType(b: ByteArray): Int = le32(b, 20)
@@ -224,12 +251,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
             if (n < size) {
                 if (!nv12 || !isNv12Frame(b, n, px) || rtType(b) == RT_RAW || !(sized(64) || sized(88))) return null
             } else if (!sized(64)) return null
-            val d = le32(b, 4) + 4
-            return IntArray(px) { i ->
-                val o = d + ((W - 1 - i % W) * H + i / W) * 2
-                val v = (b[o].toInt() and 0xff) or ((b[o + 1].toInt() and 0xff) shl 8)
-                (v * 1000f / 64f).roundToInt() - 50_000
-            }
+            return codedTemps(b, le32(b, 4) + 4, W, H)
         }
 
         // selector 6's codes (HCUSBSDK's developer guide, appendix D)
@@ -842,12 +864,12 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         val r = switchRange(code, quietMs = if (leaving) 0L else RANGE_QUIET_MS,
             send = {
                 val at = System.currentTimeMillis() - t0
-                setAndWait(p).also { rangeSentAt = System.currentTimeMillis(); sent.append(" $it@$at") }
+                setAndWait(p).also { rangeSentAt = System.currentTimeMillis(); sent.append(" $it at $at") }
             },
             read = { runCatching { simpleGet(3, 1) }.getOrNull()?.takeIf { it.size > RANGE_AT }
                          ?.let { last = it; it[RANGE_AT].toInt() and 0xff } })
         rangeNow = r.now                                // −1 = unknown: the next choice is sent, whichever it is
-        sayRange("2031 measuring range $from → $code: ${since}before $state ($busyMs ms), err@ms$sent, " +
+        sayRange("2031 measuring range $from → $code: ${since}before $state ($busyMs ms), err at ms$sent, " +
                  "${System.currentTimeMillis() - t0} ms, " +
                  (last?.takeIf { r.now >= 0 }?.let { "now ${rangeState(it)} · ${hex(it, 80)}" } ?: "2030 does not answer"))
         r.now == code
@@ -1100,7 +1122,10 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         val t0 = streamTemps
         liveOrig = orig
         setCalibrated(orig)
-        checkNv12(orig, t0)
+        if (checkNv12(orig, t0)) {
+            if (!trySizes(orig)) say("  no video size gives temperatures — trying 2046")
+            return
+        }
         if (awaitTemps(t0)) {
             liveLabel = "coding=$CODING_CALIB"
             liveNow = Live(CODING_CALIB, defaultPick(), 0f)
@@ -1117,28 +1142,88 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
     /**
      * A camera that answers with the short NV12 frames ([isNv12Frame], #111): they are taken as
      * temperatures only when the frame says so itself, or 2038 reads back as [CODING_CALIB] and the
-     * frame does not say raw. Asked for again up to twice: "err 1" can mean the camera was busy.
+     * frame does not say raw. Asked for once more: "err 1" can mean the camera was busy.
+     * True: it keeps sending raw sensor values, no use waiting for temperatures.
      */
-    private fun checkNv12(orig: ByteArray, t0: Long) {
+    private fun checkNv12(orig: ByteArray, t0: Long): Boolean {
         nv12Temps = false
         fun short() = isNv12Frame(lastFrameHead, lastFrameLen, width * height)
-        for (attempt in 1..3) {
+        for (attempt in 1..2) {
             val until = System.currentTimeMillis() + 1500
             while (streamTemps == t0 && running.get() && System.currentTimeMillis() < until) Thread.sleep(50)
-            if (streamTemps != t0 || !short()) return            // a JS-P20: nothing more is asked
+            if (streamTemps != t0 || !short()) return false      // a JS-P20: nothing more is asked
             val now = read2038(1500)
             val head = lastFrameHead
-            if (!short()) return
+            if (!short()) return false
             val type = rtType(head)
             nv12Temps = type == RT_TEMPS || (type != RT_RAW && now != null && now[1].toInt() == CODING_CALIB)
             say("  NV12 frame: $lastFrameLen B, data type $type, 2038 now ${now?.let { hex(it) } ?: "?"} → " +
                 if (nv12Temps) "temperatures" else "not temperatures")
             say("  head ${hex(head, FRAME_HEAD)}")
             say("  $lastFrameKind")
-            if (nv12Temps) return
-            if (attempt < 3) setCalibrated(orig)
+            if (nv12Temps) return false
+            if (attempt < 2) setCalibrated(orig)
         }
+        return true
     }
+
+    /**
+     * A camera that sends raw values whatever 2038 says (#111): its other video sizes, first the one
+     * that holds the temperatures alone ([isTempOnlyVideo]), as the camera is set; the others with
+     * [CODING_CALIB] as well. Live with the first that gives temperatures, else all is put back.
+     * What each size sends goes into the report.
+     */
+    private fun trySizes(orig: ByteArray): Boolean {
+        restore2038(orig, "before the other video sizes")
+        liveOrig = null
+        val px = width * height
+        val sizes = formats.filter { it.kind != "MJPEG" && !it.kind.startsWith("H26") }.flatMap { f -> f.frames.map { f to it } }
+            .sortedBy { (_, fr) -> if (isTempOnlyVideo(fr.w, fr.h, px)) 0 else 1 }
+        for ((f, fr) in sizes) {
+            if (!running.get()) return false
+            val pick = Pick(f.index, fr.index, fr.interval.takeIf { it > 0 } ?: DEFAULT_INTERVAL, "${f.kind} ${fr.w}x${fr.h}")
+            nv12Temps = false
+            val pr = commit(pick)
+            conn?.let { c -> vsIf?.let { c.setInterface(it) } }       // as [maybeRecover] does
+            say("size ${pick.label}: ${probeText(pr)}")
+            if (pr == null) continue
+            val t0 = streamTemps
+            newFrames(1500)
+            sayFrame()
+            if (streamTemps == t0 && !isTempOnlyVideo(fr.w, fr.h, px)) {
+                prefs?.edit()?.putString(KEY_RESTORE_2038, hex(orig, orig.size, ""))?.apply()
+                liveOrig = orig
+                setCalibrated(orig)
+                newFrames(1000)
+                nv12Temps = isNv12Frame(lastFrameHead, lastFrameLen, px) && rtType(lastFrameHead) == RT_TEMPS
+                sayFrame()
+                if (nv12Temps) newFrames(500)
+            }
+            if (streamTemps != t0 && awaitTemps(t0)) {
+                val coding = if (liveOrig != null) CODING_CALIB else null
+                liveLabel = "coding=${coding ?: "–"} ${pick.label}"
+                liveNow = Live(coding, pick, 0f)
+                lastStreamNs = System.nanoTime()
+                streamLive = true
+                say("LIVE stream: $liveLabel · $lastFrameLen B")
+                return true
+            }
+            if (liveOrig != null) { restore2038(orig, "after this size"); liveOrig = null }
+        }
+        commit(defaultPick())
+        conn?.let { c -> vsIf?.let { c.setInterface(it) } }
+        return false
+    }
+
+    /** Wait [ms], or less once temperatures come: the first frames may still be the old size's. */
+    private fun newFrames(ms: Long) {
+        lastFrameLen = 0; lastFrameKind = "no frame"; lastFrameHead = ByteArray(0)
+        val t0 = streamTemps
+        val until = System.currentTimeMillis() + ms
+        while (streamTemps - t0 < 3 && running.get() && System.currentTimeMillis() < until) Thread.sleep(50)
+    }
+
+    private fun sayFrame() = say("  $lastFrameLen B · $lastFrameKind · ${hex(lastFrameHead, 72)}")
 
     private fun setCalibrated(orig: ByteArray) {
         val err = runCatching {
@@ -1770,7 +1855,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         val eoi = frameIsJpeg() && frame[frameLen - 2] == 0xFF.toByte() &&
             frame[frameLen - 1] == 0xD9.toByte()
         // the 0102's temperature frame is longer than maxFrame: cut there, it would lose its end
-        val limit = (if (readOnly) calibratedSize(frame, frameLen, width * height) else 0).let { if (it > 0) it else maxFrame }
+        val limit = (if (readOnly) tempOnlySize(frame, frameLen, width * height).let { if (it > 0) it else calibratedSize(frame, frameLen, width * height) } else 0).let { if (it > 0) it else maxFrame }
         if (flags and 2 != 0 || eoi || (!frameIsJpeg() && limit in 1..frameLen)) endFrame()
     }
 
@@ -1789,7 +1874,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         val now = System.nanoTime()
         lastVideoNs = now
         val temps = if (!lastFrameKind.startsWith("FRMI")) null
-            else (if (readOnly) calibratedTemps(frame, n, width, height, nv12Temps) else null)
+            else (if (readOnly) tempOnlyTemps(frame, n, width, height) ?: calibratedTemps(frame, n, width, height, nv12Temps) else null)
                 ?: frmiTemps(frame, n, findFrmi(frame, n), width, height)
         temps?.let { m ->
             if (streamLive && !testing && lastStreamNs != 0L) {
@@ -1848,11 +1933,11 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
      * info after it. Then the temperature data's range: f32 (mode 0) or u16 (mode 1).
      */
     private fun frmi(b: ByteArray, n: Int, k: Int): String {
-        if (k + 16 > n) return "FRMI@$k (cut)"
+        if (k + 16 > n) return "FRMI at $k (cut)"
         val head = le32(b, k + 4)
         val len = le32(b, k + 12)
         val hot = head > FRMI_TEMP_HEAD
-        val sb = StringBuilder("FRMI@$k head $head type ${le32(b, k + 8)} data $len")
+        val sb = StringBuilder("FRMI at $k head $head type ${le32(b, k + 8)} data $len")
         if (hot && k + 20 <= n) sb.append(" jpg ${le32(b, k + 16)}")
         val rt = k + if (hot) 20 else 16
         var mode = -1
@@ -1952,7 +2037,7 @@ class Hik4117Source(val device: UsbDevice) : ThermalSource {
         say("extension units: ${xuUnits.joinToString().ifEmpty { "none" }}")
         say("formats: " + formats.joinToString(" · ") { f ->
             "${f.index} ${f.kind} [" + f.frames.joinToString(" ") { fr ->
-                "${fr.index}:${fr.w}x${fr.h}@" + (if (fr.interval > 0) "%.0f".format(1e7 / fr.interval) else "?")
+                "${fr.index}:${fr.w}x${fr.h}/" + (if (fr.interval > 0) "%.0f".format(1e7 / fr.interval) else "?")
             } + "]"
         }.ifEmpty { "none" })
     }
